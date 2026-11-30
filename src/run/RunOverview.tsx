@@ -1,11 +1,5 @@
 import { ArrowRight, FileDiff, FlaskConical } from 'lucide-react'
-import { splitHandoff } from '../../shared/continuations.ts'
 import type { Run, TestResult } from '../../shared/contracts.ts'
-import { dateTime } from '../ui.tsx'
-import { RichTextContent } from '../RichTextContent.tsx'
-import { taskGoalValue } from '../task-goal.ts'
-import { HandoffSummary, MessageText } from './Transcript.tsx'
-import { readable } from './run-text.ts'
 import { fileBreakdown, runEvidence } from './run-summary.ts'
 import type { StageAttempt, StageEvidence } from './run-summary.ts'
 
@@ -30,7 +24,7 @@ function FileSummaryCard({ run, rows, onInspect }: { run: Run; rows: StageEviden
     const unavailable = rows.filter(row => row.files.state === 'unavailable')
     if (changed.length) {
       return <article className="run-evidence-card">
-        <header><h5><FileDiff size={15} />文件变更</h5><span className="run-evidence-value">{changed.length} 个阶段有变更</span></header>
+        <header><h4><FileDiff size={15} />文件变更</h4><span className="run-evidence-value">{changed.length} 个阶段有变更</span></header>
         <ul className="run-evidence-list">{changed.map(row => {
           const files = row.files
           if (files.state !== 'changed') return null
@@ -48,18 +42,18 @@ function FileSummaryCard({ run, rows, onInspect }: { run: Run; rows: StageEviden
     }
     if (unavailable.length) {
       return <article className="run-evidence-card">
-        <header><h5><FileDiff size={15} />文件变更</h5><span className="run-evidence-value is-warn">未核对</span></header>
+        <header><h4><FileDiff size={15} />文件变更</h4><span className="run-evidence-value is-warn">未核对</span></header>
         <p className="run-evidence-detail">{unavailable.length === rows.length ? '工作目录超出核对范围，或部分文件无法读取。' : '部分阶段的工作目录超出核对范围，无法确认全部改动。'}</p>
       </article>
     }
     if (rows.some(row => row.files.state === 'empty')) {
       return <article className="run-evidence-card">
-        <header><h5><FileDiff size={15} />文件变更</h5><span className="run-evidence-value">无变更</span></header>
+        <header><h4><FileDiff size={15} />文件变更</h4><span className="run-evidence-value">无变更</span></header>
         <p className="run-evidence-detail">已核对的阶段都没有发现文件改动。</p>
       </article>
     }
     return <article className="run-evidence-card">
-      <header><h5><FileDiff size={15} />文件变更</h5><span className="run-evidence-value">暂无记录</span></header>
+      <header><h4><FileDiff size={15} />文件变更</h4><span className="run-evidence-value">暂无记录</span></header>
       <p className="run-evidence-detail">各阶段最近一次尝试没有记录文件变更。</p>
     </article>
   }
@@ -71,7 +65,7 @@ function FileSummaryCard({ run, rows, onInspect }: { run: Run; rows: StageEviden
 
   if (!row) {
     return <article className="run-evidence-card">
-      <header><h5><FileDiff size={15} />文件变更</h5><span className="run-evidence-value">{rows.length ? '暂无记录' : '尚未执行'}</span></header>
+      <header><h4><FileDiff size={15} />文件变更</h4><span className="run-evidence-value">{rows.length ? '暂无记录' : '尚未执行'}</span></header>
       <p className="run-evidence-detail">{rows.length ? '本次尝试没有记录文件变更。' : '任务开始后可核对文件变更。'}</p>
     </article>
   }
@@ -86,7 +80,7 @@ function FileSummaryCard({ run, rows, onInspect }: { run: Run; rows: StageEviden
       counts.unknown ? `变更 ${counts.unknown}` : '',
     ].filter(Boolean).join(' · ')
     return <article className="run-evidence-card">
-      <header><h5><FileDiff size={15} />文件变更</h5><span className="run-evidence-value">{files.total} 个文件</span></header>
+      <header><h4><FileDiff size={15} />文件变更</h4><span className="run-evidence-value">{files.total} 个文件</span></header>
       <p className="run-evidence-detail">{breakdown || '已记录文件变更'}</p>
       <p className="run-evidence-meta">{[coverageLabels[files.coverage], run.templateName && row.stage.name,
         files.total > files.files.length && `仅统计列出的 ${files.files.length} 个`].filter(Boolean).join(' · ')}</p>
@@ -96,14 +90,14 @@ function FileSummaryCard({ run, rows, onInspect }: { run: Run; rows: StageEviden
 
   if (files.state === 'empty') {
     return <article className="run-evidence-card">
-      <header><h5><FileDiff size={15} />文件变更</h5><span className="run-evidence-value">无变更</span></header>
+      <header><h4><FileDiff size={15} />文件变更</h4><span className="run-evidence-value">无变更</span></header>
       <p className="run-evidence-detail">{coverageLabels[files.coverage]}，没有发现文件改动。</p>
       {run.templateName && <p className="run-evidence-meta">{row.stage.name}</p>}
     </article>
   }
 
   return <article className="run-evidence-card">
-    <header><h5><FileDiff size={15} />文件变更</h5><span className="run-evidence-value is-warn">未核对</span></header>
+    <header><h4><FileDiff size={15} />文件变更</h4><span className="run-evidence-value is-warn">未核对</span></header>
     <p className="run-evidence-detail">工作目录超出核对范围，或部分文件无法读取。</p>
     {run.templateName && <p className="run-evidence-meta">{row.stage.name}</p>}
   </article>
@@ -120,7 +114,7 @@ function TestSummaryCard({ run, rows, onInspect }: { run: Run; rows: StageEviden
     const value = results.length === 1 ? (latest.state === 'passed' ? '通过' : '未通过')
       : failed.length ? `${failed.length} 项未通过` : '全部通过'
     return <article className="run-evidence-card">
-      <header><h5><FlaskConical size={15} />测试结论</h5><span className={`run-evidence-value ${failed.length ? 'is-fail' : 'is-ok'}`}>{value}</span></header>
+      <header><h4><FlaskConical size={15} />测试结论</h4><span className={`run-evidence-value ${failed.length ? 'is-fail' : 'is-ok'}`}>{value}</span></header>
       {results.length === 1 ? <>
         <p className="run-evidence-detail">{testDetail(latest.result)}</p>
         {run.templateName && <p className="run-evidence-meta">{stageLabel(run, latest.row)}</p>}
@@ -143,47 +137,22 @@ function TestSummaryCard({ run, rows, onInspect }: { run: Run; rows: StageEviden
     : missing ? '测试没有返回结果，可能尚未执行或已中断。'
       : rows.length ? '当前任务没有配置测试命令。' : '任务开始后显示测试结论。'
   return <article className="run-evidence-card">
-    <header><h5><FlaskConical size={15} />测试结论</h5><span className={`run-evidence-value${running ? ' is-warn' : ''}`}>{value}</span></header>
+    <header><h4><FlaskConical size={15} />测试结论</h4><span className={`run-evidence-value${running ? ' is-warn' : ''}`}>{value}</span></header>
     <p className="run-evidence-detail">{detail}</p>
   </article>
 }
 
-function emptyResultText(run: Run) {
-  if (run.status === 'saved') return '任务开始后，Agent 的最终结论会显示在这里。'
-  if (!['succeeded', 'failed', 'stopped', 'interrupted'].includes(run.status)) return '任务尚未结束，最终结论将在完成后显示。'
-  return '本次执行没有留下结果，可查看「执行过程」或「工具与日志」。'
-}
-
-export function RunOverview({ run, onInspect }: { run: Run; onInspect: (stage: number, tab: 'files' | 'test') => void }) {
+export function RunOverview({ run, onInspect }: {
+  run: Run; onInspect: (stage: number, tab: 'files' | 'test') => void
+}) {
   const rows = runEvidence(run)
-  const latestResult = rows.findLast(({ stage, attempt }) => stage.engine && attempt.output?.trim())
-  const output = latestResult ? splitHandoff(readable(latestResult.attempt.output!)) : undefined
-  const handoff = latestResult?.attempt.handoff ?? output?.handoff
-  return <div className="run-overview">
-    <section className="run-overview-section run-overview-goal-section" aria-label="任务目标">
-      <div className="run-overview-section-head run-overview-goal-head"><h3>任务目标</h3></div>
-      <div className="run-overview-goal">{run.goalImages?.length
-        ? <RichTextContent value={taskGoalValue(run)} /> : <MessageText text={run.goal || run.title} />}</div>
-    </section>
-    <section className="run-overview-section" aria-label="执行结果">
-      <div className="run-overview-section-head">
-        <h3>执行结果</h3>
-        {latestResult && <span className="caption">
-          {run.templateName && `${latestResult.stage.name} · `}第 {latestResult.attempt.number} 次尝试
-          {latestResult.attempt.endedAt && ` · 结束于 ${dateTime(latestResult.attempt.endedAt)}`}
-        </span>}
-      </div>
-      {latestResult
-        ? <div className="run-overview-result">{output?.text && <MessageText text={output.text} />}</div>
-        : <p className="run-overview-empty">{emptyResultText(run)}</p>}
-      <div className="run-result-evidence">
-        <div className="run-overview-section-head"><h4>变更与验证</h4><span className="caption">各阶段最近一次尝试</span></div>
-        <div className="run-evidence-summary">
-          <FileSummaryCard run={run} rows={rows} onInspect={onInspect} />
-          <TestSummaryCard run={run} rows={rows} onInspect={onInspect} />
-        </div>
-      </div>
-      {handoff && <div className="run-result-handoff"><HandoffSummary handoff={handoff} /></div>}
-    </section>
-  </div>
+  return <section className="run-overview" aria-label="变更与验证">
+    <div className="run-overview-section-head">
+      <h3>变更与验证</h3>
+    </div>
+    <div className="run-evidence-summary">
+      <FileSummaryCard run={run} rows={rows} onInspect={onInspect} />
+      <TestSummaryCard run={run} rows={rows} onInspect={onInspect} />
+    </div>
+  </section>
 }

@@ -1,11 +1,13 @@
-import { BookOpen, Cable, CalendarRange, Database, FolderKanban, GitBranch, KeyRound, ListTodo, Rocket, Sparkles } from 'lucide-react'
+import { BookOpen, Cable, CalendarRange, Database, FolderKanban, GitBranch, GitFork, KeyRound, ListTodo, Network, Rocket, Sparkles } from 'lucide-react'
 import { SectionHeading } from './ui.tsx'
 import './styles/help.css'
 
 const topics = [
   { id: 'start', label: '快速开始' },
   { id: 'projects', label: '项目与要素' },
+  { id: 'sharing', label: '共享上下文' },
   { id: 'tasks', label: '任务' },
+  { id: 'templates', label: '流水线模板' },
   { id: 'continuations', label: '续改与归档' },
   { id: 'plans', label: '计划' },
   { id: 'engines', label: '引擎与 API' },
@@ -26,12 +28,21 @@ export function HelpView() {
       <div className="help-content">
         <section className="panel help-section" id="help-start">
           <div className="panel-header"><div className="icon-heading"><div className="section-icon"><Rocket size={20} /></div>
-            <div><h2>快速开始</h2><p>从登记项目到看到 Agent 输出，通常只需要四步。</p></div></div></div>
+            <div><h2>快速开始</h2><p>从登记项目到看到 Agent 输出，通常只需要五步。</p></div></div></div>
           <div className="help-body">
+            <section className="help-subsection">
+              <h3>开始之前</h3>
+              <ul className="help-list">
+                <li>本机需要 Node.js 24 或更高版本。在项目目录运行 <code>pnpm dev</code> 启动开发服务，或 <code>pnpm build</code> 后用 <code>pnpm start</code> 运行构建结果。</li>
+                <li>工作台默认运行在 <code>http://127.0.0.1:4317</code>，只接受本机访问；需要换端口时设置环境变量 <code>FRONT_DAY_PORT</code>。</li>
+                <li>至少登录一个 Agent CLI（Cursor、Codex、Claude Code、GitHub Copilot 或 OpenCode）。登录时要使用启动工作台的同一个系统账户和终端环境，否则工作台看不到登录状态。</li>
+              </ul>
+            </section>
             <ol className="help-steps">
-              <li><div><strong>登记项目</strong><p>在「项目」选择本地目录。项目背景（范围、技术约定、限制、验收）会被同项目任务复用。</p></div></li>
-              <li><div><strong>补充要素</strong><p>按需求、设计、模板、参考、接口、测试等分组添加要素。支持文本、URL、本地文件或文件夹，并可填写说明。</p></div></li>
-              <li><div><strong>新建任务</strong><p>填写目标、选择任务类型；需要时指定引擎、授权模式或流水线模板。默认自动选择本机可用引擎。</p></div></li>
+              <li><div><strong>登记项目</strong><p>在「项目」选择本地目录并填写名称。可以顺手补充项目背景（范围、技术约定、限制、验收）和测试命令，同项目的新任务会自动复用。</p></div></li>
+              <li><div><strong>补充要素</strong><p>按需求、设计、接口、测试等类型添加要素。支持文本、URL、本地文件或文件夹，并可填写解析说明。</p></div></li>
+              <li><div><strong>检查引擎</strong><p>在「引擎与 API」点「检查连接」，确认至少一个引擎已安装、已连接且认证就绪。</p></div></li>
+              <li><div><strong>新建任务</strong><p>填写目标、选择任务类型；需要时指定执行器、授权模式或流水线模板。默认自动选择本机可用引擎。</p></div></li>
               <li><div><strong>跟进执行</strong><p>任务详情会实时显示消息、工具调用和测试结果；审批、提问或阶段放行会暂停等待处理。</p></div></li>
             </ol>
           </div>
@@ -41,12 +52,141 @@ export function HelpView() {
           <div className="panel-header"><div className="icon-heading"><div className="section-icon"><FolderKanban size={20} /></div>
             <div><h2>项目与要素</h2><p>项目保存长期背景，迭代保存本次范围。</p></div></div></div>
           <div className="help-body">
-            <ul className="help-list">
-              <li>项目内文件或文件夹以相对路径关联，项目外路径以本机绝对路径关联；执行时把路径交给 Agent 按需读取。</li>
-              <li>URL 要素可以开启「任务开始时读取内容」，也可以填写说明，让 Agent 知道该关注什么。</li>
-              <li>迭代用于把一组需求限定在明确范围内；迭代任务同时使用项目和迭代两层背景。</li>
-              <li>要素类型支持自定义；项目或迭代被删除时，其下的迭代与要素会一起清理。</li>
-            </ul>
+            <section className="help-subsection">
+              <h3>项目背景</h3>
+              <p className="help-text">在项目页点「编辑项目背景」填写，保存一次后同项目的新任务会自动使用。各项都可以留空，留空时 Agent 会从工作目录自行探索。</p>
+              <div className="help-table-wrap">
+                <table className="help-table">
+                  <thead><tr><th scope="col">字段</th><th scope="col">写什么</th></tr></thead>
+                  <tbody>
+                    <tr><td>项目说明</td><td>项目做什么，主要使用者是谁。</td></tr>
+                    <tr><td>项目范围</td><td>覆盖的业务、模块和明确排除的范围。</td></tr>
+                    <tr><td>技术与约定</td><td>技术栈、目录入口、代码和协作约定。</td></tr>
+                    <tr><td>限制与边界</td><td>兼容性、权限、数据和应保持的行为。</td></tr>
+                    <tr><td>验收与验证</td><td>验收标准、测试方式和参考结果。</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p className="help-text">登记项目时还可以配置「测试命令」。它用于模板中的测试命令阶段和「运行项目测试」验收；阶段留空时沿用这里的命令。</p>
+            </section>
+            <section className="help-subsection">
+              <h3>迭代说明和要素</h3>
+              <ul className="help-list">
+                <li>在迭代页维护本次需求、设计、接口或验收资料。从迭代页新建任务时，任务同时继承项目和该迭代的资料。流水线阶段可以选择本阶段所需的要素。</li>
+                <li>每个项目最多激活一个迭代。当前没有激活迭代时，新建迭代自动激活。</li>
+              </ul>
+            </section>
+            <section className="help-subsection">
+              <h3>登记资料</h3>
+              <ul className="help-list">
+                <li>在对应层级点「添加要素」，选择文本、URL 或本地路径。项目内文件与文件夹使用相对路径，项目外资料使用本机绝对路径。</li>
+                <li>URL 要素可以勾选「任务开始时读取内容」，Front Day 会在任务开始时抓取在线文本；需要登录的地址可绑定「资源账户」。</li>
+                <li>要素类型可以自定义，也可以填写说明，告诉 Agent 应关注什么。</li>
+              </ul>
+              <div className="help-table-wrap">
+                <table className="help-table">
+                  <thead><tr><th scope="col">分组</th><th scope="col">类型</th><th scope="col">适合放什么</th></tr></thead>
+                  <tbody>
+                    <tr><td rowSpan={4}>需求与设计</td><td>需求</td><td>目标、业务规则和适用范围。</td></tr>
+                    <tr><td>设计</td><td>页面设计稿、交互和适配说明。</td></tr>
+                    <tr><td>模板</td><td>可复用的页面、组件或代码骨架。</td></tr>
+                    <tr><td>参考</td><td>用于对照的案例、旧实现或相关说明。</td></tr>
+                    <tr><td rowSpan={2}>开发与联调</td><td>接口</td><td>接口契约、调用方式和数据示例。</td></tr>
+                    <tr><td>开发约定</td><td>技术约束、项目规范和兼容范围。</td></tr>
+                    <tr><td rowSpan={3}>验证与交付</td><td>测试</td><td>复现步骤、测试用例或测试数据。</td></tr>
+                    <tr><td>验收</td><td>交付判定条件和验证结果。</td></tr>
+                    <tr><td>发布与交付</td><td>发布方式、交付物及回滚说明。</td></tr>
+                    <tr><td>其他</td><td>其他</td><td>以上都不合适时使用，也可以自定义类型。</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            <section className="help-subsection">
+              <h3>激活、归档与删除</h3>
+              <ul className="help-list">
+                <li><strong>激活迭代</strong>。在迭代详情点「激活迭代」。激活的迭代是工作区和新建任务的默认迭代。</li>
+                <li><strong>归档迭代</strong>。在迭代详情点「归档迭代」。归档会取消激活并保留要素和历史任务，可从「项目迭代 → 已归档迭代」打开并恢复，再按需激活。</li>
+                <li><strong>归档项目</strong>。在项目详情点「归档项目」，整个项目冻结为只读：不能新建任务、编辑资料或变更迭代；要素、迭代和历史任务仍可查看，外部 GUI 的 MCP 读取保持可用。归档前需等项目内进行中的执行结束。可从「本地项目 → 已归档项目」打开并点「恢复项目」完整还原。</li>
+                <li><strong>删除</strong>。删除项目会清理其下的迭代和要素。删除迭代会清理该迭代的要素。删除无法撤销，暂时不用的项目请改用归档。</li>
+              </ul>
+            </section>
+          </div>
+        </section>
+
+        <section className="panel help-section" id="help-sharing">
+          <div className="panel-header"><div className="icon-heading"><div className="section-icon"><Network size={20} /></div>
+            <div><h2>跨 GUI 共享上下文</h2><p>Front Day 集中维护项目资料，外部 GUI 通过 MCP 按工作区读取。</p></div></div></div>
+          <div className="help-body">
+            <section className="help-subsection">
+              <h3>接入外部 GUI</h3>
+              <ol className="help-steps">
+                <li><div><strong>登记项目并保持 Front Day 服务运行</strong><p>自动接入默认开启。Front Day 会为已登记项目和发现的 Git worktree 检查配置，只合并自己的连接和钩子。连接密钥保存在本机。</p></div></li>
+                <li><div><strong>查看项目级配置状态</strong><p>在「项目 → 共享上下文」选择对应的工作区。Cursor 使用 <code>.cursor/mcp.json</code> 和 <code>.cursor/hooks.json</code>。Claude Code 使用 <code>.mcp.json</code> 和 <code>.claude/settings.local.json</code>。</p></div></li>
+                <li><div><strong>打开对应工作区并启用连接</strong><p>在 GUI 中打开相同目录，首次按客户端提示信任工作区或启用 Front Day 连接。会话钩子会读取背景简报和要素索引。</p></div></li>
+              </ol>
+              <p className="help-text">其他支持 MCP 的本机客户端可以在「共享上下文」点「生成 MCP 配置」，将内容合并到客户端的用户级配置，再按提示启用。界面同时提供项目指令，可引导 Agent 在新任务开始时读取最新资料。</p>
+            </section>
+
+            <section className="help-subsection">
+              <h3>为工作区选择共享迭代</h3>
+              <p className="help-text">在「共享上下文」选择「工作区」和「共享迭代」，点「保存工作区设置」。这个工作区也会用于从 Front Day 项目页新建的任务。</p>
+              <div className="help-table-wrap">
+                <table className="help-table help-table--sharing">
+                  <thead><tr><th scope="col">共享迭代设置</th><th scope="col">GUI 读取范围</th></tr></thead>
+                  <tbody>
+                    <tr><td>自动使用已激活的迭代</td><td>项目资料和当前激活迭代的资料。当前没有激活迭代时，只提供项目资料。</td></tr>
+                    <tr><td>指定一个迭代</td><td>项目资料和指定的迭代资料。该迭代归档后，只提供项目资料，可以重新选择关联。</td></tr>
+                    <tr><td>只使用项目资料</td><td>项目背景和项目通用要素。</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p className="help-text">每个 worktree 可以单独关联迭代。在同一个目录切换 Git 分支时，继续沿用该目录的关联。并行做报名页和接口联调时，可以分别打开两个 worktree，并给它们各自选择迭代。</p>
+            </section>
+
+            <section className="help-subsection">
+              <h3>要素如何被读取</h3>
+              <p className="help-text">要素索引包含当前范围内的所有条目，标明名称、类别、来源和 ID。同名的项目要素和迭代要素各有自己的 ID，Agent 可以按来源判断并读取适用的一条。长篇背景也可以通过索引 ID 读取全文。</p>
+              <div className="help-table-wrap">
+                <table className="help-table help-table--sharing">
+                  <thead><tr><th scope="col">要素</th><th scope="col">按需读取时返回</th></tr></thead>
+                  <tbody>
+                    <tr><td>文本</td><td>要素全文和解析说明。</td></tr>
+                    <tr><td>URL</td><td>通常返回原链接。勾选「任务开始时读取内容」且未绑定账户时，MCP 可以读取在线文本。</td></tr>
+                    <tr><td>绑定账户的 URL</td><td>原链接和访问提示。请使用目标客户端有权访问的账户打开。</td></tr>
+                    <tr><td>文件或文件夹</td><td>项目内返回相对路径，项目外返回本机绝对路径。GUI 用自己的工作区权限读取。</td></tr>
+                    <tr><td>排除敏感要素</td><td>仅提供索引信息。可在编辑要素时选用这个设置。</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="help-subsection">
+              <h3>来回切换时会用到哪些资料</h3>
+              <ul className="help-list">
+                <li>在 Front Day 修改项目背景或要素后，GUI 下一次调用 MCP 会读取新版。两边打开同一个 worktree，也能看到对方保存的代码。</li>
+                <li>GUI 的已有会话仍保留此前读过的内容。切换迭代后，可让当前 Agent 重新读取工作区上下文，或打开新会话加载当前简报。</li>
+              </ul>
+            </section>
+
+            <section className="help-subsection">
+              <h3>在外部 GUI 继续 Front Day 任务</h3>
+              <ul className="help-list">
+                <li>在 GUI 中说「继续 Front Day 的报名页任务」即可。Agent 会通过 MCP 搜索当前工作区和共享迭代中的未归档任务，合并同一任务的多轮记录。只有一个匹配时直接读取，多个匹配时会请你选择。</li>
+                <li>选择「只使用项目资料」时，只能找到当前工作区未关联迭代的任务。找不到任务时，确认 GUI 打开的 worktree 和「共享迭代」与任务一致。</li>
+                <li>Agent 按需读取任务目标、最新保存的阶段结果、交接摘要、文件变更和验证结果。下一步根据任务状态给出，例如在 Front Day 回复问题或放行下个阶段。任务已经完成时会明确显示。长篇任务文本会截取，完整内容和目标附件可在任务详情查看。要素全文可继续按索引读取。</li>
+                <li>需要发送给别人或留存快照时，在任务详情使用「导出交接 Markdown」。</li>
+                <li>项目归档后，MCP 仍可读取该项目工作区的资料和任务，但 Front Day 不会再接受该项目的新任务。</li>
+              </ul>
+            </section>
+
+            <section className="help-subsection">
+              <h3>共享问题排查</h3>
+              <div className="help-faq">
+                <details><summary>GUI 没有显示 Front Day 工具</summary><p>确认 Front Day 本机服务在线，GUI 打开的是登记目录或关联的 worktree。在「共享上下文」检查配置状态，必要时点「重新检查」。如果提示配置格式有误或已有同名连接，先核对该配置，再重新打开工作区并按客户端提示启用。</p></details>
+                <details><summary>只能看到项目要素，或迭代与预期不符</summary><p>核对「工作区」与「共享迭代」，确认迭代仍可用。使用自动模式时，到迭代详情点「激活迭代」。需要查看恢复入口时，展开项目页的「已归档迭代」或左侧的「已归档项目」。</p></details>
+                <details><summary>怎样停止外部客户端访问</summary><p>在「共享上下文」点「停用自动接入」即可停止自动连接提供资料。若曾生成手动配置，可再点「撤销手动 MCP 连接」。</p></details>
+              </div>
+            </section>
           </div>
         </section>
 
@@ -54,13 +194,110 @@ export function HelpView() {
           <div className="panel-header"><div className="icon-heading"><div className="section-icon"><ListTodo size={20} /></div>
             <div><h2>任务</h2><p>任务只需填写目标，其余背景会自动组装。</p></div></div></div>
           <div className="help-body">
-            <ul className="help-list">
-              <li>任务类型会作为执行指引写入提示词：需求整理、功能开发、设计还原、接口联调、移植、Bug 修复、重构优化、测试验收，也可以自定义。</li>
-              <li>「开始任务」立即进入队列；「保存」只登记为待开始，之后在任务详情点「开始任务」。待开始的任务会优先显示在任务记录顶部。</li>
-              <li>在「任务上下文」可以回看实际发送给 Agent 的提示词；「文件变更」按阶段列出新增、修改和删除的文件。</li>
-              <li>同一或目录重叠的任务会串行排队；不同目录可以并行执行。</li>
-              <li>非执行中的任务可以点「编辑任务」修改目标、类型和补充信息；已经执行过的任务会锁定引擎与流水线模板。</li>
-            </ul>
+            <section className="help-subsection">
+              <h3>填写任务</h3>
+              <ul className="help-list">
+                <li><strong>任务目标</strong>。可以粘贴文字和图片。开启提示词优化后，可以把目标交给执行器改写得更具体，再决定是否采用。</li>
+                <li><strong>任务类型</strong>。作为执行指引写入提示词，留空时由 Agent 根据目标判断，也可以填自定义类型。</li>
+                <li><strong>补充信息（可选）</strong>。这次的范围、本次需求、这次的限制、参考资料和预期输出，只对本次任务生效。</li>
+                <li><strong>目标验收（可选）</strong>。默认手动验收；可以改为「验证文件改动」，由 Agent 核对实际改动，或「运行项目测试」，执行项目配置的测试命令。</li>
+                <li><strong>执行设置（可选）</strong>。指定执行器、授权模式和流水线模板，不填则沿用偏好和引擎设置。</li>
+              </ul>
+              <div className="help-table-wrap">
+                <table className="help-table">
+                  <thead><tr><th scope="col">任务类型</th><th scope="col">适用场景</th></tr></thead>
+                  <tbody>
+                    <tr><td>需求整理</td><td>整理目标、范围和验收标准，不改代码。</td></tr>
+                    <tr><td>功能开发</td><td>实现页面或业务功能。</td></tr>
+                    <tr><td>设计还原</td><td>对照设计稿实现或校正界面。</td></tr>
+                    <tr><td>接口联调</td><td>接入接口并核对数据和交互状态。</td></tr>
+                    <tr><td>移植</td><td>将参考工程的功能适配到当前项目。</td></tr>
+                    <tr><td>Bug 修复</td><td>定位并修复已有问题。</td></tr>
+                    <tr><td>重构优化</td><td>改善结构、性能或可维护性。</td></tr>
+                    <tr><td>测试验收</td><td>按验收条件执行验证并记录结果。</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            <section className="help-subsection">
+              <h3>开始与编辑</h3>
+              <ul className="help-list">
+                <li>「开始任务」立即进入队列；「保存」只登记为待开始，之后在任务详情点「开始任务」。待开始的任务会优先显示在任务记录顶部。</li>
+                <li>只有已保存且未开始的任务可以点「编辑任务」修改目标、类型和补充信息；已经执行过的任务会锁定执行器与流水线模板。</li>
+                <li>同一或目录重叠的任务会串行排队；不同目录可以并行执行。</li>
+                <li>任务使用的项目背景和要素以「开始」那一刻的最新版本为准。资料在保存后有过变化时，任务详情会列出差异，开始前可以先核对。</li>
+              </ul>
+            </section>
+            <section className="help-subsection">
+              <h3>任务状态</h3>
+              <div className="help-table-wrap">
+                <table className="help-table">
+                  <thead><tr><th scope="col">状态</th><th scope="col">含义</th><th scope="col">需要你做什么</th></tr></thead>
+                  <tbody>
+                    <tr><td>待开始</td><td>已保存，尚未执行。</td><td>开始任务，或继续编辑。</td></tr>
+                    <tr><td>排队中</td><td>等待同一工作目录的其他任务结束。</td><td>无需操作；可以停止。</td></tr>
+                    <tr><td>运行中</td><td>Agent 正在执行当前阶段。</td><td>实时查看输出；点红色「停止」按钮并确认后停止任务。</td></tr>
+                    <tr><td>等待回复</td><td>Agent 提出了问题。</td><td>在任务详情回复。</td></tr>
+                    <tr><td>等待审批</td><td>Agent 请求执行需要授权的操作。</td><td>批准或拒绝；也可以切换授权模式。</td></tr>
+                    <tr><td>等待放行</td><td>阶段已完成，下一阶段设为人工放行。</td><td>核对结果后点「放行下一阶段」。</td></tr>
+                    <tr><td>正在停止</td><td>已发出停止请求，等待 Agent 退出。</td><td>无需操作。</td></tr>
+                    <tr><td>已完成</td><td>所有阶段执行结束。验收未通过时会单独提示。</td><td>查看结果，继续修改或归档。</td></tr>
+                    <tr><td>失败 / 已停止 / 已中断</td><td>当前阶段没有完成。服务重启时，未完成的任务会标记为已中断。</td><td>重试当前阶段，或继续修改。</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            <section className="help-subsection">
+              <h3>查看过程</h3>
+              <ul className="help-list">
+                <li>在「任务上下文」可以回看实际发送给 Agent 的提示词。切换阶段或尝试后，打开「文件变更」可查看该次尝试的文件列表。文件名加粗，目录用较浅的颜色显示，每行标出变更类型。列表完整且有类型记录时，顶部显示新增、修改和删除的数量。</li>
+                <li>「工具与日志」显示工具调用和命令输出，「测试结果」显示退出码、日志和 Agent 解读，「原始事件」保留引擎返回的未加工事件，排查问题时可以使用。</li>
+              </ul>
+            </section>
+            <section className="help-subsection">
+              <h3>任务记录</h3>
+              <ul className="help-list">
+                <li>任务记录按会话归并：同一个任务的多轮续改只占一行，点开进入最新一轮。可以按关键词搜索任务、项目或迭代，并按项目、迭代和状态筛选。</li>
+                <li>「未归档」和「已归档」分别查看两份列表。搜索词、筛选条件和查看方式会记在本机，下次打开任务记录时继续沿用。</li>
+              </ul>
+            </section>
+          </div>
+        </section>
+
+        <section className="panel help-section" id="help-templates">
+          <div className="panel-header"><div className="icon-heading"><div className="section-icon"><GitFork size={20} /></div>
+            <div><h2>流水线模板</h2><p>把一项工作拆成按顺序执行的多个阶段。</p></div></div></div>
+          <div className="help-body">
+            <section className="help-subsection">
+              <h3>什么时候用</h3>
+              <ul className="help-list">
+                <li>不选模板时，任务由 Agent 直接执行，适合明确的单点修改。希望先分析再开发、开发后跑测试，或者需要在中间人工把关时，使用模板。</li>
+                <li>在新建任务的「执行设置 → 流水线模板」中选择。内置了「前端交付」「需求整理」「Issue 概览」「Issue 修复」「问题分析」「实施计划」，可以直接编辑内置模板，或在「流水线模板」页点「新建模板」。</li>
+                <li>一个模板包含 1 到 25 个阶段，按从上到下的顺序执行。</li>
+              </ul>
+            </section>
+            <section className="help-subsection">
+              <h3>阶段设置</h3>
+              <ul className="help-list">
+                <li><strong>类型</strong>。「Agent」阶段由执行器完成一段工作；「测试命令」阶段只运行命令并记录结果。</li>
+                <li><strong>执行器和运行模式</strong>。留空时沿用任务派发时的设置；运行模式可选 Agent · 开发、Plan · 规划、Ask · 只读，适合把分析阶段设为只读。</li>
+                <li><strong>阶段提示词</strong>。写给这个阶段的额外要求，会和项目背景、要素一并交给 Agent。</li>
+                <li><strong>要素范围</strong>。默认使用任务所属项目和迭代的全部要素，也可以只勾选本阶段需要的几项。</li>
+                <li><strong>阶段验收</strong>。手动验收、验证文件改动或运行测试命令。运行测试时可以单独配置命令，留空则使用项目的测试命令。</li>
+                <li><strong>解读测试日志</strong>。测试命令阶段可以勾选「由 Agent 以只读模式解读测试日志」，把日志交给 Agent 总结。</li>
+                <li><strong>进入下一阶段</strong>。「成功后自动继续」或「等待人工放行」。人工放行的阶段完成后，任务进入「等待放行」，核对结果后再继续。</li>
+              </ul>
+            </section>
+            <section className="help-subsection">
+              <h3>执行过程中</h3>
+              <ul className="help-list">
+                <li>任务开始执行时自动打开「执行过程」；执行结束后自动回到「任务概览」，最后一轮的执行详情默认展开。</li>
+                <li>使用模板的任务在左侧显示阶段列表，点击可以切换查看每个阶段的过程、结果和文件变更。</li>
+                <li>任务开始前，可以在「任务上下文」查看将要发送的提示词并直接修改；修改后的正文会保留，点「恢复自动生成」可以还原。</li>
+                <li>某个阶段失败或被停止后，点「重试当前阶段」只重跑这个阶段。勾选「使用最新项目、迭代和要素」可以在重试时刷新资料。</li>
+                <li>上一阶段的结果和交接摘要会自动带入下一阶段，不需要重复描述背景。</li>
+              </ul>
+            </section>
           </div>
         </section>
 
@@ -68,13 +305,39 @@ export function HelpView() {
           <div className="panel-header"><div className="icon-heading"><div className="section-icon"><GitBranch size={20} /></div>
             <div><h2>续改与归档</h2><p>在已有结果上继续工作，而不是重新描述一遍背景。</p></div></div></div>
           <div className="help-body">
-            <ul className="help-list">
-              <li>任务概览按「任务目标 → 执行结果」组织：目标以输入消息样式靠右显示；执行结果包含变更与验证（文件变更、测试结论）和最终输出，交接摘要位于最下方。</li>
-              <li>展开执行记录可查看轮次、来源和已有分支；正在查看的轮次会高亮，执行记录标题在滚动时保持可见。</li>
-              <li>点击「继续修改」并填写目标。「继续当前会话」会在原 Agent 会话追加一轮，「用交接摘要开启新会话」会创建独立会话。</li>
-              <li>已结束的本地 Codex 会话可在桌面端打开。其他引擎可通过「复制任务与上下文」把目标和资料交给原生应用。</li>
-              <li>在任务记录中可以归档和恢复整组相关执行。归档前需等活动中的执行结束。</li>
-            </ul>
+            <section className="help-subsection">
+              <h3>多轮记录</h3>
+              <ul className="help-list">
+                <li>任务概览直接显示执行轮次。只有一轮时直接展示详情，有多轮时点对应轮次的「执行详情」查看。通过来源链接打开的轮次会高亮，有分支时可在顶部切换。</li>
+                <li>每轮的目标和结果直接列在任务概览，最后一轮默认展开，结果正文和交接摘要都在其中。概览汇总文件变更和测试结论，执行过程在任务运行时继续显示实时输出。</li>
+              </ul>
+            </section>
+            <section className="help-subsection">
+              <h3>继续修改与交给桌面端</h3>
+              <ul className="help-list">
+                <li>任务已完成或已中断时，点「继续修改」并填写目标。「继续当前会话」会在原 Agent 会话追加一轮，「用交接摘要开启新会话」会创建独立会话。续改沿用原任务的项目和迭代，不能在中途更换。</li>
+                <li>已结束的本地 Codex 会话可在桌面端打开。其他引擎可通过「复制任务与上下文」把目标和资料交给原生应用。</li>
+              </ul>
+            </section>
+            <section className="help-subsection">
+              <h3>三层归档</h3>
+              <p className="help-text">任务、迭代和项目都可以归档。归档只是冻结，不删除任何内容，恢复后回到归档前的状态。</p>
+              <div className="help-table-wrap">
+                <table className="help-table help-table--sharing">
+                  <thead><tr><th scope="col">层级</th><th scope="col">入口</th><th scope="col">归档前提</th><th scope="col">归档后不能</th></tr></thead>
+                  <tbody>
+                    <tr><td>任务</td><td>任务详情「归档任务」，或任务记录行尾的归档按钮</td><td>执行已结束且发起过执行；从未开始的任务不能归档</td><td>查看正文、开始、重试、续改或编辑。列表里只保留标题、状态和时间</td></tr>
+                    <tr><td>迭代</td><td>迭代详情「归档迭代」</td><td>无</td><td>新建、编辑、激活该迭代；它下面的任务不能开始、重试或续改</td></tr>
+                    <tr><td>项目</td><td>项目详情「归档项目」</td><td>项目内没有排队或执行中的任务</td><td>新建任务、编辑背景和要素、增删迭代、变更工作区共享</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul className="help-list">
+                <li>有续改记录的任务按整组归档和恢复，需要到「任务记录」操作；在任务详情点会提示前往任务记录。</li>
+                <li>恢复顺序是从外到内：先恢复项目，才能恢复或激活它下面的迭代。</li>
+                <li>任务记录的「已归档」列表可以找回归档的任务；迭代和项目分别在各自页面的「已归档」折叠区找回。</li>
+              </ul>
+            </section>
           </div>
         </section>
 
@@ -115,13 +378,37 @@ export function HelpView() {
           <div className="panel-header"><div className="icon-heading"><div className="section-icon"><Cable size={20} /></div>
             <div><h2>引擎与 API</h2><p>本机 CLI 和厂商 API 都可以作为执行器。</p></div></div></div>
           <div className="help-body">
-            <ul className="help-list">
-              <li>进入页面只查找 CLI 文件；点「检查连接」才会启动协议与认证诊断，并给出可复制的终端命令。</li>
-              <li>默认模型留空沿用 CLI 设置；授权模式可设为手动确认、自动允许本次操作或自动拒绝。</li>
-              <li>厂商 API 保存模型、用途和加密的 API Key；每行提供编辑、检查连接和删除入口。</li>
-              <li>删除的 API 如果正在被提示词优化使用，会自动关闭提示词优化并清空执行器。</li>
-              <li>自动派发优先选择已连接且认证就绪的引擎；手动指定的引擎始终优先。</li>
-            </ul>
+            <section className="help-subsection">
+              <h3>本机 CLI</h3>
+              <p className="help-text">进入页面只查找 CLI 文件；点「检查连接」才会启动协议与认证诊断，并给出可复制的终端命令。安装路径不是默认位置时，可以手动填写可执行文件路径。</p>
+              <div className="help-table-wrap">
+                <table className="help-table">
+                  <thead><tr><th scope="col">引擎</th><th scope="col">检查登录的命令</th></tr></thead>
+                  <tbody>
+                    <tr><td>Cursor</td><td><code>agent login</code>，<code>agent status</code> 查看状态</td></tr>
+                    <tr><td>Codex</td><td><code>codex login</code>，<code>codex login status</code> 查看状态。使用 Codex 自带的 App Server</td></tr>
+                    <tr><td>Claude Code</td><td>需要安装 Claude Agent ACP 适配器，并用它对应的 CLI 执行 <code>claude auth login</code></td></tr>
+                    <tr><td>GitHub Copilot</td><td>需要支持 ACP 的 Copilot CLI，执行 <code>copilot login</code></td></tr>
+                    <tr><td>OpenCode</td><td><code>opencode auth login</code>，连接模型供应商并配置可用模型</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul className="help-list">
+                <li><strong>模型</strong>。留空沿用 CLI 自身的设置。</li>
+                <li><strong>运行模式</strong>。Agent · 开发会实际修改代码；Plan · 规划只产出计划；Ask · 只读用于分析问答。模板的每个阶段可以单独覆盖。</li>
+                <li><strong>授权模式</strong>。手动确认、自动允许本次操作、自动拒绝。任务执行中可以在状态栏临时切换。</li>
+                <li>自动派发优先选择已连接且认证就绪的引擎；手动指定的引擎始终优先。</li>
+              </ul>
+            </section>
+            <section className="help-subsection">
+              <h3>厂商 API</h3>
+              <ul className="help-list">
+                <li>厂商 API 保存模型、用途和加密的 API Key；每行提供编辑、检查连接和删除入口。用途决定它可以用于任务执行、提示词优化，或两者。</li>
+                <li>使用厂商 API 时，Front Day 自己驱动多轮工具调用，因此有固定限制：每阶段最多 16 轮，用量预算 120,000 tokens，输入上限 280,000 字符；单个文件不超过 2 MB，每次读取 16 KB，单次补丁 8 KB。任务详情的「API 用量与执行限制」会显示已用量。</li>
+                <li>项目上的「允许厂商 API 访问项目工作区」控制 API 能否读写工作目录。每个要素可以单独设置「厂商 API 传送方式」：按来源自动处理、仅按需读取，或排除敏感要素。</li>
+                <li>删除的 API 如果正在被提示词优化使用，会自动关闭提示词优化并清空执行器。</li>
+              </ul>
+            </section>
           </div>
         </section>
 
@@ -140,14 +427,23 @@ export function HelpView() {
 
         <section className="panel help-section" id="help-optimizer">
           <div className="panel-header"><div className="icon-heading"><div className="section-icon"><Sparkles size={20} /></div>
-            <div><h2>提示词优化</h2><p>在「配置 → 提示词优化」选择执行器并开启。</p></div></div></div>
+            <div><h2>提示词优化</h2><p>用执行器把目标或提示词改写得更清楚，结果需要你确认。</p></div></div></div>
           <div className="help-body">
-            <ul className="help-list">
-              <li>执行器可以是本机 CLI 或厂商 API；厂商 API 的模型和密钥在「引擎与 API」中管理。</li>
-              <li>优化只发送任务目标和任务类型，不会附带项目资料或要素内容。</li>
-              <li>生成结果需要人工确认后才会应用到任务目标；最多 12000 字符输入。</li>
-              <li>删除正在使用的 API 会自动关闭提示词优化，需要重新选择执行器并开启。</li>
-            </ul>
+            <section className="help-subsection">
+              <h3>开启</h3>
+              <ul className="help-list">
+                <li>在「配置 → 提示词优化」选择执行器并开启。执行器可以是本机 CLI 或厂商 API；厂商 API 的模型和密钥在「引擎与 API」中管理。</li>
+                <li>删除正在使用的 API 会自动关闭提示词优化，需要重新选择执行器并开启。</li>
+              </ul>
+            </section>
+            <section className="help-subsection">
+              <h3>两处用法</h3>
+              <ul className="help-list">
+                <li><strong>优化任务目标</strong>。新建或编辑任务时，点目标输入框下方的「优化任务目标」。只会发送任务目标和任务类型，不会附带项目资料或要素内容。</li>
+                <li><strong>优化阶段提示词</strong>。任务开始前，在「任务上下文」的提示词编辑器里点「优化提示词」。这里会把当前提示词正文发给执行器，可能包含项目背景和要素，请先确认执行器可以接触这些内容。</li>
+                <li>两处都先生成建议，点「应用优化结果」或「应用优化建议」后才替换原文，不应用则维持不变。单次最多 12000 字符。</li>
+              </ul>
+            </section>
           </div>
         </section>
 
@@ -155,12 +451,31 @@ export function HelpView() {
           <div className="panel-header"><div className="icon-heading"><div className="section-icon"><Database size={20} /></div>
             <div><h2>数据与偏好</h2><p>所有数据都保存在本机，默认目录是项目下的 .front-day。</p></div></div></div>
           <div className="help-body">
-            <ul className="help-list">
-              <li>workbench.sqlite 保存配置、任务和事件；workbench.sqlite.key 保存账户与 API Key 的加密密钥。</li>
-              <li>备份或迁移时，两个文件必须一起保留；只复制 SQLite 会导致已保存的密钥无法读取。</li>
-              <li>在「配置」可以切换数据目录；切换会等待运行中的任务结束，并保留旧目录作为备份。</li>
-              <li>外观支持跟随系统、浅色和深色；主题、默认引擎、默认任务类型等偏好保存在本机。</li>
-            </ul>
+            <section className="help-subsection">
+              <h3>数据目录</h3>
+              <ul className="help-list">
+                <li>workbench.sqlite 保存项目、迭代、要素、任务和事件；workbench.sqlite.key 保存账户与 API Key 的加密密钥。</li>
+                <li>备份或迁移时，两个文件必须一起保留；只复制 SQLite 会导致已保存的密钥无法读取。服务运行期间不要直接复制，先停止服务再复制。</li>
+                <li>在「配置」可以切换数据目录：当前数据会复制到新目录，旧目录原样保留，可以当作备份。切换会等待运行中的任务结束。</li>
+                <li>一个数据目录同一时间只能被一个 Front Day 服务使用。</li>
+              </ul>
+            </section>
+            <section className="help-subsection">
+              <h3>偏好</h3>
+              <div className="help-table-wrap">
+                <table className="help-table">
+                  <thead><tr><th scope="col">偏好</th><th scope="col">作用</th></tr></thead>
+                  <tbody>
+                    <tr><td>数据目录</td><td>数据库和密钥文件所在的位置。</td></tr>
+                    <tr><td>默认引擎</td><td>新建任务未指定执行器时使用；留空则自动选择。</td></tr>
+                    <tr><td>默认任务类型</td><td>新建任务预选的类型；留空则由 Agent 判断。</td></tr>
+                    <tr><td>最近任务显示数量</td><td>项目页和迭代页显示的最近任务条数，1 到 30，默认 5。</td></tr>
+                    <tr><td>打开任务时跟随最新输出</td><td>打开运行中的任务时，执行过程自动滚动到最新内容。</td></tr>
+                    <tr><td>外观</td><td>跟随系统、浅色或深色。</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
           </div>
         </section>
 
@@ -169,11 +484,15 @@ export function HelpView() {
             <div><h2>常见问题</h2><p>遇到问题时先看这里。</p></div></div></div>
           <div className="help-body help-faq">
             <details><summary>服务重启后，运行中的任务去哪了？</summary><p>未完成的任务会标记为「已中断」并保留历史记录，可在任务详情重试当前阶段。</p></details>
-            <details><summary>终端里已登录引擎，工作台却显示未登录？</summary><p>先核对 CLI 路径、启动终端的环境变量和 CODEX_HOME 是否一致；修改 PATH 后请从对应终端重启工作台。</p></details>
+            <details><summary>终端里已登录引擎，工作台却显示未登录？</summary><p>先核对 CLI 路径、启动终端的环境变量和 CODEX_HOME 是否一致；修改 PATH 后请从对应终端重启工作台。安装位置不是默认路径时，在「引擎与 API」填写可执行文件的完整路径。</p></details>
             <details><summary>为什么新任务没有立刻执行？</summary><p>同一或目录重叠的任务需要排队，避免同时修改同一工作目录；不同目录会并行执行。</p></details>
+            <details><summary>为什么不能归档某个任务？</summary><p>任务需要已经发起过执行并处于结束状态才能归档，待开始和执行中的任务不行。从未开始的任务可以先开始再停止。有续改记录的任务要到「任务记录」整组归档。</p></details>
+            <details><summary>提示「请先恢复归档项目」或「请先恢复归档迭代」怎么办？</summary><p>所属的迭代或项目处于归档状态。到对应的迭代或项目页面点「恢复迭代」「恢复项目」，再继续操作。恢复项目不会自动恢复它下面的迭代，需要的话请分别恢复。</p></details>
+            <details><summary>归档和删除有什么区别？</summary><p>归档只是冻结，所有内容都保留，随时可以恢复。删除会连同下级资料一起清理，无法撤销。暂时不用的任务、迭代或项目请用归档。</p></details>
+            <details><summary>任务开始后，Agent 没有读到刚改的资料？</summary><p>任务使用的是开始那一刻的项目背景和要素。资料在保存后改过时，待开始任务的详情会列出差异。已经执行中的任务不会中途刷新，可以在阶段失败后重试并勾选「使用最新项目、迭代和要素」。</p></details>
             <details><summary>为什么计划的「开始」或「完成」不可用？</summary><p>开始只对未开始计划开放，完成只对进行中计划开放。只有进行中的计划会在结束日期过去后标记逾期，可「延期到今天」；未开始计划即使结束日期已过仍按未开始处理，开始时会把结束日期顺延到今天。</p></details>
             <details><summary>提示词优化突然关闭了？</summary><p>如果它使用的厂商 API 被删除，系统会自动关闭优化并清空执行器；重新配置 API 后再次开启即可。</p></details>
-            <details><summary>页面样式或主题没有更新？</summary><p>服务端代码不会热更新。更新代码后需要重启服务；浏览器可先强制刷新一次。</p></details>
+            <details><summary>开发时保存代码后，页面会自动更新吗？</summary><p>用 <code>pnpm dev</code> 启动时，前端由 Vite 热更新。保存 <code>server/</code> 或 <code>shared/</code> 下的 TypeScript 后，开发服务会等正在执行和排队的任务结束再自动重启，浏览器随后重新加载。用 <code>pnpm start</code> 运行时，更新代码后请重新构建并重启服务。</p></details>
           </div>
         </section>
       </div>

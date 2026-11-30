@@ -15,10 +15,12 @@ export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, o
   catalog: Catalog
 }) {
   const editable = !historical && canEditTask(run)
+    && !catalog.iterations.some(iteration => iteration.id === run.iteration?.id && iteration.archivedAt)
+    && !catalog.projects.some(project => project.id === run.project.id && project.archivedAt)
   const latestProject = editable && catalog.projects.find(project => project.id === run.project.id)
   const latestIteration = editable && catalog.iterations.find(iteration => iteration.id === run.iteration?.id && iteration.projectId === run.project.id)
   const hasLatest = latestProject && (!run.iteration || latestIteration)
-  const project = hasLatest ? latestProject : run.project
+  const project = hasLatest ? { ...latestProject, directory: run.workspaceDirectory ?? latestProject.directory } : run.project
   const iteration = hasLatest ? latestIteration || undefined : run.iteration
   const resources = hasLatest ? taskElements(catalog.resources, project.id, iteration?.id) : run.resources
   const projectRoute = `#/projects/${encodeURIComponent(run.project.id)}`

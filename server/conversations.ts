@@ -19,6 +19,7 @@ export function conversationTurns(store: Store, run: Run): ConversationTurn[] {
       recorded.set(event.seq, {
         id: `${run.id}-${event.seq}`, runId: run.id, stage: event.stageIndex, stageName: run.templateName ? stage.name : undefined,
         attempt: event.attempt, seq: event.seq, input: string(data.text), at: event.at,
+        goalImages: data.followup === undefined ? run.goalImages : undefined,
         status: attempt.status === 'running' && event.stageIndex === run.stageIndex ? run.status : attempt.status,
       })
       continue
@@ -55,13 +56,13 @@ export function conversationTurns(store: Store, run: Run): ConversationTurn[] {
     const nativeId = legacyTurn.status === 'completed' ? string(legacyTurn.id) || undefined : undefined
     turns.push({
       id: `${run.id}-stage-${stageIndex}`, runId: run.id, stage: stageIndex, stageName: run.templateName ? stage.name : undefined,
-      attempt: attempt.number, input: run.goal || run.title, reply: attempt.output,
+      attempt: attempt.number, input: run.goal || run.title, goalImages: run.goalImages, reply: attempt.output,
       at: attempt.startedAt, status: attempt.status === 'running' && stageIndex === run.stageIndex ? run.status : attempt.status,
       legacy: terminalStatuses.has(run.status), ...evidence, ...(nativeId && { nativeId, canFork: true, seq: legacyEvents[0].seq }),
     })
   }
   if (!turns.length) turns.push({
-    id: run.id, runId: run.id, stage: run.stageIndex, attempt: 0, input: run.goal || run.title,
+    id: run.id, runId: run.id, stage: run.stageIndex, attempt: 0, input: run.goal || run.title, goalImages: run.goalImages,
     at: run.createdAt, status: run.status, legacy: terminalStatuses.has(run.status),
   })
   return turns

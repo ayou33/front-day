@@ -5,7 +5,7 @@
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {
-    "dev": "node server/index.ts --dev",
+    "dev": "node scripts/dev.ts",
     "build": "tsc --noEmit && vite build",
     "start": "node server/index.ts",
     "test": "node --test tests/*.test.ts",
@@ -13,7 +13,9 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.12.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "cross-spawn": "^7.0.6",
+    "jsonc-parser": "^3.3.1",
     "linkifyjs": "^4.4.0",
     "lucide-react": "^0.468.0",
     "prosemirror-commands": "^1.7.2",

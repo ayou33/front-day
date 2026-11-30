@@ -68,7 +68,7 @@
   .search input:not([type=checkbox]) { width: 108px; }
   .project-facts { padding-inline: 14px; }
   .project-summary { padding: 16px 14px; }
-  .run-interactions {
+  .run-interactions:not(.run-interactions--reply) {
     position: fixed;
     inset-inline: 12px;
     bottom: 12px;
@@ -80,12 +80,18 @@
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-lg);
   }
-  .run-detail.has-interactions { padding-bottom: min(270px, 42dvh); }
-  .interaction-body { max-height: none; }
+  .run-detail.has-docked-interactions { padding-bottom: min(270px, 42dvh); }
+  .run-interactions .interaction-body { max-height: none; }
+  .run-interactions--reply .interaction-body { overflow: visible; }
+  .run-interactions--reply .pending-card, .run-interactions--reply :is(textarea, input, button) { scroll-margin-top: 104px; }
+  .run-interactions--reply :is(textarea, input[type=password]) { font-size: 16px; }
+  .reply-shortcut { display: none; }
   .conversation-turn { scroll-margin-top: 124px; }
 }
 
 @media (max-width: 560px) {
+  .iteration-summary { flex-wrap: wrap; }
+  .iteration-summary > .action-row { flex-basis: 100%; }
   .section-heading { flex-wrap: wrap; }
   .section-heading .heading-actions { width: 100%; }
   .section-heading .heading-actions .button { flex: 1; }

@@ -66,5 +66,6 @@ export function Transcript({ frames }: { frames: Frame[] }) {
     if (frame.kind === 'test_result') return <div className="system-event" key={frame.id}><FlaskConical size={15} /><strong>测试结果</strong><span>{frame.data.code === 0 ? '通过' : '未通过'} · 退出码 {String(frame.data.code ?? '—')}</span></div>
     if (frame.kind === 'input') return <details className="event-item" key={frame.id}><summary><Send size={15} /><strong>{frame.title}</strong></summary><pre>{frame.text}</pre></details>
     return <div className="system-event" key={frame.id}><Activity size={15} /><strong>{frame.title}</strong><span>{frame.text}</span></div>
-  })}</div>
+  })}
+  </div>
 }

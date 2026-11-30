@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { archivedRun, isApiExecutor, statusLabels } from '../shared/contracts.ts'
 import type { Config, ConfigKind, Run, RunState } from '../shared/contracts.ts'
 import type { Preferences } from '../shared/preferences.ts'
-import { accountWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, planDatePatchSchema, planDateSchema, planDatesSchema } from '../shared/schemas.ts'
+import { accountWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, planDatePatchSchema, planDateSchema, planDatesSchema, projectActionSchema } from '../shared/schemas.ts'
 import { localPlanDate, pastPlanDateError } from '../shared/plans.ts'
 import { approvalModes } from '../shared/engines.ts'
 import { modelApiId } from '../shared/prompt-optimizer.ts'
@@ -25,13 +25,20 @@ import { object } from './rpc.ts'
 import { Store } from './storage.ts'
 import { conversation } from './conversations.ts'
 import { Workflow } from './workflow.ts'
+import { serveWorkspaceMcp } from './workspace-mcp.ts'
+import { AutomaticWorkspaceMcp } from './workspace-mcp-setup.ts'
+import { createWorkspaceConnection, defaultWorkspace, revokeWorkspaceConnections, saveWorkspaceSharing, workspaceAuthorized, workspaceSharing } from './workspaces.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const dist = resolve(root, 'dist')
 const dev = process.argv.includes('--dev')
+const managedDev = dev && !!process.send
 const server = createServer()
 const vite = dev ? await (await import('vite')).createServer({ root, server: {
-  middlewareMode: true, hmr: { server }, watch: { ignored: ['**/.front-day/**', '**/workbench.sqlite*'] },
+  middlewareMode: true, hmr: { server }, watch: {
+    // The dev launcher reloads shared code together with the backend.
+    ignored: ['**/.front-day/**', '**/workbench.sqlite*', ...(managedDev ? ['**/shared/**'] : [])],
+  },
   fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.front-day/**', '**/workbench.sqlite*', '**/.front-day.preferences.json*'] },
 }, appType: 'spa' }) : null
 
@@ -40,6 +47,8 @@ const preferencesFile = resolve(process.env.FRONT_DAY_PREFERENCES_FILE || resolv
 let preferences = loadPreferences(preferencesFile, defaultDataDirectory)
 let store = new Store(resolve(preferences.dataDirectory, 'workbench.sqlite'))
 let workflow = new Workflow(store, () => preferences, workbenchOrigin)
+const automaticMcp = new AutomaticWorkspaceMcp(preferencesFile, () => store)
+let workspaceScan: NodeJS.Timeout | undefined
 let switchingDirectory = false
 let pendingWrites = 0
 let closing = false
@@ -49,6 +58,11 @@ const port = Number(process.env.FRONT_DAY_PORT ?? '4317')
 function workbenchOrigin() {
   const address = server.address()
   return `http://127.0.0.1:${address && typeof address !== 'string' ? address.port : port}`
+}
+
+async function refreshWorkspaceMcp(background = false) {
+  try { await automaticMcp.refresh(background) }
+  catch (error) { console.error(`自动配置 MCP 失败 · ${errorMessage(error)}`) }
 }
 const contentTypes: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -158,6 +172,31 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
     const promptOptimizer = store.promptOptimizer()
     return send(res, { ...catalog, promptOptimizer, engineAvailability: await localEngines(catalog.engines, catalog.accounts.map(account => account.secretEnv)) })
   }
+  if (section === 'workspaces' && id && !requestId) {
+    if (!action && req.method === 'GET') return send(res, { ...await workspaceSharing(store, id), automatic: automaticMcp.status(id) })
+    if (action === 'default' && req.method === 'GET') return send(res, await defaultWorkspace(store, id))
+    if (!action && req.method === 'PUT') {
+      const { directory, iterationId } = z.object({ directory: z.string().min(1).max(1000),
+        iterationId: z.string().min(1).max(100).nullish() }).parse(await json(req))
+      return send(res, { ...await saveWorkspaceSharing(store, id, directory, iterationId), automatic: automaticMcp.status(id) })
+    }
+    if (action === 'automatic' && req.method === 'PUT') {
+      const { enabled } = z.object({ enabled: z.boolean() }).parse(await json(req))
+      const project = store.getConfig('projects', id)
+      if (!project) throw new HttpError(404, '找不到项目')
+      if (project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
+      store.saveWorkspaceSettings(id, { ...store.workspaceSettings(id), autoMcp: enabled })
+      await refreshWorkspaceMcp()
+      return send(res, automaticMcp.status(id))
+    }
+    if (action === 'connection' && req.method === 'POST') {
+      const { directory } = z.object({ directory: z.string().min(1).max(1000) }).parse(await json(req))
+      return send(res, await createWorkspaceConnection(store, id, directory, workbenchOrigin()))
+    }
+    if (action === 'connection' && req.method === 'DELETE') {
+      return send(res, revokeWorkspaceConnections(store, id))
+    }
+  }
   if (section === 'model-apis') {
     if (req.method === 'GET' && parts.length === 2) return send(res, store.modelApis())
     if (req.method === 'POST' && parts.length === 2) {
@@ -212,6 +251,14 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
   }
   if (section === 'config' && id && Object.hasOwn(configSchemas, id) && parts.length <= 4) {
     const kind = id as ConfigKind
+    if (kind === 'iterations' && req.method === 'PATCH' && action) {
+      const { action: transition } = z.object({ action: iterationActionSchema }).parse(await json(req))
+      return send(res, store.changeIteration(action, transition))
+    }
+    if (kind === 'projects' && req.method === 'PATCH' && action) {
+      const { action: transition } = z.object({ action: projectActionSchema }).parse(await json(req))
+      return send(res, store.changeProject(action, transition))
+    }
     if (kind === 'plan-items' && req.method === 'GET' && !action) return send(res, store.listConfig(kind))
     if (kind === 'plan-items' && req.method === 'PATCH' && action) {
       const body = object(await json(req))
@@ -227,12 +274,18 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
       return send(res, store.saveConfig(kind, { ...item, ...dates }, action))
     }
     if (req.method === 'DELETE' && action) {
+      if (kind === 'iterations' || kind === 'resources') {
+        const item = store.getConfig(kind, action)
+        if (item && store.getConfig('projects', item.projectId)?.archivedAt) throw new HttpError(409, '请先恢复归档项目')
+      }
       store.deleteConfig(kind, action)
+      if (kind === 'projects') await refreshWorkspaceMcp()
       return send(res, { ok: true })
     }
     if ((req.method === 'POST' && !action) || (req.method === 'PUT' && action)) {
       const body = await json(req)
       if (action && !store.getConfig(kind, action)) throw new HttpError(404, '配置已删除')
+      if (kind === 'iterations') return send(res, store.saveIteration(iterationWriteSchema.parse(body), action), action ? 200 : 201)
       if (kind === 'accounts') {
         const { password, ...account } = accountWriteSchema.parse(body)
         account.origin = accountOrigin(account)
@@ -250,21 +303,20 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
       }
       if (kind === 'projects') {
         const project = config as Config<'projects'>
-        const existing = action && store.getConfig('projects', action)
+        const existing = action ? store.getConfig('projects', action) : undefined
+        if (existing?.archivedAt) throw new HttpError(409, '请先恢复归档项目')
+        project.archivedAt = undefined
         if (!existing || existing.directory !== project.directory) await projectDirectory(project.directory)
-      }
-      if (kind === 'iterations') {
-        const iteration = config as Config<'iterations'>
-        const existing = action && store.getConfig('iterations', action)
-        if (!store.getConfig('projects', iteration.projectId)) throw new HttpError(400, '请选择迭代所属的项目')
-        if (existing && existing.projectId !== iteration.projectId) throw new HttpError(409, '迭代所属项目已锁定')
       }
       if (kind === 'resources') {
         const resource = config as Config<'resources'>
         const project = store.getConfig('projects', resource.projectId)
         if (!project) throw new HttpError(400, '请选择项目')
-        if (resource.iterationId && store.getConfig('iterations', resource.iterationId)?.projectId !== resource.projectId) {
-          throw new HttpError(400, '请选择当前项目中的迭代')
+        if (project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
+        if (resource.iterationId) {
+          const iteration = store.getConfig('iterations', resource.iterationId)
+          if (iteration?.projectId !== resource.projectId) throw new HttpError(400, '请选择当前项目中的迭代')
+          if (iteration.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
         }
         if (resource.kind === 'url') {
           const url = webUrl(resource.value)
@@ -277,14 +329,18 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
           const current = action && store.getConfig('resources', action)
           if (!current || current.value !== resource.value || current.projectId !== resource.projectId) {
             resource.value = (await localPath(resource.value, await projectDirectory(project.directory))).path
+            const iteration = resource.iterationId ? store.getConfig('iterations', resource.iterationId) : undefined
             if (store.getConfig('projects', project.id)?.directory !== project.directory
-              || (resource.iterationId && store.getConfig('iterations', resource.iterationId)?.projectId !== project.id)) {
+              || (resource.iterationId && (iteration?.projectId !== project.id || iteration.archivedAt))) {
               throw new HttpError(409, '项目目录或迭代已变更，请重新选择文件')
             }
           }
         }
       }
-      return send(res, store.saveConfig(kind, config, action), action ? 200 : 201)
+      const previous = kind === 'projects' && action ? store.getConfig('projects', action) : undefined
+      const saved = store.saveConfig(kind, config, action)
+      if (kind === 'projects' && previous?.directory !== (saved as Config<'projects'>).directory) await refreshWorkspaceMcp()
+      return send(res, saved, action ? 200 : 201)
     }
   }
   if (section === 'engines' && id && action === 'health' && req.method === 'GET') {
@@ -334,6 +390,9 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
     if (id && req.method === 'GET' && action === 'desktop-prompt') {
       const stage = z.coerce.number().int().min(0).parse(url.searchParams.get('stage') ?? 0)
       return send(res, await workflow.desktopPrompt(id, stage))
+    }
+    if (id && req.method === 'GET' && action === 'handoff') {
+      return send(res, await workflow.handoffExport(id, url.searchParams.get('includeSensitive') === 'true'))
     }
     if (id && req.method === 'PUT' && !action) return send(res, await workflow.update(id, dispatchSchema.parse(await json(req, taskRequestLimit))))
     if (id && !requestId && (action === 'prompt' || action === 'optimize-prompt')) {
@@ -403,6 +462,20 @@ server.on('request', (req, res) => {
     res.setHeader('Referrer-Policy', 'no-referrer')
     if (!dev) res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'")
     const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
+    if (parts[0] === 'mcp' && parts.length === 2) {
+      if (switchingDirectory || closing) throw new HttpError(409, '服务正在切换数据目录或退出')
+      pendingWrites++
+      try {
+        if (parts[1] === 'workspace') {
+          const match = await automaticMcp.resolve(url.searchParams.get('workspace'), req.headers.authorization)
+          const body = req.method === 'POST' ? await json(req, 64_000) : undefined
+          return await serveWorkspaceMcp(req, res, store, match.projectId, match.directory, body, true)
+        }
+        if (!workspaceAuthorized(store, parts[1], req.headers.authorization)) throw new HttpError(401, '需要有效的项目 MCP 连接密钥')
+        const body = req.method === 'POST' ? await json(req, 64_000) : undefined
+        return await serveWorkspaceMcp(req, res, store, parts[1], url.searchParams.get('workspace') ?? undefined, body)
+      } finally { pendingWrites-- }
+    }
     if (parts[0] === 'api') {
       if (parts.length === 2 && parts[1] === 'preferences') {
         if (req.method === 'GET') return send(res, preferences)
@@ -430,13 +503,35 @@ server.on('request', (req, res) => {
 server.once('error', error => { console.error(`启动失败 · ${errorMessage(error)}`); process.exitCode = 1; void vite?.close(); store.close() })
 server.listen(port, '127.0.0.1', () => {
   workflow.recover()
+  try { automaticMcp.start(workbenchOrigin()) }
+  catch (error) { console.error(`MCP 本机连接配置不可用 · ${errorMessage(error)}`) }
+  void refreshWorkspaceMcp()
+  workspaceScan = setInterval(() => { if (!switchingDirectory && !closing) void refreshWorkspaceMcp(true) }, 5000)
+  workspaceScan.unref()
   const address = server.address()
   if (address && typeof address !== 'string') console.log(`Front Day · http://127.0.0.1:${address.port}`)
+  if (managedDev && process.connected) process.send?.('ready', () => {})
 })
+
+let reloadTimer: NodeJS.Timeout | undefined
+
+function reloadWhenIdle() {
+  if (closing) return
+  if (switchingDirectory || pendingWrites || workflow.hasWork()) {
+    if (!reloadTimer) console.log('后端有代码更新，等待当前任务和请求结束后重启')
+    reloadTimer = setTimeout(reloadWhenIdle, 500)
+    return
+  }
+  console.log('后端代码已更新，正在重启开发服务')
+  void shutdown()
+}
 
 async function shutdown() {
   if (closing) return
   closing = true
+  clearTimeout(reloadTimer)
+  clearInterval(workspaceScan)
+  automaticMcp.stop()
   server.close()
   await workflow.close()
   server.closeAllConnections()
@@ -446,3 +541,9 @@ async function shutdown() {
 
 process.on('SIGINT', () => { void shutdown() })
 process.on('SIGTERM', () => { void shutdown() })
+if (managedDev) {
+  process.on('message', message => { if (message === 'reload') reloadWhenIdle() })
+  process.on('disconnect', () => { void shutdown() })
+  process.channel?.unref()
+  if (!process.connected) void shutdown()
+}

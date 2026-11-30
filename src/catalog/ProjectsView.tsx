@@ -1,33 +1,46 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Folder, FolderOpen, KeyRound, Link2, Milestone, Pencil, Plus, Terminal } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, CheckCircle2, Folder, FolderOpen, KeyRound, Link2, Milestone, Pencil, Plus, Terminal } from 'lucide-react'
 import { elementTypeGroups, elementTypeHints, projectFields, taskElements, taskTypeLabel } from '../../shared/context.ts'
-import type { Account, Iteration, Project, Resource, RunSummary } from '../../shared/contracts.ts'
+import type { Account, Iteration, IterationAction, Project, ProjectAction, Resource, RunGroup } from '../../shared/contracts.ts'
+import { request } from '../api.ts'
 import { DirectoryPicker } from '../DirectoryPicker.tsx'
 import { ContextScope } from '../ContextScope.tsx'
 import { blankAccount, httpOrigin, ResourceAccountEditor } from '../ResourceAccountEditor.tsx'
-import { Check, CommandFields, Empty, ExternalLink, Field, SectionHeading, Status, dateTime } from '../ui.tsx'
+import { Check, CommandFields, Empty, ErrorLine, ExternalLink, Field, SectionHeading, Status, dateTime, message } from '../ui.tsx'
 import { Editor, ItemActions, blankProject, commandOrNull, filePickerStart, projectNameFromDirectory, remove } from './common.tsx'
 import type { Props } from './common.tsx'
+import { WorkspaceSharingButton } from './WorkspaceSharing.tsx'
 
 const resourceKinds = { url: 'URL', file: '本地路径', text: '文本' }
 const builtInCategories = new Set(elementTypeGroups.flatMap(group => group.types))
 const combinedCategories = new Set(['模板（参考）', '模板(参考)'])
 
-export function ProjectsView({ catalog, refresh, projectId, iterationId, focusElements, select, startTask, runs, openRun, recentTaskLimit }: Props & {
-  projectId: string; iterationId: string; focusElements: boolean; select: (id: string, iterationId?: string) => void; recentTaskLimit: number
-  startTask: (project: Project, iteration?: Iteration) => void; runs: RunSummary[]; openRun: (id: string) => void
+export function ProjectsView({ catalog, refresh, projectId, iterationId, focusElements, select, startTask, runs, openRun }: Props & {
+  projectId: string; iterationId: string; focusElements: boolean; select: (id: string, iterationId?: string) => void
+  startTask: (project: Project, iteration?: Iteration) => void; runs: RunGroup[]; openRun: (id: string) => void
 }) {
   const [projectEdit, setProjectEdit] = useState<Project | null>(null)
   const [pickingDirectory, setPickingDirectory] = useState(false)
   const [contextEdit, setContextEdit] = useState<Project | null>(null)
   const [iterationEdit, setIterationEdit] = useState<Iteration | null>(null)
+  const [iterationBusy, setIterationBusy] = useState(false)
+  const [iterationError, setIterationError] = useState<{ id: string; text: string }>()
+  const [projectBusy, setProjectBusy] = useState(false)
+  const [projectError, setProjectError] = useState('')
   const [resourceEdit, setResourceEdit] = useState<Resource | null>(null)
   const [pickingPath, setPickingPath] = useState(false)
   const [customCategory, setCustomCategory] = useState(false)
   const [resourceAccount, setResourceAccount] = useState<Account | null>(null)
   const project = catalog.projects.find(project => project.id === projectId)
+  const openProjects = catalog.projects.filter(item => !item.archivedAt)
+  const archivedProjects = catalog.projects.filter(item => !!item.archivedAt)
   const iterations = catalog.iterations.filter(item => item.projectId === project?.id)
   const iteration = iterations.find(item => item.id === iterationId)
+  const openIterations = iterations.filter(item => !item.archivedAt).sort((a, b) => Number(!!b.active) - Number(!!a.active))
+  const archivedIterations = iterations.filter(item => !!item.archivedAt)
+  const projectArchived = !!project?.archivedAt
+  const archived = !!iteration?.archivedAt
+  const frozen = archived || projectArchived
   const elementsPanel = useRef<HTMLElement>(null)
   useEffect(() => {
     if (focusElements) elementsPanel.current?.scrollIntoView({ block: 'start' })
@@ -35,46 +48,104 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
   const resources = catalog.resources.filter(resource => resource.projectId === project?.id && resource.iterationId === iteration?.id)
   const customCategories = [...new Set(catalog.resources.map(resource => resource.category))]
     .filter(category => !builtInCategories.has(category) && !combinedCategories.has(category))
-  const recent = runs.filter(run => !run.archivedAt && run.projectId === project?.id && (!iteration || run.iterationId === iteration.id)).slice(0, recentTaskLimit)
+  const recent = runs.flatMap(({ source, runs: [latest], forkCount }) => {
+    if (!latest || latest.archivedAt || latest.projectId !== project?.id || (iteration && latest.iterationId !== iteration.id)) return []
+    return [{ source, latest, forkCount }]
+  })
   const fields = projectFields.filter(({ key }) => project?.context?.[key]?.trim())
   function openElement(element: Resource) {
     setCustomCategory(false)
     setPickingPath(false)
     setResourceEdit(element)
   }
+
+  async function changeIteration(item: Iteration, action: IterationAction) {
+    setIterationBusy(true)
+    setIterationError(undefined)
+    try {
+      await request(`/config/iterations/${encodeURIComponent(item.id)}`, 'PATCH', { action })
+      await refresh()
+    } catch (error) { setIterationError({ id: item.id, text: message(error) }) }
+    finally { setIterationBusy(false) }
+  }
+
+  async function changeProject(item: Project, action: ProjectAction) {
+    setProjectBusy(true)
+    setProjectError('')
+    try {
+      await request(`/config/projects/${encodeURIComponent(item.id)}`, 'PATCH', { action })
+      await refresh()
+    } catch (error) { setProjectError(message(error)) }
+    finally { setProjectBusy(false) }
+  }
+
+  function iterationRow(item: Iteration) {
+    return <button type="button" className="list-row iteration-row" key={item.id} onClick={() => select(item.projectId, item.id)}>
+      <div className="list-icon">{item.archivedAt ? <Archive size={17} /> : <Milestone size={17} />}</div>
+      <div className="list-description"><strong>{item.name}{item.active && <span className="chip">已激活</span>}</strong>
+        {item.description.trim() && <div className="ellipsis muted">{item.description}</div>}</div><ArrowRight size={16} />
+    </button>
+  }
+  function projectRow(item: Project) {
+    return <button key={item.id} aria-current={item.id === project?.id ? 'page' : undefined} onClick={() => select(item.id)} className={item.id === project?.id ? 'project-choice active' : 'project-choice'}>{item.archivedAt ? <Archive size={17} /> : <Folder size={17} />}{item.name}<ArrowRight size={15} /></button>
+  }
   if (project && iterationId && !iteration) return <section className="panel"><Empty icon={Milestone} title="找不到此迭代"
     action={<button className="button" onClick={() => select(project.id)}>返回项目</button>} /></section>
   return <>
     <SectionHeading title={iteration ? '迭代' : '项目'} description={iteration ? undefined : '集中维护项目背景、要素和迭代。'}>
-      {project && <button className="button primary" onClick={() => startTask(project, iteration)}><Plus size={17} />新建任务</button>}
+      {project && !frozen && <button className="button primary" onClick={() => startTask(project, iteration)}><Plus size={17} />新建任务</button>}
       {iteration ? <button className="button" onClick={() => select(iteration.projectId)}><ArrowLeft size={16} />返回项目</button> :
         <button className={`button${!catalog.projects.length ? ' primary' : ''}`} onClick={() => setProjectEdit(blankProject)}><Plus size={17} />登记项目</button>}
     </SectionHeading>
     {!catalog.projects.length ? <section className="panel project-welcome"><Empty icon={Folder} title="从一个本地项目开始" action={<button className="button" onClick={() => setProjectEdit(blankProject)}><Plus size={16} />登记第一个项目</button>}>登记工作目录后，可以直接开始任务，也可以先补充项目背景。</Empty></section> :
       <div className="projects-layout">
         <section className="panel projects-menu"><div className="small-panel-header"><h2>本地项目</h2><span>{catalog.projects.length}</span></div>
-          {catalog.projects.map(item => <button key={item.id} aria-current={item.id === project?.id ? 'page' : undefined} onClick={() => select(item.id)} className={item.id === project?.id ? 'project-choice active' : 'project-choice'}><Folder size={17} />{item.name}<ArrowRight size={15} /></button>)}
+          {openProjects.map(projectRow)}
+          {!!archivedProjects.length && <details className="resource-detail archived-projects">
+            <summary>已归档项目 · {archivedProjects.length}</summary>{archivedProjects.map(projectRow)}
+          </details>}
         </section>
         {!project ? <section className="panel project-welcome"><Empty icon={Folder} title="选择一个项目">选择项目后，查看它的工作目录、背景资料和任务。</Empty></section> : <div className="stack">
-          {iteration ? <section className="panel project-summary"><div className="section-icon"><Milestone size={21} /></div><div className="project-info">
-            <h2>{iteration.name}</h2><p>{project.name}</p>
+          {iteration ? <section className="panel project-summary iteration-summary"><div className="section-icon"><Milestone size={21} /></div><div className="project-info">
+            <div className="action-row"><h2>{iteration.name}</h2><span className="chip">{archived ? '已归档' : projectArchived ? '项目已归档' : iteration.active ? '已激活' : '未激活'}</span></div><p>{project.name}</p>
             {iteration.description.trim() && <p className="iteration-description">{iteration.description}</p>}
-          </div><ItemActions name={iteration.name} onEdit={() => setIterationEdit(iteration)} deletePrompt={`删除迭代「${iteration.name}」及其要素？`}
-            onDelete={async () => { await remove('iterations', iteration.id, refresh); select(project.id) }} /></section> :
+          </div>
+            <div className="action-row">
+              {archived ? !projectArchived && <button className="button compact" type="button" disabled={iterationBusy}
+                onClick={() => void changeIteration(iteration, 'restore')}><ArchiveRestore size={15} />恢复迭代</button> : !projectArchived && <>
+                {!iteration.active && <button className="button compact" type="button" disabled={iterationBusy}
+                  onClick={() => void changeIteration(iteration, 'activate')}><CheckCircle2 size={15} />激活迭代</button>}
+                <button className="button compact" type="button" disabled={iterationBusy}
+                  onClick={() => void changeIteration(iteration, 'archive')}><Archive size={15} />归档迭代</button>
+                <ItemActions name={iteration.name} onEdit={() => setIterationEdit(iteration)} deletePrompt={`删除迭代「${iteration.name}」及其要素？`}
+                  onDelete={async () => { await remove('iterations', iteration.id, refresh); select(project.id) }} />
+              </>}
+            </div></section> :
           <section className="panel project-summary"><div className="section-icon"><Folder size={21} /></div><div className="project-info">
-            <h2>{project.name}</h2><p className="mono path">{project.directory}</p>
+            <div className="action-row"><h2>{project.name}</h2>{projectArchived && <span className="chip">已归档</span>}</div><p className="mono path">{project.directory}</p>
             {project.testCommand && <div className="command-chip mono"><Terminal size={14} />{[project.testCommand.program, ...project.testCommand.args].join(' ')}</div>}
-          </div><ItemActions name={project.name} onEdit={() => setProjectEdit(project)} deletePrompt={`删除项目「${project.name}」及其迭代和要素？`} onDelete={() => remove('projects', project.id, refresh)} /></section>}
+          </div>
+            {projectArchived ? <button className="button compact" type="button" disabled={projectBusy}
+              onClick={() => void changeProject(project, 'restore')}><ArchiveRestore size={15} />恢复项目</button> :
+              <div className="action-row">
+                <button className="button compact" type="button" disabled={projectBusy}
+                  onClick={() => void changeProject(project, 'archive')}><Archive size={15} />归档项目</button>
+                <ItemActions name={project.name} onEdit={() => setProjectEdit(project)} deletePrompt={`删除项目「${project.name}」及其迭代和要素？`} onDelete={() => remove('projects', project.id, refresh)} />
+              </div>}
+          </section>}
           {!iteration && <section className="panel"><div className="panel-header"><div><h2>项目背景</h2><p>保存一次，同项目的新任务会自动使用。</p></div>
-            <button className="button" onClick={() => setContextEdit(project)}><Pencil size={15} />编辑项目背景</button></div>
+            <div className="action-row">{!projectArchived && <><WorkspaceSharingButton key={project.id} project={project} iterations={openIterations} />
+              <button className="button" onClick={() => setContextEdit(project)}><Pencil size={15} />编辑项目背景</button></>}</div></div>
             {project.description.trim() || fields.length ? <dl className="project-facts">
               {project.description.trim() && <div><dt>项目说明</dt><dd>{project.description}</dd></div>}
               {fields.map(({ key, label }) => <div key={key}><dt>{label}</dt><dd>{project.context?.[key]}</dd></div>)}
             </dl> : <div className="panel-note">项目背景可以留空。Agent 会从工作目录探索所需的约定和限制。</div>}
           </section>}
+          {projectError && <ErrorLine text={projectError} />}
+          {iterationError && iterationError.id === iteration?.id && <ErrorLine text={iterationError.text} />}
           <section ref={elementsPanel} className="panel elements-panel"><div className="panel-header"><div><h2>{iteration ? '迭代要素' : '项目要素'}</h2>
             <p>{iteration ? '补充本次迭代特有的需求、设计和其他信息。' : '集中管理活动或项目的需求、设计、接口和交付信息。'}</p></div>
-            <button className="button" onClick={() => openElement({ id: '', projectId: project.id, iterationId: iteration?.id, name: '', category: '需求', kind: 'text', value: '', prompt: '', fetch: false, accountId: '' })}><Plus size={16} />添加要素</button>
+            {!frozen && <button className="button" onClick={() => openElement({ id: '', projectId: project.id, iterationId: iteration?.id, name: '', category: '需求', kind: 'text', value: '', prompt: '', fetch: false, accountId: '' })}><Plus size={16} />添加要素</button>}
           </div>
             {resources.length ? resources.map(item => <div className="list-row" key={item.id}><div className="list-icon">{item.kind === 'url' ? <Link2 size={18} /> : <FolderOpen size={18} />}</div>
               <div className="list-description"><strong><span>{item.name}</span><span className="chip">{item.category}</span></strong>
@@ -82,19 +153,27 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
                 {(item.kind === 'text' || item.prompt) && <details className="resource-detail"><summary>{item.kind === 'text' ? '查看文本' : '查看说明'}</summary>
                   {item.kind === 'text' && <p>{item.value}</p>}{item.prompt && <p>说明 · {item.prompt}</p>}</details>}</div>
               <span className="caption">{resourceKinds[item.kind]}{item.fetch && item.kind === 'url' ? ' · 读取内容' : ''}</span>
-              <ItemActions name={item.name} onEdit={() => openElement(item)} onDelete={() => remove('resources', item.id, refresh)} />
+              {!frozen && <ItemActions name={item.name} onEdit={() => openElement(item)} onDelete={() => remove('resources', item.id, refresh)} />}
             </div>) : <div className="panel-note">支持文本、链接或项目内文件。</div>}
           </section>
           {iteration && <ContextScope project={project} resources={taskElements(catalog.resources, project.id, iteration.id)}
             stages={[{ name: '迭代任务默认继承', api: false, allResources: true, resourceIds: [] }]} task={{}} />}
           {!iteration && <section className="panel"><div className="panel-header"><h2>项目迭代</h2>
-            <button className="button" onClick={() => setIterationEdit({ id: '', projectId: project.id, name: '', description: '' })}><Plus size={16} />新建迭代</button></div>
-            {iterations.length ? iterations.map(item => <button type="button" className="list-row iteration-row" key={item.id} onClick={() => select(project.id, item.id)}>
-              <div className="list-icon"><Milestone size={17} /></div><div className="list-description"><strong>{item.name}</strong>{item.description.trim() && <div className="ellipsis muted">{item.description}</div>}</div><ArrowRight size={16} />
-            </button>) : <div className="panel-note">还没有迭代。</div>}
+            {!projectArchived && <button className="button" onClick={() => setIterationEdit({ id: '', projectId: project.id, name: '', description: '' })}><Plus size={16} />新建迭代</button>}</div>
+            {openIterations.length ? openIterations.map(iterationRow) : <div className="panel-note">还没有开放的迭代。</div>}
+            {!!archivedIterations.length && <div className="scope-body"><details className="resource-detail">
+              <summary>已归档迭代 · {archivedIterations.length}</summary>{archivedIterations.map(iterationRow)}
+            </details></div>}
           </section>}
           <section className="panel"><div className="panel-header"><h2>最近任务</h2></div>
-            {recent.length ? recent.map(run => <div className="list-row" key={run.id}><div className="list-description"><button className="row-link" onClick={() => openRun(run.id)}>{run.title}</button><div className="muted">{[!iteration && run.iterationName, taskTypeLabel(run.taskType), dateTime(run.createdAt)].filter(Boolean).join(' · ')}</div></div><Status status={run.status} /></div>) :
+            {recent.length ? recent.map(({ source, latest, forkCount }) => <div className="list-row" key={source.id}>
+              <div className="list-description"><button className="row-link" onClick={() => openRun(latest.id)}>{source.title}</button>
+                <div className="muted">{[!iteration && latest.iterationName, taskTypeLabel(source.taskType), dateTime(latest.updatedAt)].filter(Boolean).join(' · ')}</div>
+                {(latest.id !== source.id || !!forkCount) && <div className="muted">
+                  {[latest.id !== source.id && `最近活动 · ${latest.title}`, forkCount && `${forkCount} 个分支`].filter(Boolean).join(' · ')}
+                </div>}
+              </div><Status status={latest.status} />
+            </div>) :
               <div className="panel-note">新建任务后，可从这里回看目标、使用的上下文和结果。</div>}
           </section>
         </div>}
@@ -133,7 +212,7 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
       <Field label="迭代名称"><input required value={iterationEdit.name} onChange={event => setIterationEdit({ ...iterationEdit, name: event.target.value })} /></Field>
       <Field label="说明"><textarea rows={3} value={iterationEdit.description} onChange={event => setIterationEdit({ ...iterationEdit, description: event.target.value })} /></Field>
     </Editor>}
-    {resourceEdit && resourceEdit.projectId === project?.id && resourceEdit.iterationId === iteration?.id && <Editor kind="resources" value={resourceEdit} close={() => setResourceEdit(null)} refresh={refresh} title={resourceEdit.id ? '编辑要素' : '添加要素'} prepare={() => {
+    {!frozen && resourceEdit && resourceEdit.projectId === project?.id && resourceEdit.iterationId === iteration?.id && <Editor kind="resources" value={resourceEdit} close={() => setResourceEdit(null)} refresh={refresh} title={resourceEdit.id ? '编辑要素' : '添加要素'} prepare={() => {
       if (resourceEdit.kind === 'file' && !resourceEdit.value) throw new Error('请选择本地文件或文件夹')
       return resourceEdit
     }}>

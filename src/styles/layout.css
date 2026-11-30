@@ -339,6 +339,8 @@ button:disabled { cursor: default; opacity: .5; }
 }
 .button.compact { min-height: 32px; padding: 0 11px; font-size: 12.5px; border-radius: 9px; }
 .button.plain { border-color: transparent; background: transparent; box-shadow: none; color: var(--brand-ink); }
+.button.danger { border-color: var(--danger-line); background: var(--danger-soft); color: var(--danger); }
+.button.danger:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
 
 .icon-button, .back-button {
   display: inline-flex;

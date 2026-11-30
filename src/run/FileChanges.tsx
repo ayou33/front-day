@@ -1,8 +1,10 @@
-import { FileDiff } from 'lucide-react'
+import { File, FileDiff } from 'lucide-react'
 import type { Attempt } from '../../shared/contracts.ts'
 import { Empty } from '../ui.tsx'
+import { fileBreakdown } from './run-summary.ts'
 
 const labels = { added: '新增', modified: '修改', deleted: '删除', unknown: '有变更' }
+const knownKinds = ['added', 'modified', 'deleted'] as const
 
 export function FileChanges({ attempt }: { attempt: Attempt }) {
   const changes = attempt.fileChanges
@@ -18,14 +20,29 @@ export function FileChanges({ attempt }: { attempt: Attempt }) {
     return <Empty icon={FileDiff} title={attempt.status === 'running' ? '执行结束后记录文件变更' : '本次尝试暂无文件变更记录'} />
   }
   const total = changes?.total ?? files.length
+  const counts = changes && total === files.length ? fileBreakdown(files) : undefined
   return <section className="run-file-changes" aria-label="本次尝试的文件变更">
-    <div className="file-change-summary"><strong>{total} 个变更文件</strong>
-      {changes?.coverage === 'api' && <span className="caption">已核对 API 工具写入的文件</span>}
-      {total > files.length && <span className="caption">显示前 {files.length} 个</span>}
-    </div>
-    <ul>{files.map(({ path, kind }) => <li key={path}>
-      <span className={`file-change-kind ${kind}`}>{labels[kind]}</span>
-      <code>{path}</code>
-    </li>)}</ul>
+    <header className="file-change-summary">
+      <div className="file-change-heading">
+        <h3><FileDiff size={17} aria-hidden="true" />{total} 个变更文件</h3>
+        {changes?.coverage === 'api' && <span className="caption">已核对 API 工具写入的文件</span>}
+        {total > files.length && <span className="caption">显示前 {files.length} 个</span>}
+      </div>
+      {counts && <div className="file-change-counts">
+        {knownKinds.filter(kind => counts[kind] > 0).map(kind =>
+          <span className={`file-change-kind ${kind}`} key={kind}>{labels[kind]} {counts[kind]}</span>)}
+      </div>}
+    </header>
+    <ul role="list">{files.map(({ path, kind }) => {
+      const nameStart = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1
+      return <li key={path}>
+        <File size={16} className="file-change-icon" aria-hidden="true" />
+        <code className="file-change-path">
+          {nameStart > 0 && <><span className="file-change-directory">{path.slice(0, nameStart)}</span><wbr /></>}
+          <span className="file-change-name">{path.slice(nameStart)}</span>
+        </code>
+        <span className={`file-change-kind ${kind}`}>{labels[kind]}</span>
+      </li>
+    })}</ul>
   </section>
 }

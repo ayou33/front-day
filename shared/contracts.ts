@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { configSchemas, dispatchSchema } from './schemas.ts'
+import type { configSchemas, dispatchSchema, iterationActionSchema, projectActionSchema } from './schemas.ts'
 import type { ApprovalMode } from './engines.ts'
 import type { InlineImage } from './goal-images.ts'
 import type { ContextStamp, Handoff } from './continuations.ts'
@@ -12,10 +12,12 @@ export type Catalog = { [K in Exclude<ConfigKind, 'plan-items' | 'plan-day-marks
   engineAvailability?: EngineAvailability[]; modelApis?: ModelApiProfile[]; promptOptimizer?: PromptOptimizerSettings
 }
 export type Project = Entity<'projects'>
+export type ProjectAction = z.infer<typeof projectActionSchema>
 export type PlanItem = Entity<'plan-items'>
 export type PlanDayMarks = Entity<'plan-day-marks'>
 export type PlanDayMark = PlanDayMarks['marks'][number]
 export type Iteration = Entity<'iterations'>
+export type IterationAction = z.infer<typeof iterationActionSchema>
 export type IterationSnapshot = Iteration & {
   scope?: string
   context?: Partial<Record<'requirements' | 'constraints' | 'validation', string>>
@@ -63,6 +65,7 @@ export type Interaction = {
 }
 export type StageSnapshot = Stage & { engine: Executor | null; resourceIds: string[]; promptOverride?: string; projectTest?: boolean }
 export type AgentPromptPreview = { text: string; edited: boolean }
+export type HandoffExport = { heading: string; body: string; filename: string; elementCount: number; sensitiveCount: number }
 export type ContextSnapshot = Pick<Run, 'project' | 'iteration' | 'resources' | 'accounts' | 'stages'>
 export type ContextDifference = {
   changes: { label: string; kind: 'added' | 'removed' | 'updated'; before?: string; after?: string }[]
@@ -72,6 +75,7 @@ export type ContextDifference = {
 export type Run = {
   goalImages?: InlineImage[]
   id: string; title: string; brief: string; goal?: string; taskType?: string; details?: Dispatch['details']; project: Project; templateName: string; templateId?: string
+  workspaceDirectory?: string
   iteration?: IterationSnapshot
   stages: StageSnapshot[]; resources: Resource[]; accounts: Account[]
   continuation?: NonNullable<Dispatch['continuation']> & { parentTitle: string }
@@ -111,7 +115,7 @@ export type RunEvent = {
 
 export type ConversationTurn = {
   id: string; runId: string; stage: number; stageName?: string; attempt: number; seq?: number; end?: number
-  input: string; reply?: string; supplements?: string[]; at: string; status: RunStatus
+  input: string; goalImages?: InlineImage[]; reply?: string; supplements?: string[]; at: string; status: RunStatus
   nativeId?: string; canFork?: boolean; legacy?: boolean
   files?: number; test?: Pick<TestResult, 'code' | 'ms'>
 }
@@ -147,5 +151,5 @@ export const statusLabels: Record<RunStatus, string> = {
 
 export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs'> & {
   error?: string | null; archivedAt?: string | null; context?: ContextSnapshot & Pick<Run, 'savedContext'>
-  task?: Pick<Run, 'title' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded'>
+  task?: Pick<Run, 'title' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded' | 'workspaceDirectory'>
 }

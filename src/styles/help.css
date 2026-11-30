@@ -46,6 +46,27 @@
   padding: 0 20px 20px;
 }
 
+.help-subsection {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.help-subsection + .help-subsection {
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.help-subsection h3 {
+  font-size: 14px;
+}
+
+.help-text {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
 .help-steps {
   display: grid;
   gap: 12px;
@@ -140,6 +161,15 @@
 
 .help-table tbody tr:last-child td {
   border-bottom: 0;
+}
+
+.help-table--sharing td {
+  white-space: normal;
+  vertical-align: top;
+}
+
+.help-table--sharing td:first-child {
+  width: 30%;
 }
 
 .help-faq details {

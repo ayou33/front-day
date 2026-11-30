@@ -19,12 +19,14 @@ import { EngineSession } from './engines.ts'
 import type { EngineHooks } from './engines.ts'
 import { HttpError, errorMessage } from './errors.ts'
 import { changedWorkspaceFiles, workspaceContents } from './file-acceptance.ts'
+import { buildHandoffExport } from './handoff-export.ts'
 import { ModelApiSession } from './model-api-session.ts'
 import type { ReadLocalContext } from './model-api-session.ts'
 import { CommandProcess } from './processes.ts'
 import { projectDirectory, resolveResource, withinDirectory } from './resources.ts'
 import type { JsonObject } from './rpc.ts'
 import { Store } from './storage.ts'
+import { resolveWorkspace, workspaceIteration } from './workspaces.ts'
 
 type Followup = { text: string; seq: number; delivered: Promise<boolean> }
 type Control = {
@@ -68,6 +70,14 @@ export class Workflow {
     return run
   }
 
+  private taskIteration(projectId: string, id?: string) {
+    if (!id) return
+    const iteration = this.store.getConfig('iterations', id)
+    if (iteration?.projectId !== projectId) throw new HttpError(400, '请选择当前项目中的迭代')
+    if (iteration.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
+    return iteration
+  }
+
   private requireEditableRun(id: string) {
     const run = this.requireUnarchivedRun(id)
     if (!canEditTask(run)) throw new HttpError(409, '只有已保存且未开始的任务可以编辑')
@@ -88,15 +98,18 @@ export class Workflow {
     const project = this.store.getConfig('projects', input.projectId)
     const template = input.templateId ? this.store.getConfig('templates', input.templateId) : undefined
     if (!project) throw new HttpError(404, '所选项目已删除')
+    if (project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
     if (input.templateId && !template) throw new HttpError(404, '所选流水线模板已删除')
-    const iteration = input.iterationId ? this.store.getConfig('iterations', input.iterationId) : undefined
-    if (input.iterationId && iteration?.projectId !== project.id) throw new HttpError(400, '请选择当前项目中的迭代')
     const parent = input.continuation && this.requireUnarchivedRun(input.continuation.parentId)
+    const selectedWorkspace = input.workspaceDirectory ?? parent?.workspaceDirectory
+    project.directory = selectedWorkspace ? await resolveWorkspace(project, selectedWorkspace) : await projectDirectory(project.directory)
+    const iterationId = input.iterationId ?? (selectedWorkspace && !parent ? workspaceIteration(this.store, project.id, project.directory) : undefined)
+    const iteration = this.taskIteration(project.id, iterationId)
+    input = { ...input, iterationId }
     if (parent && (!['succeeded', 'interrupted'].includes(parent.status) || parent.project.id !== project.id || parent.iteration?.id !== iteration?.id)) {
       throw new HttpError(400, '请选择同项目和迭代中已完成或已中断的来源任务')
     }
     const catalog = this.store.catalog()
-    project.directory = await projectDirectory(project.directory)
     const { resources, taskType, stages } = await this.plan(input, project, template, parent)
     if (parent && input.continuation?.mode === 'resume' && (template || !compatibleSession(parent, project.directory, stages[0]))) {
       throw new HttpError(400, '续接原会话需要沿用工作目录、引擎、模型和运行模式，并直接执行。也可选择用交接摘要开启新会话。')
@@ -111,7 +124,9 @@ export class Workflow {
     const run: Run = {
       id: input.requestId, title: taskTitle(input), brief: input.brief,
       goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })),
-      goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode, project, iteration, templateName: template?.name ?? '', templateId: template?.id, stages, resources,
+      goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode, project,
+      iteration: this.taskIteration(project.id, iterationId), templateName: template?.name ?? '', templateId: template?.id, stages, resources,
+      workspaceDirectory: selectedWorkspace ? project.directory : undefined,
       apiFiles: input.apiFiles ?? parent?.apiFiles, apiExcluded: input.apiExcluded ?? parent?.apiExcluded,
       continuation: parent && input.continuation ? { ...input.continuation, parentTitle: parent.title } : undefined,
       accounts: catalog.accounts.filter(account => resources.some(resource => resource.accountId === account.id)),
@@ -163,14 +178,15 @@ export class Workflow {
     const run = this.requireEditableRun(id)
     const project = this.store.getConfig('projects', input.projectId)
     if (!project) throw new HttpError(404, '所选项目已删除')
+    if (project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
     const template = input.templateId ? this.store.getConfig('templates', input.templateId) : undefined
     if (input.templateId && !template) throw new HttpError(404, '所选流水线模板已删除')
-    const iteration = input.iterationId ? this.store.getConfig('iterations', input.iterationId) : undefined
-    if (input.iterationId && iteration?.projectId !== project.id) throw new HttpError(400, '请选择当前项目中的迭代')
+    this.taskIteration(project.id, input.iterationId)
     if (run.continuation && (input.projectId !== run.project.id || input.iterationId !== run.iteration?.id)) {
       throw new HttpError(400, '续改任务不能更换项目或迭代')
     }
-    project.directory = await projectDirectory(project.directory)
+    const selectedWorkspace = input.workspaceDirectory ?? (project.id === run.project.id ? run.workspaceDirectory : undefined)
+    project.directory = selectedWorkspace ? await resolveWorkspace(project, selectedWorkspace) : await projectDirectory(project.directory)
     const { catalog, resources, taskType, stages } = await this.plan(input, project, template)
     if (this.requireEditableRun(id).revision !== run.revision) throw new HttpError(409, '任务状态已变更')
     const sameTemplate = run.templateId ? run.templateId === template?.id : run.templateName === (template?.name ?? '')
@@ -182,7 +198,8 @@ export class Workflow {
       ...run, title: taskTitle(input), brief: input.brief, goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode,
       goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })) ?? run.goalImages,
       apiFiles: input.apiFiles, apiExcluded: input.apiExcluded, savedContext: run.savedContext ?? this.contextSnapshot(run),
-      project, iteration, templateName: template?.name ?? '', templateId: template?.id,
+      project, iteration: this.taskIteration(project.id, input.iterationId), templateName: template?.name ?? '', templateId: template?.id,
+      workspaceDirectory: selectedWorkspace ? project.directory : undefined,
       stages, resources, pending: [], error: undefined,
       accounts: catalog.accounts.filter(account => resources.some(resource => resource.accountId === account.id)),
     }
@@ -224,6 +241,21 @@ export class Workflow {
     return { text: freshPrompt(parent, shareHandoff) }
   }
 
+  async handoffExport(id: string, includeSensitive: boolean) {
+    const run = this.requireUnarchivedRun(id)
+    let context: ContextSnapshot = run
+    let source = '任务上下文快照（项目或迭代已删除）'
+    try {
+      context = this.latestContext(run)
+      source = '导出时的项目与迭代配置'
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status !== 409) throw error
+    }
+    const result = await buildHandoffExport(run, context, source, includeSensitive)
+    this.requireUnarchivedRun(id)
+    return result
+  }
+
   updatePrompt(id: string, stageIndex: number, text: string | null, revision?: number) {
     const { run, stage } = this.requirePromptStage(id, stageIndex)
     if (revision !== undefined && revision !== (run.revision ?? 0)) throw new HttpError(409, '任务已变更，请重新打开编辑器')
@@ -249,7 +281,7 @@ export class Workflow {
       testCommand: stage.projectTest ? project.testCommand : stage.testCommand,
     })
     const accounts = catalog.accounts.filter(account => resources.some(resource => resource.accountId === account.id))
-    return { project, iteration, resources, accounts, stages }
+    return { project: run.workspaceDirectory ? { ...project, directory: run.workspaceDirectory } : project, iteration, resources, accounts, stages }
   }
 
   contextDifference(id: string): ContextDifference {
@@ -292,7 +324,10 @@ export class Workflow {
     if (run.status !== 'saved') throw new HttpError(409, '当前任务无法开始')
     if (expectedRevision !== undefined && expectedRevision !== run.revision) throw new HttpError(409, '任务已变更，请重新核对上下文')
     const latest = this.latestContext(run)
-    const directory = await projectDirectory(latest.project.directory)
+    if (latest.project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
+    if (latest.iteration?.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
+    const directory = run.workspaceDirectory ? await resolveWorkspace(this.store.getConfig('projects', run.project.id)!, run.workspaceDirectory)
+      : await projectDirectory(latest.project.directory)
     if (latest.stages.some(stage => (stage.acceptance === 'test' || stage.kind === 'test') && !stage.testCommand)) {
       throw new HttpError(409, '最新项目配置缺少测试命令，请补充后重试')
     }
@@ -793,7 +828,8 @@ export class Workflow {
     await this.active.get(id)?.done
     if (refreshContext) {
       const latest = this.latestContext(run)
-      const directory = await projectDirectory(latest.project.directory)
+      const directory = run.workspaceDirectory ? await resolveWorkspace(this.store.getConfig('projects', run.project.id)!, run.workspaceDirectory)
+        : await projectDirectory(latest.project.directory)
       if (JSON.stringify(latest) !== JSON.stringify(this.latestContext(run))) throw new HttpError(409, '项目资料已变更，请重试')
       if (latest.stages.slice(run.stageIndex).some(stage => (stage.acceptance === 'test' || stage.kind === 'test') && !stage.testCommand)) {
         throw new HttpError(409, '最新项目配置缺少测试命令，请补充后重试')
@@ -801,6 +837,8 @@ export class Workflow {
       Object.assign(run, latest, { project: { ...latest.project, directory } })
     }
     if (this.closing || this.active.has(id) || this.requireRun(id).revision !== run.revision) throw new HttpError(409, '任务状态已变更')
+    if (this.store.getConfig('projects', run.project.id)?.archivedAt) throw new HttpError(409, '请先恢复归档项目')
+    if (run.iteration && this.store.getConfig('iterations', run.iteration.id)?.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
     run.error = undefined
     run.pending = []
     run.started = true

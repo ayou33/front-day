@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { canArchiveTask } from '../shared/contracts.ts'
-import type { Account, AgentPromptPreview, ArchivedRun, Catalog, Conversation, Engine, EngineHealth, Iteration, Project, Resource, Run, RunSummary, Template } from '../shared/contracts.ts'
+import type { Account, AgentPromptPreview, ArchivedRun, Catalog, Conversation, Engine, EngineHealth, HandoffExport, Iteration, Project, Resource, Run, RunSummary, Template } from '../shared/contracts.ts'
 import type { Preferences } from '../shared/preferences.ts'
 import { engineGuides, engineProviders } from '../shared/engines.ts'
 import { Store } from '../server/storage.ts'
@@ -15,6 +15,49 @@ import { AccountSecrets } from '../server/secrets.ts'
 import { optimizePrompt } from '../server/prompt-optimizer.ts'
 import { defaultPromptOptimizer, optimizerProviderOptions, promptOptimizerProviders } from '../shared/prompt-optimizer.ts'
 import { harness, serve, stage, waitForRun } from './support.ts'
+
+test('交接导出收录当前范围的全部要素和已完成的阶段结果', async t => {
+  const h = await harness()
+  const app = await serve(h.dir)
+  t.after(async () => { await app.stop(); await h.cleanup() })
+  const project = await app.api<Project>('/config/projects', 'POST', { name: '交接项目', directory: h.project, context: { conventions: '沿用表单组件' } })
+  const makeIteration = (name: string) => app.api<Iteration>('/config/iterations', 'POST', { projectId: project.id, name })
+  const iteration = await makeIteration('报名迭代')
+  const other = await makeIteration('另一迭代')
+  const resource = (input: Partial<Resource>) => app.api<Resource>('/config/resources', 'POST', {
+    projectId: project.id, category: '需求', kind: 'text', fetch: false, prompt: '', accountId: '', ...input,
+  })
+  const linked = await resource({ name: '已关联要素', value: '确认表单限制' })
+  await resource({ name: '其他迭代资料', value: '范围之外的正文', iterationId: other.id })
+  await resource({ name: '文件参考', category: '接口', kind: 'file', value: 'docs\\接口.md' })
+  await resource({ name: '敏感要素', apiShare: 'excluded', value: '不默认导出的文本', prompt: '不默认导出的解析说明' })
+  const engine = await app.api<Engine>('/config/engines/cursor-default', 'PUT',
+    { name: 'Cursor', provider: 'cursor', executable: h.wrappers.cursor, model: '', mode: 'agent' })
+  const template = await app.api<Template>('/config/templates', 'POST', { name: '前期分析', description: '',
+    stages: [stage('整理需求', { prompt: 'LONG_OUTPUT', engineId: engine.id, allResources: false, resourceIds: [linked.id] })] })
+  const run = await app.api<Run>('/runs', 'POST', { requestId: randomUUID(), goal: '整理报名功能', details: { constraints: '保持接口契约' },
+    projectId: project.id, iterationId: iteration.id, templateId: template.id })
+  await waitForRun(app.api, run.id, 'succeeded')
+  const latestText = '第一段\n~~~\n' + '完整接口约定'.repeat(350)
+  await resource({ name: '任务完成后更新的迭代要素', value: latestText, prompt: '优先核对必要字段', iterationId: iteration.id })
+
+  const route = `/runs/${run.id}/handoff`
+  const output = await app.api<HandoffExport>(route)
+  assert.equal(output.filename, '整理报名功能-交接.md')
+  assert.equal(output.elementCount, 4)
+  assert.equal(output.sensitiveCount, 1)
+  assert.match(output.body, /已关联要素\n\n项目要素 · 需求 · 文本 · 阶段已关联/)
+  for (const value of ['任务完成后更新的迭代要素', '优先核对必要字段', 'docs/接口.md', '保持接口契约', '沿用表单组件',
+    '敏感要素', '表单保存完成', '表单用例通过', '阅读结束标记', `~~~~\n${latestText}\n~~~~`]) {
+    assert.ok(output.body.includes(value), value.slice(0, 40))
+  }
+  assert.doesNotMatch(output.body, /其他迭代资料|范围之外的正文|不默认导出/)
+  const sensitive = await app.api<HandoffExport>(`${route}?includeSensitive=true`)
+  assert.match(sensitive.body, /不默认导出的文本/)
+  assert.match(sensitive.body, /不默认导出的解析说明/)
+  await app.api(`/runs/${run.id}/archive`, 'POST', {})
+  await assert.rejects(() => app.api(route), /请先恢复归档任务/)
+})
 
 test('资源凭据按来源使用，阶段按目录排队，重启后可从失败阶段重试', async t => {
   const h = await harness()

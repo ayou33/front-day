@@ -28,6 +28,7 @@ let turn = 0
 let mode = ''
 let model = 'fixture-model'
 let current: { request: number; prompt: string; id: string; cancelled?: boolean } | undefined
+const textReplies = new Map<string, string>()
 const send = (message: object) => process.stdout.write(`${JSON.stringify(acp ? { jsonrpc: '2.0', ...message } : message)}\n`)
 const result = (id: number, data: object) => send({ id, result: data })
 const update = (data: object) => send({ method: 'session/update', params: { sessionId, update: data } })
@@ -79,6 +80,13 @@ if (!terminalCommand()) createInterface({ input: process.stdin }).on('line', lin
       const answered = cursor ? message.result?.outcome?.answers?.[0]?.selectedOptionIds?.includes('full') : message.result?.answers?.scope?.answers?.includes('全部资源')
       if (!answered) current.cancelled = true
       complete()
+    } else if (id === 'details' || id === 'secret') {
+      textReplies.set(id, message.result?.answers?.[id]?.answers?.[0])
+      if (textReplies.size === 2) {
+        current.cancelled = textReplies.get('details') !== '先处理报名页\n再验证结果页' || textReplies.get('secret') !== 'fixture-reply'
+        textReplies.clear()
+        complete()
+      }
     }
     return
   }
@@ -169,6 +177,13 @@ if (!terminalCommand()) createInterface({ input: process.stdin }).on('line', lin
       return
     }
     if (prompt.includes('HOLD_FOR_CANCEL')) return
+    if (!acp && prompt.includes('FIXTURE_TEXT_CONFIRMATION')) {
+      send({ id: 'details', method: 'item/tool/requestUserInput', params: { title: '确认处理范围',
+        questions: [{ id: 'details', question: '怎样安排页面处理顺序？', isOther: true, options: [{ label: '处理全部页面' }] }] } })
+      send({ id: 'secret', method: 'item/tool/requestUserInput', params: { title: '确认测试口令',
+        questions: [{ id: 'secret', question: '请输入测试口令', isSecret: true, options: [] }] } })
+      return
+    }
     if (prompt.includes('REQUEST_INPUT')) {
       if (cursor) {
         update({ sessionUpdate: 'tool_call', toolCallId: `tool-${turn}`, title: '读取项目资源', kind: 'read', status: 'pending' })

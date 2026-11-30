@@ -42,7 +42,7 @@ export function fileBreakdown(files: EvidenceFile[]) {
   return counts
 }
 
-/** 概览只统计每个阶段最近一次尝试，和执行结果、文件变更页签保持同一口径。 */
+/** 概览只统计每个阶段最近一次尝试，和文件变更页签保持同一口径。 */
 export function latestAttempts(run: Run): StageAttempt[] {
   return run.stages.flatMap((stage, index) => {
     const attempt = run.attempts[index]?.at(-1)

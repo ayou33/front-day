@@ -31,7 +31,7 @@ export function useRun(id: string) {
         const { context, task, error, archivedAt, ...status } = state
         if (archivedAt) return archivedRun({ ...latest, ...status }, archivedAt)
         const updatedTask = task && { title: task.title, goal: task.goal, goalImages: task.goalImages, taskType: task.taskType, brief: task.brief, details: task.details,
-          apiFiles: task.apiFiles, apiExcluded: task.apiExcluded }
+          apiFiles: task.apiFiles, apiExcluded: task.apiExcluded, workspaceDirectory: task.workspaceDirectory }
         return { ...latest, ...context, ...updatedTask, ...status, error: error ?? undefined, approvalMode: state.approvalMode, archivedAt: undefined }
       }, current))
       setEvents(current => [...current, ...next])

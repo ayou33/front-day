@@ -63,7 +63,7 @@ export function handoffText(parent: Run) {
 
 export type ContextEntry = { id: string; label: string; value: string; version?: string }
 
-export function projectEntries(run: Run): ContextEntry[] {
+export function projectEntries(run: Pick<Run, 'project' | 'iteration'>): ContextEntry[] {
   return [
     { id: 'project:name', label: '项目名称', value: run.project.name },
     { id: 'project:description', label: '项目说明', value: run.project.description },

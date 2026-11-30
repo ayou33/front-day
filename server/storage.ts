@@ -5,7 +5,7 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { GoalImageContent } from '../shared/goal-images.ts'
 import type { Dispatch } from '../shared/contracts.ts'
-import type { Account, ApiExecutor, Catalog, Config, ConfigKind, Entity, EventKind, Executor, IterationSnapshot, Run, RunEvent, RunGroup, RunPage, RunState, RunSummary } from '../shared/contracts.ts'
+import type { Account, ApiExecutor, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, IterationSnapshot, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunSummary } from '../shared/contracts.ts'
 import { legacyIterationElements, taskTypeLabel } from '../shared/context.ts'
 import { engineGuides, engineProviders } from '../shared/engines.ts'
 import { defaultPromptOptimizer, modelApiId, modelApiName, optimizerProviderOptions, promptOptimizerProviders, supportsApiPurpose } from '../shared/prompt-optimizer.ts'
@@ -13,6 +13,7 @@ import type { ModelApiConfig, ModelApiProfile, ModelApiPurpose, PromptOptimizerP
 import { HttpError } from './errors.ts'
 import { AccountSecrets } from './secrets.ts'
 import { builtinTemplates, seedStages } from './seed.ts'
+import type { WorkspaceSettings } from './workspaces.ts'
 
 function parse<T>(row: { json?: unknown }): T {
   return JSON.parse(String(row.json)) as T
@@ -70,6 +71,8 @@ export class Store {
       PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS configs (kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (kind, id));
+      CREATE UNIQUE INDEX IF NOT EXISTS active_iteration_per_project ON configs(json_extract(json, '$.projectId'))
+        WHERE kind = 'iterations' AND json_extract(json, '$.active') = 1 AND json_extract(json, '$.archivedAt') IS NULL;
       CREATE TABLE IF NOT EXISTS account_secrets (account_id TEXT PRIMARY KEY, sealed TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS goal_images (run_id TEXT NOT NULL REFERENCES runs(id), id TEXT NOT NULL, mime TEXT NOT NULL,
@@ -98,6 +101,7 @@ export class Store {
       })
     }
     this.migrateIterationElements()
+    this.migrateIterationActivation()
     const enginesVersion = 'additional-engines-v1'
     if (!this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(enginesVersion)) this.transaction(() => {
       const configured = this.listConfig('engines')
@@ -191,8 +195,26 @@ export class Store {
           if (!exists) this.saveConfig('resources', { ...element, projectId: iteration.projectId, iterationId: iteration.id,
             kind: 'text', prompt: '', fetch: false, accountId: '' })
         }
-        const { id, projectId, name, description } = iteration
-        this.saveConfig('iterations', { projectId, name, description: description ?? '' }, id)
+        const { id, projectId, name, description, active, archivedAt } = iteration
+        this.saveConfig('iterations', { projectId, name, description: description ?? '', active, archivedAt }, id)
+      }
+      this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
+    })
+  }
+
+  private migrateIterationActivation() {
+    const version = 'iteration-activation-v1'
+    if (this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
+    this.transaction(() => {
+      const iterations = new Map<string, Iteration[]>()
+      for (const iteration of this.listConfig('iterations')) {
+        if (iteration.archivedAt) continue
+        const project = iterations.get(iteration.projectId)
+        if (project) project.push(iteration)
+        else iterations.set(iteration.projectId, [iteration])
+      }
+      for (const [iteration, ...others] of iterations.values()) {
+        if (!others.length && iteration.active === undefined) this.saveConfig('iterations', { ...iteration, active: true }, iteration.id)
       }
       this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
     })
@@ -264,6 +286,71 @@ export class Store {
     const entity = { ...config, id } as Entity<K>
     this.db.prepare('INSERT INTO configs VALUES (?, ?, ?) ON CONFLICT(kind, id) DO UPDATE SET json = excluded.json').run(kind, id, JSON.stringify(entity))
     return entity
+  }
+
+  private activeIteration(projectId: string) {
+    const row = this.db.prepare(`SELECT json FROM configs WHERE kind = 'iterations' AND json_extract(json, '$.projectId') = ?
+      AND json_extract(json, '$.active') = 1 AND json_extract(json, '$.archivedAt') IS NULL`).get(projectId)
+    return row && parse<Iteration>(row)
+  }
+
+  saveIteration(input: Pick<Iteration, 'projectId' | 'name' | 'description'>, id?: string) {
+    const { projectId, name, description } = input
+    return this.transaction(() => {
+      const project = this.getConfig('projects', projectId)
+      if (!project) throw new HttpError(400, '请选择迭代所属的项目')
+      if (project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
+      if (id) {
+        const current = this.getConfig('iterations', id)
+        if (!current) throw new HttpError(404, '找不到迭代')
+        if (current.projectId !== projectId) throw new HttpError(409, '迭代所属项目已锁定')
+        if (current.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
+        return this.saveConfig('iterations', { ...current, name, description }, id)
+      }
+      return this.saveConfig('iterations', { projectId, name, description, active: !this.activeIteration(projectId) })
+    })
+  }
+
+  changeIteration(id: string, action: IterationAction) {
+    return this.transaction(() => {
+      const current = this.getConfig('iterations', id)
+      if (!current) throw new HttpError(404, '找不到迭代')
+      if (this.getConfig('projects', current.projectId)?.archivedAt) throw new HttpError(409, '请先恢复归档项目')
+      if (action === 'archive') return current.archivedAt ? current
+        : this.saveConfig('iterations', { ...current, active: false, archivedAt: new Date().toISOString() }, id)
+      if (action === 'restore') return !current.archivedAt ? current
+        : this.saveConfig('iterations', { ...current, active: false, archivedAt: undefined }, id)
+      if (current.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
+      const previous = this.activeIteration(current.projectId)
+      if (previous?.id === id) return current
+      if (previous) this.saveConfig('iterations', { ...previous, active: false }, previous.id)
+      return this.saveConfig('iterations', { ...current, active: true }, id)
+    })
+  }
+
+  changeProject(id: string, action: ProjectAction) {
+    return this.transaction(() => {
+      const current = this.getConfig('projects', id)
+      if (!current) throw new HttpError(404, '找不到项目')
+      if (action === 'restore') return !current.archivedAt ? current
+        : this.saveConfig('projects', { ...current, archivedAt: undefined }, id)
+      if (current.archivedAt) return current
+      if (this.db.prepare(`SELECT 1 FROM run_summaries WHERE project_id = ?
+        AND status IN ('queued', 'running', 'waiting_input', 'waiting_approval', 'waiting_stage', 'stopping') LIMIT 1`).get(id)) {
+        throw new HttpError(409, '项目还有进行中的执行，请等待结束或停止后再归档')
+      }
+      return this.saveConfig('projects', { ...current, archivedAt: new Date().toISOString() }, id)
+    })
+  }
+
+  workspaceSettings(projectId: string): WorkspaceSettings {
+    const row = this.db.prepare('SELECT value AS json FROM settings WHERE key = ?').get(`workspace-sharing:${projectId}`)
+    return row ? parse<WorkspaceSettings>(row) : { iterations: {}, tokenHashes: [] }
+  }
+
+  saveWorkspaceSettings(projectId: string, settings: WorkspaceSettings) {
+    this.db.prepare('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .run(`workspace-sharing:${projectId}`, JSON.stringify(settings))
   }
 
   saveAccount(config: Config<'accounts'>, password?: string, id = randomUUID() as string) {
@@ -401,6 +488,7 @@ export class Store {
     this.transaction(() => {
       if (kind === 'projects') {
         this.db.prepare("DELETE FROM configs WHERE kind IN ('iterations', 'resources') AND json_extract(json, '$.projectId') = ?").run(id)
+        this.db.prepare('DELETE FROM settings WHERE key = ?').run(`workspace-sharing:${id}`)
       } else if (kind === 'iterations') {
         this.db.prepare("DELETE FROM configs WHERE kind = 'resources' AND json_extract(json, '$.iterationId') = ?").run(id)
       } else if (kind === 'accounts') {
@@ -457,9 +545,22 @@ export class Store {
       .all(project, ...(iteration ? [iteration] : []), limit).map(parse<RunSummary>)
   }
 
-  relatedRuns(id: string): RunGroup | undefined {
+  workspaceRunSummaries(projectId: string, iterationId: string | undefined) {
+    return this.db.prepare(`SELECT summary.root_id, summary.json, json_extract(runs.json, '$.project.directory') AS directory
+      FROM run_summaries AS summary JOIN runs ON runs.id = summary.id
+      WHERE summary.archived = 0 AND summary.project_id = ? AND summary.iteration_id = ?
+      ORDER BY summary.created_at DESC, summary.rowid DESC`)
+      .iterate(projectId, iterationId ?? '')
+  }
+
+  runRootId(id: string) {
     const root = this.db.prepare('SELECT root_id FROM run_summaries WHERE id = ?').get(id)?.root_id
-    if (typeof root !== 'string') return undefined
+    return typeof root === 'string' ? root : undefined
+  }
+
+  relatedRuns(id: string): RunGroup | undefined {
+    const root = this.runRootId(id)
+    if (!root) return undefined
     const rows = this.db.prepare('SELECT json FROM run_summaries WHERE root_id = ? ORDER BY created_at DESC, id DESC').all(root).map(parse<RunSummary>)
     const source = rows.find(run => run.id === root) ?? rows.at(-1)
     return source && { source, runs: rows }
@@ -544,8 +645,8 @@ export class Store {
       state.context = { project, iteration, resources, stages, accounts, savedContext }
     }
     if (taskChanged) {
-      const { title, goal, goalImages, brief, details, taskType, apiFiles, apiExcluded } = run
-      state.task = { title, goal, goalImages, brief, details, taskType, apiFiles, apiExcluded }
+      const { title, goal, goalImages, brief, details, taskType, apiFiles, apiExcluded, workspaceDirectory } = run
+      state.task = { title, goal, goalImages, brief, details, taskType, apiFiles, apiExcluded, workspaceDirectory }
     }
     const event = this.transaction(() => {
       this.db.prepare('INSERT INTO runs VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json')

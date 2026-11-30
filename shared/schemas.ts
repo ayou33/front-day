@@ -21,6 +21,9 @@ const planDateFields = z.object({ startDate: planDateSchema, endDate: planDateSc
 export const planDatePatchSchema = planDateFields.partial().refine(dates => dates.startDate || dates.endDate, '请填写要修改的起止日期')
 export const planDatesSchema = planDateFields
   .refine(item => item.startDate <= item.endDate, { path: ['endDate'], message: '结束日期不能早于开始日期' })
+export const iterationWriteSchema = z.object({ projectId: id, name, description: notes.default('') })
+export const iterationActionSchema = z.enum(['activate', 'archive', 'restore'])
+export const projectActionSchema = z.enum(['archive', 'restore'])
 
 export const configSchemas = {
   'plan-items': planDatesSchema.safeExtend({ name, status: z.enum(planStatuses), notes: notes.default(''), order: z.number().int().nonnegative().optional() }),
@@ -29,8 +32,8 @@ export const configSchemas = {
     style: z.enum(planMarkStyles), color: z.string().regex(/^#[0-9a-f]{6}$/i, '请选择有效的标记颜色'), notes: notes.optional(),
   })) }),
   projects: z.object({ name, directory: path, description: notes.default(''), context: projectContext.optional(), apiFiles: z.boolean().optional(),
-    testCommand: testCommand.nullable().default(null) }),
-  iterations: z.object({ projectId: id, name, description: notes.default('') }),
+    testCommand: testCommand.nullable().default(null), archivedAt: z.iso.datetime().optional() }),
+  iterations: iterationWriteSchema.extend({ active: z.boolean().optional(), archivedAt: z.iso.datetime().optional() }),
   resources: z.object({
     projectId: id, iterationId: id.optional(), name, category: name, kind: z.enum(['url', 'text', 'file']),
     value: notes.refine(value => value.trim().length > 0, '请输入资源内容'), prompt: notes,
@@ -56,6 +59,7 @@ export const accountWriteSchema = configSchemas.accounts.extend({ password: z.st
 
 export const dispatchSchema = z.object({
   requestId: z.uuid(), projectId: id, iterationId: id.optional(), goal: notes.trim().min(1).optional(), title: name.optional(),
+  workspaceDirectory: path.optional(),
   goalImages: z.array(z.object({ id: z.uuid(), offset: z.number().int().min(0).max(100_000), content: z.object({ mimeType: z.enum(goalImageTypes),
     data: z.string().min(4).max(4 * Math.ceil(maxGoalImageBytes / 3)).base64(),
   }).optional() })).max(maxGoalImages).refine(images => new Set(images.map(image => image.id)).size === images.length, '图片重复').optional(),

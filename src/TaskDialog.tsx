@@ -38,15 +38,16 @@ export function ContinueTaskDialog({ parent, close, onStart }: { parent: Run; cl
   </Dialog>
 }
 
-export function TaskDialog({ project, iteration, run, catalog, preferences, close, onStart }: {
+export function TaskDialog({ project, iteration, workspaceDirectory, run, catalog, preferences, close, onStart }: {
   project: Project; iteration?: Iteration; catalog: Catalog; preferences: Preferences; close: () => void; onStart: (run: Run) => void
-  run?: Run
+  workspaceDirectory?: string; run?: Run
 }) {
   const runEngine = run?.stages.find(stage => stage.engine)?.engine?.id
   const [goal, setGoal] = useState(() => taskGoalValue(run))
   const preferredEngine = runEngine ?? preferences.defaultEngineId
   const knownType = run?.taskType && taskTypeDefinition(run.taskType) ? run.taskType : ''
   const [form, setForm] = useState<Dispatch>(() => ({ requestId: run?.id ?? crypto.randomUUID(), projectId: project.id, iterationId: iteration?.id, brief: run?.brief ?? '',
+    workspaceDirectory,
     details: run?.details, approvalMode: run?.approvalMode, engineId: hasExecutor(catalog, preferredEngine) ? preferredEngine : '',
     apiFiles: run?.apiFiles, apiExcluded: run?.apiExcluded, acceptance: run?.stages[0]?.acceptance,
     templateId: run?.templateId ?? catalog.templates.find(template => template.name === run?.templateName)?.id }))
@@ -96,7 +97,7 @@ export function TaskDialog({ project, iteration, run, catalog, preferences, clos
     <EditForm onClose={close} submitLabel={run ? '保存修改' : '开始任务'} onSave={run ? undefined : () => submit(false)} onSubmit={() => submit(!run)}>
       <div className="task-project">
         <div className="list-icon"><Folder size={18} /></div>
-        <div><strong>{[project.name, iteration?.name].filter(Boolean).join(' / ')}</strong><p className="mono path">{project.directory}</p></div>
+        <div><strong>{[project.name, iteration?.name].filter(Boolean).join(' / ')}</strong><p className="mono path">{workspaceDirectory ?? project.directory}</p></div>
       </div>
       <RichTextInput autoFocus label="任务目标" value={goal} placeholder="例如：修复报名页重复提交的问题"
         onChange={value => { setGoal(value); setOptimization(null); setOptimizationError('') }} />

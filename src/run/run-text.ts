@@ -17,7 +17,8 @@ export function timeline(events: RunEvent[]) {
     const last = frames.at(-1)
     if (event.kind === 'agent_text') {
       const previous = data.replace ? messages.get(data.id) : last?.kind === 'agent_text' && last.data.id === data.id ? last : undefined
-      if (previous) previous.text = data.replace ? textOf(data.text) : (previous.text ?? '') + textOf(data.text)
+      if (previous && data.replace) Object.assign(previous, { text: textOf(data.text), data })
+      else if (previous) previous.text = (previous.text ?? '') + textOf(data.text)
       else {
         const frame = { id: event.seq, kind: event.kind, title: 'Agent', data, text: textOf(data.text) }
         messages.set(data.id, frame)
