@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { goalImageTypes, maxGoalImageBytes, maxGoalImages } from './goal-images.ts'
 
 import { approvalModes, engineProviders } from './engines.ts'
 import { continuationModes } from './continuations.ts'
@@ -55,10 +56,13 @@ export const accountWriteSchema = configSchemas.accounts.extend({ password: z.st
 
 export const dispatchSchema = z.object({
   requestId: z.uuid(), projectId: id, iterationId: id.optional(), goal: notes.trim().min(1).optional(), title: name.optional(),
+  goalImages: z.array(z.object({ id: z.uuid(), offset: z.number().int().min(0).max(100_000), content: z.object({ mimeType: z.enum(goalImageTypes),
+    data: z.string().min(4).max(4 * Math.ceil(maxGoalImageBytes / 3)).base64(),
+  }).optional() })).max(maxGoalImages).refine(images => new Set(images.map(image => image.id)).size === images.length, '图片重复').optional(),
   taskType: z.string().trim().max(100).optional(), details: taskContext.optional(), brief: notes.default(''),
   templateId: id.optional(), engineId: z.string().optional(), approvalMode: z.enum(approvalModes).optional(),
   apiFiles: z.boolean().optional(), apiExcluded: z.array(id).max(1000).optional(), acceptance: z.enum(['changes', 'test']).optional(),
   continuation: z.object({ parentId: id, mode: z.enum(continuationModes).default('auto'), turn: z.number().int().positive().safe().optional() })
     .refine(value => value.mode === 'fork' ? !!value.turn : !value.turn, { message: '请选择有效的分叉轮次' }).optional(),
   start: z.boolean().optional(),
-}).refine(input => input.goal || input.title, { message: '请输入任务目标' })
+}).refine(input => input.goal || input.title || input.goalImages?.length, { message: '请输入任务目标' })

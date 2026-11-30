@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import type { configSchemas, dispatchSchema } from './schemas.ts'
 import type { ApprovalMode } from './engines.ts'
+import type { InlineImage } from './goal-images.ts'
 import type { ContextStamp, Handoff } from './continuations.ts'
 import type { ModelApiProfile, PromptOptimizerSettings } from './prompt-optimizer.ts'
 
@@ -69,6 +70,7 @@ export type ContextDifference = {
   unavailable?: string
 }
 export type Run = {
+  goalImages?: InlineImage[]
   id: string; title: string; brief: string; goal?: string; taskType?: string; details?: Dispatch['details']; project: Project; templateName: string; templateId?: string
   iteration?: IterationSnapshot
   stages: StageSnapshot[]; resources: Resource[]; accounts: Account[]
@@ -145,5 +147,5 @@ export const statusLabels: Record<RunStatus, string> = {
 
 export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs'> & {
   error?: string | null; archivedAt?: string | null; context?: ContextSnapshot & Pick<Run, 'savedContext'>
-  task?: Pick<Run, 'title' | 'goal' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded'>
+  task?: Pick<Run, 'title' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded'>
 }

@@ -14,10 +14,12 @@ import { planBriefing } from './plan-summary.ts'
 import { PlansView } from './PlansView.tsx'
 import { PreferencesView } from './PreferencesView.tsx'
 import { RunView } from './run/RunView.tsx'
-import { ContinueTaskDialog, TaskDialog } from './TaskDialog.tsx'
 import { TaskHistory } from './TaskHistory.tsx'
 import { applyTheme, watchSystemTheme } from './theme.ts'
 import { ErrorLine, message } from './ui.tsx'
+
+const TaskDialog = lazy(() => import('./TaskDialog.tsx').then(module => ({ default: module.TaskDialog })))
+const ContinueTaskDialog = lazy(() => import('./TaskDialog.tsx').then(module => ({ default: module.ContinueTaskDialog })))
 
 const pages = {
   projects: { label: '项目', icon: Folder }, plans: { label: '计划', icon: CalendarRange }, runs: { label: '任务记录', icon: Activity },
@@ -172,9 +174,9 @@ export function App() {
         </>}
       </main>
     </div>
-    {taskProject && (!taskTarget?.iterationId || taskIteration) && (taskTarget?.parent
+    {taskProject && (!taskTarget?.iterationId || taskIteration) && <Suspense fallback={null}>{taskTarget?.parent
       ? <ContinueTaskDialog parent={taskTarget.parent} close={() => setTaskTarget(null)} onStart={taskReady} />
       : <TaskDialog project={taskProject} iteration={taskIteration} run={taskTarget?.edit} catalog={catalog}
-        preferences={preferences} close={() => setTaskTarget(null)} onStart={taskReady} />)}
+        preferences={preferences} close={() => setTaskTarget(null)} onStart={taskReady} />}</Suspense>}
   </div>
 }

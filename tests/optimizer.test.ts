@@ -106,6 +106,26 @@ test('各厂商适配使用对应 API、模型和密钥，优化只发送目标�
   })
 })
 
+test('任务图片按所选模型 API 的图片格式发送', async () => {
+  const image = { mimeType: 'image/png', data: 'iVBORw0KGgo=' } as const
+  const url = `data:${image.mimeType};base64,${image.data}`
+  for (const provider of ['openai', 'xai', 'anthropic', 'gemini', 'qwen'] as const) {
+    await generateModelText({ provider, model: 'fixture' }, 'fixture-key', '看图', '任务说明', {
+      images: [image], probe: true, send: async (_url, init) => {
+        const body = JSON.parse(String(init?.body))
+        if (provider === 'gemini') assert.deepEqual(body.contents[0].parts, [{ text: '看图' }, { inlineData: image }])
+        else if (provider === 'anthropic') assert.deepEqual(body.messages[0].content, [
+          { type: 'image', source: { type: 'base64', media_type: image.mimeType, data: image.data } }, { type: 'text', text: '看图' }])
+        else if (provider === 'qwen') assert.deepEqual(body.messages.at(-1).content, [
+          { type: 'text', text: '看图' }, { type: 'image_url', image_url: { url } }])
+        else assert.deepEqual(body.input.at(-1).content, [
+          { type: 'input_text', text: '看图' }, { type: 'input_image', image_url: url }])
+        return Response.json({ content: [] })
+      },
+    })
+  }
+})
+
 test('优化 Agent 提示词只提交当前正文，并返回建议正文', async () => {
   const text = '核对报名表单。保持接口不变。'
   const suggestion = '逐项验证报名表单，保留现有接口。'

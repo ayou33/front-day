@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { link, lstat, open, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
+import type { GoalImageContent } from '../shared/goal-images.ts'
 import type { ApiExecutor, ApiMetrics, FileChange, Interaction } from '../shared/contracts.ts'
 import type { ApprovalMode } from '../shared/engines.ts'
 import { apiTaskLimits } from '../shared/prompt-optimizer.ts'
@@ -104,6 +105,7 @@ export class ModelApiSession implements Session {
   private approvalMode: ApprovalMode
   private pending?: { id: string; decide: (allow: boolean) => void }
   private history: { user?: string; agent?: string; tool?: string; result?: unknown }[] = []
+  private goalImages: GoalImageContent[] = []
   private config: ApiExecutor
   private key: string
   private cwd: string
@@ -137,7 +139,8 @@ export class ModelApiSession implements Session {
     this.signal.throwIfAborted()
   }
 
-  async prompt(text: string) {
+  async prompt(text: string, images?: GoalImageContent[]) {
+    if (images) this.goalImages = images
     this.history.push({ user: text })
     const mode = this.config.mode === 'agent' ? '' : '\n本任务使用只读模式，允许阅读和整理资料。'
     while (this.metrics.rounds < apiTaskLimits.rounds && (this.metrics.totalTokens ?? 0) < apiTaskLimits.tokens) {
@@ -158,7 +161,7 @@ export class ModelApiSession implements Session {
       const start = performance.now()
       let usage: ModelTelemetry | undefined
       const response = await generateModelText(this.config, this.key, input, instructions + mode, {
-        signal: this.signal, tokens: apiTaskLimits.outputTokens, onUsage: measured => { usage = measured },
+        signal: this.signal, tokens: apiTaskLimits.outputTokens, images: this.goalImages, onUsage: measured => { usage = measured },
         onText: delta => {
           if (toolCandidate) return
           if (!streaming) {

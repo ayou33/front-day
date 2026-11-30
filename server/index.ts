@@ -4,6 +4,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { extname, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
+import { maxGoalImages, maxGoalImageBytes } from '../shared/goal-images.ts'
 import { randomUUID } from 'node:crypto'
 import { archivedRun, isApiExecutor, statusLabels } from '../shared/contracts.ts'
 import type { Config, ConfigKind, Run, RunState } from '../shared/contracts.ts'
@@ -54,13 +55,15 @@ const contentTypes: Record<string, string> = {
   '.ico': 'image/x-icon', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2',
 }
 
-async function json(req: IncomingMessage): Promise<unknown> {
+const taskRequestLimit = 2_000_000 + maxGoalImages * 4 * Math.ceil(maxGoalImageBytes / 3)
+
+async function json(req: IncomingMessage, limit = 2_000_000): Promise<unknown> {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new HttpError(415, '请使用 JSON 请求')
   const parts: Buffer[] = []
   let bytes = 0
   for await (const chunk of req) {
     bytes += chunk.length
-    if (bytes > 2_000_000) throw new HttpError(413, '请求超过 2 MB')
+    if (bytes > limit) throw new HttpError(413, '请求内容过大')
     parts.push(chunk)
   }
   try { return JSON.parse(Buffer.concat(parts).toString('utf8')) }
@@ -312,7 +315,13 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
       }
     }
     if (req.method === 'GET' && !id) return send(res, workflow.store.summaries())
-    if (req.method === 'POST' && !id) return send(res, publicRun(await workflow.dispatch(dispatchSchema.parse(await json(req)))), 201)
+    if (req.method === 'POST' && !id) return send(res, publicRun(await workflow.dispatch(dispatchSchema.parse(await json(req, taskRequestLimit)))), 201)
+    if (id && action === 'images' && requestId && parts.length === 5 && req.method === 'GET') {
+      workflow.requireUnarchivedRun(id)
+      const { mimeType, bytes } = store.goalImage(id, requestId)
+      res.writeHead(200, { 'Content-Type': mimeType, 'Cache-Control': 'no-store' })
+      return res.end(bytes)
+    }
     if (id && req.method === 'GET' && action === 'events') return events(req, res, id, url)
     if (id && req.method === 'GET' && action === 'conversation') {
       workflow.requireUnarchivedRun(id)
@@ -326,7 +335,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
       const stage = z.coerce.number().int().min(0).parse(url.searchParams.get('stage') ?? 0)
       return send(res, await workflow.desktopPrompt(id, stage))
     }
-    if (id && req.method === 'PUT' && !action) return send(res, await workflow.update(id, dispatchSchema.parse(await json(req))))
+    if (id && req.method === 'PUT' && !action) return send(res, await workflow.update(id, dispatchSchema.parse(await json(req, taskRequestLimit))))
     if (id && !requestId && (action === 'prompt' || action === 'optimize-prompt')) {
       const stage = z.coerce.number().int().min(0).parse(url.searchParams.get('stage') ?? 0)
       if (req.method === 'GET' && action === 'prompt') return send(res, await workflow.previewPrompt(id, stage))
@@ -392,7 +401,7 @@ server.on('request', (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('X-Frame-Options', 'DENY')
     res.setHeader('Referrer-Policy', 'no-referrer')
-    if (!dev) res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+    if (!dev) res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'")
     const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
     if (parts[0] === 'api') {
       if (parts.length === 2 && parts[1] === 'preferences') {

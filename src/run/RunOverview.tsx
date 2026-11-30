@@ -2,6 +2,8 @@ import { ArrowRight, FileDiff, FlaskConical } from 'lucide-react'
 import { splitHandoff } from '../../shared/continuations.ts'
 import type { Run, TestResult } from '../../shared/contracts.ts'
 import { dateTime } from '../ui.tsx'
+import { RichTextContent } from '../RichTextContent.tsx'
+import { taskGoalValue } from '../task-goal.ts'
 import { HandoffSummary, MessageText } from './Transcript.tsx'
 import { readable } from './run-text.ts'
 import { fileBreakdown, runEvidence } from './run-summary.ts'
@@ -160,7 +162,8 @@ export function RunOverview({ run, onInspect }: { run: Run; onInspect: (stage: n
   return <div className="run-overview">
     <section className="run-overview-section run-overview-goal-section" aria-label="任务目标">
       <div className="run-overview-section-head run-overview-goal-head"><h3>任务目标</h3></div>
-      <div className="run-overview-goal"><MessageText text={run.goal || run.title} /></div>
+      <div className="run-overview-goal">{run.goalImages?.length
+        ? <RichTextContent value={taskGoalValue(run)} /> : <MessageText text={run.goal || run.title} />}</div>
     </section>
     <section className="run-overview-section" aria-label="执行结果">
       <div className="run-overview-section-head">

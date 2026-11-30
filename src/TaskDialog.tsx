@@ -9,18 +9,20 @@ import type { Preferences } from '../shared/preferences.ts'
 import { maxOptimizationInput } from '../shared/prompt-optimizer.ts'
 import { request } from './api.ts'
 import { ContextScope } from './ContextScope.tsx'
+import { RichTextInput } from './RichTextInput.tsx'
+import { taskGoalPayload, taskGoalValue } from './task-goal.ts'
 import { ApprovalOptions, Dialog, EditForm, ErrorLine, ExecutorOptions, Field, hasExecutor, message, TaskTypeOptions } from './ui.tsx'
 
 export function ContinueTaskDialog({ parent, close, onStart }: { parent: Run; close: () => void; onStart: (run: Run) => void }) {
-  const [goal, setGoal] = useState('')
+  const [goal, setGoal] = useState(() => taskGoalValue())
   const [requestIds] = useState(() => ({ resume: crypto.randomUUID(), handoff: crypto.randomUUID() }))
   const source = sessionFrom(parent)
   const canResume = parent.status === 'succeeded' && !!source && !isApiExecutor(source.engine)
-  const empty = !goal.trim()
+  const empty = !goal.text.trim() && !goal.images.length
 
   async function start(mode: 'resume' | 'handoff') {
     onStart(await request<Run>('/runs', 'POST', {
-      requestId: requestIds[mode], projectId: parent.project.id, iterationId: parent.iteration?.id, goal: goal.trim(), brief: '',
+      requestId: requestIds[mode], projectId: parent.project.id, iterationId: parent.iteration?.id, ...await taskGoalPayload(goal), brief: '',
       taskType: parent.taskType ?? '', approvalMode: parent.approvalMode, continuation: { parentId: parent.id, mode },
     } satisfies Dispatch))
   }
@@ -29,8 +31,7 @@ export function ContinueTaskDialog({ parent, close, onStart }: { parent: Run; cl
     <EditForm onClose={close} submitLabel={continuationLabels[canResume ? 'resume' : 'handoff']} submitDisabled={empty}
       onSubmit={() => start(canResume ? 'resume' : 'handoff')}
       onSave={canResume ? () => start('handoff') : undefined} saveLabel={continuationLabels.handoff} saveDisabled={empty}>
-      <Field label="任务目标"><textarea autoFocus required rows={4} maxLength={100_000} value={goal}
-        placeholder="说明这次要修改什么" onChange={event => setGoal(event.target.value)} /></Field>
+      <RichTextInput autoFocus label="任务目标" value={goal} placeholder="说明这次要修改什么" onChange={setGoal} />
       <p className="caption">{canResume ? '续接会在当前 Agent 会话追加一轮。选用交接摘要会创建独立会话。'
         : '将使用交接摘要和最新项目资料开启新会话。'}</p>
     </EditForm>
@@ -42,9 +43,10 @@ export function TaskDialog({ project, iteration, run, catalog, preferences, clos
   run?: Run
 }) {
   const runEngine = run?.stages.find(stage => stage.engine)?.engine?.id
+  const [goal, setGoal] = useState(() => taskGoalValue(run))
   const preferredEngine = runEngine ?? preferences.defaultEngineId
   const knownType = run?.taskType && taskTypeDefinition(run.taskType) ? run.taskType : ''
-  const [form, setForm] = useState<Dispatch>(() => ({ requestId: run?.id ?? crypto.randomUUID(), projectId: project.id, iterationId: iteration?.id, goal: run?.goal ?? '', brief: run?.brief ?? '',
+  const [form, setForm] = useState<Dispatch>(() => ({ requestId: run?.id ?? crypto.randomUUID(), projectId: project.id, iterationId: iteration?.id, brief: run?.brief ?? '',
     details: run?.details, approvalMode: run?.approvalMode, engineId: hasExecutor(catalog, preferredEngine) ? preferredEngine : '',
     apiFiles: run?.apiFiles, apiExcluded: run?.apiExcluded, acceptance: run?.stages[0]?.acceptance,
     templateId: run?.templateId ?? catalog.templates.find(template => template.name === run?.templateName)?.id }))
@@ -67,7 +69,7 @@ export function TaskDialog({ project, iteration, run, catalog, preferences, clos
     : 'Agent 会从工作目录探索相关背景。'
 
   async function optimize() {
-    const original = form.goal ?? ''
+    const original = goal.text
     setOptimizing(true)
     setOptimization(null)
     setOptimizationError('')
@@ -82,11 +84,12 @@ export function TaskDialog({ project, iteration, run, catalog, preferences, clos
 
   async function submit(start: boolean) {
     if (type === 'custom' && !customType.trim()) throw new Error('请输入自定义任务类型')
-    if (!form.goal?.trim()) throw new Error('请输入任务目标')
+    if (!goal.text.trim() && !goal.images.length) throw new Error('请输入任务目标')
     const taskType = type === 'custom' ? customType : type
+    const task = { ...form, taskType, ...await taskGoalPayload(goal) }
     onStart(run
-      ? await request<Run>(`/runs/${run.id}`, 'PUT', { ...form, requestId: run.id, taskType, start: false })
-      : await request<Run>('/runs', 'POST', { ...form, taskType, start }))
+      ? await request<Run>(`/runs/${run.id}`, 'PUT', { ...task, requestId: run.id, start: false })
+      : await request<Run>('/runs', 'POST', { ...task, start }))
   }
 
   return <Dialog title={run ? '编辑任务' : '新建任务'} onClose={close}>
@@ -95,16 +98,16 @@ export function TaskDialog({ project, iteration, run, catalog, preferences, clos
         <div className="list-icon"><Folder size={18} /></div>
         <div><strong>{[project.name, iteration?.name].filter(Boolean).join(' / ')}</strong><p className="mono path">{project.directory}</p></div>
       </div>
-      <Field label="任务目标"><textarea autoFocus required rows={4} placeholder="例如：修复报名页重复提交的问题" value={form.goal}
-        onChange={event => { setForm({ ...form, goal: event.target.value }); setOptimization(null); setOptimizationError('') }} /></Field>
+      <RichTextInput autoFocus label="任务目标" value={goal} placeholder="例如：修复报名页重复提交的问题"
+        onChange={value => { setGoal(value); setOptimization(null); setOptimizationError('') }} />
       {catalog.promptOptimizer?.enabled && <div className="goal-optimizer">
-        <div className="action-row"><button type="button" className="button compact" disabled={optimizing || !form.goal?.trim() || form.goal.trim().length > maxOptimizationInput}
+        <div className="action-row"><button type="button" className="button compact" disabled={optimizing || !goal.text.trim() || goal.text.trim().length > maxOptimizationInput}
           onClick={() => void optimize()}><Sparkles size={15} />{optimizing ? '正在优化…' : '优化任务目标'}</button><span className="caption">将任务目标和类型发送给 {catalog.promptOptimizer.executorName}。最多 12000 字符。</span></div>
         <ErrorLine text={optimizationError} />
-        {optimization && optimization.original === form.goal && <div className="optimizer-preview">
+        {optimization && optimization.original === goal.text && <div className="optimizer-preview">
           <Field label="优化建议"><textarea rows={5} value={optimization.goal} onChange={event => setOptimization({ ...optimization, goal: event.target.value })} /></Field>
           <div className="action-row"><button type="button" className="button compact" onClick={() => setOptimization(null)}>保留原目标</button>
-            <button type="button" className="button primary compact" disabled={!optimization.goal.trim()} onClick={() => { setForm({ ...form, goal: optimization.goal }); setOptimization(null) }}>应用优化结果</button></div>
+            <button type="button" className="button primary compact" disabled={!optimization.goal.trim()} onClick={() => { setGoal({ ...goal, text: optimization.goal }); setOptimization(null) }}>应用优化结果</button></div>
         </div>}
       </div>}
       <Field label="任务类型（可选）" detail={taskTypeDefinition(type)?.hint}><select value={type} onChange={event => setType(event.target.value)}>

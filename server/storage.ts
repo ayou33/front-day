@@ -3,6 +3,8 @@ import { EventEmitter } from 'node:events'
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import type { GoalImageContent } from '../shared/goal-images.ts'
+import type { Dispatch } from '../shared/contracts.ts'
 import type { Account, ApiExecutor, Catalog, Config, ConfigKind, Entity, EventKind, Executor, IterationSnapshot, Run, RunEvent, RunGroup, RunPage, RunState, RunSummary } from '../shared/contracts.ts'
 import { legacyIterationElements, taskTypeLabel } from '../shared/context.ts'
 import { engineGuides, engineProviders } from '../shared/engines.ts'
@@ -70,6 +72,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS configs (kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (kind, id));
       CREATE TABLE IF NOT EXISTS account_secrets (account_id TEXT PRIMARY KEY, sealed TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS goal_images (run_id TEXT NOT NULL REFERENCES runs(id), id TEXT NOT NULL, mime TEXT NOT NULL,
+        bytes BLOB NOT NULL, PRIMARY KEY (run_id, id));
       CREATE TABLE IF NOT EXISTS run_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id), json TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS run_events_order ON run_events(run_id, seq);
       CREATE TABLE IF NOT EXISTS run_summaries (
@@ -505,7 +509,32 @@ export class Store {
     return row && parse<Run>(row)
   }
 
-  saveRun(run: Run, contextChanged = false, taskChanged = false) {
+  goalImage(runId: string, id: string) {
+    const row = this.db.prepare('SELECT mime, bytes FROM goal_images WHERE run_id = ? AND id = ?').get(runId, id)
+    if (!row) throw new HttpError(404, '找不到任务图片')
+    return { mimeType: row.mime as GoalImageContent['mimeType'], bytes: Buffer.from(row.bytes as Uint8Array) }
+  }
+
+  private replaceGoalImages(runId: string, images: NonNullable<Dispatch['goalImages']>) {
+    const existing = this.db.prepare('SELECT id FROM goal_images WHERE run_id = ?').all(runId)
+    for (const { id, content } of images) {
+      if (!content) {
+        if (!existing.some(row => row.id === id)) throw new HttpError(400, '任务图片已失效，请重新粘贴')
+        continue
+      }
+      const bytes = Buffer.from(content.data, 'base64')
+      const valid = content.mimeType === 'image/png' ? bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+        : content.mimeType === 'image/jpeg' ? bytes.subarray(0, 3).toString('hex') === 'ffd8ff'
+        : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
+      if (!valid) throw new HttpError(400, '图片格式与内容不符')
+      this.db.prepare('INSERT OR REPLACE INTO goal_images (run_id, id, mime, bytes) VALUES (?, ?, ?, ?)').run(runId, id, content.mimeType, bytes)
+    }
+    for (const row of existing) {
+      if (!images.some(image => image.id === row.id)) this.db.prepare('DELETE FROM goal_images WHERE run_id = ? AND id = ?').run(runId, row.id)
+    }
+  }
+
+  saveRun(run: Run, contextChanged = false, taskChanged = false, images?: Dispatch['goalImages']) {
     run.updatedAt = new Date().toISOString()
     run.revision = (run.revision ?? 0) + 1
     const { status, stageIndex, attempts, pending, started, updatedAt, archivedAt, error, approvalMode, revision, durationMs } = run
@@ -515,12 +544,13 @@ export class Store {
       state.context = { project, iteration, resources, stages, accounts, savedContext }
     }
     if (taskChanged) {
-      const { title, goal, brief, details, taskType, apiFiles, apiExcluded } = run
-      state.task = { title, goal, brief, details, taskType, apiFiles, apiExcluded }
+      const { title, goal, goalImages, brief, details, taskType, apiFiles, apiExcluded } = run
+      state.task = { title, goal, goalImages, brief, details, taskType, apiFiles, apiExcluded }
     }
     const event = this.transaction(() => {
       this.db.prepare('INSERT INTO runs VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json')
         .run(run.id, run.createdAt, JSON.stringify(run))
+      if (images) this.replaceGoalImages(run.id, images)
       this.saveSummary(run)
       return this.insertEvent(run, 'state', '执行状态', state)
     })

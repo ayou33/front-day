@@ -35,7 +35,7 @@ type Control = {
 const runningStatuses = new Set<RunStatus>(['running', 'waiting_input', 'waiting_approval', 'waiting_stage'])
 const time = () => new Date().toISOString()
 const maxRecordedFiles = 200
-const taskTitle = (input: Pick<Dispatch, 'title' | 'goal'>) => input.title ?? input.goal!.split(/\r?\n/, 1)[0].trim().slice(0, 150)
+const taskTitle = (input: Pick<Dispatch, 'title' | 'goal'>) => input.title ?? input.goal?.split(/\r?\n/, 1)[0].trim().slice(0, 150) ?? '图片任务'
 
 export class Workflow {
   private active = new Map<string, Control>()
@@ -110,6 +110,7 @@ export class Workflow {
     if (parent) this.requireUnarchivedRun(parent.id)
     const run: Run = {
       id: input.requestId, title: taskTitle(input), brief: input.brief,
+      goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })),
       goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode, project, iteration, templateName: template?.name ?? '', templateId: template?.id, stages, resources,
       apiFiles: input.apiFiles ?? parent?.apiFiles, apiExcluded: input.apiExcluded ?? parent?.apiExcluded,
       continuation: parent && input.continuation ? { ...input.continuation, parentTitle: parent.title } : undefined,
@@ -117,7 +118,7 @@ export class Workflow {
       started: input.start !== false,
       status: input.start === false ? 'saved' : 'queued', stageIndex: 0, attempts: stages.map(() => []), pending: [], createdAt: time(), updatedAt: time(),
     }
-    this.store.saveRun(run)
+    this.store.saveRun(run, false, false, input.goalImages)
     if (input.start === false) {
       this.store.append(run, 'system', '任务已保存', { text: '尚未开始执行，可在任务页开始' })
       return this.requireRun(run.id)
@@ -179,12 +180,13 @@ export class Workflow {
     }
     const updated: Run = {
       ...run, title: taskTitle(input), brief: input.brief, goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode,
+      goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })) ?? run.goalImages,
       apiFiles: input.apiFiles, apiExcluded: input.apiExcluded, savedContext: run.savedContext ?? this.contextSnapshot(run),
       project, iteration, templateName: template?.name ?? '', templateId: template?.id,
       stages, resources, pending: [], error: undefined,
       accounts: catalog.accounts.filter(account => resources.some(resource => resource.accountId === account.id)),
     }
-    this.store.saveRun(updated, true, true)
+    this.store.saveRun(updated, true, true, input.goalImages)
     this.store.append(updated, 'system', '任务已更新', { text: '任务配置已更新，尚未开始执行' })
     return this.requireRun(updated.id)
   }
@@ -661,7 +663,11 @@ export class Workflow {
     const turn = this.store.append(run, 'turn', 'started', { text, followup }).seq
     control.turn = turn
     try {
-      const output = saveHandoff(attempt, await agent!.prompt(prompt))
+      const images = followup === undefined ? run.goalImages?.map(({ id }) => {
+        const { mimeType, bytes } = this.store.goalImage(run.id, id)
+        return { mimeType, data: bytes.toString('base64') }
+      }) : undefined
+      const output = saveHandoff(attempt, await agent!.prompt(prompt, images))
       this.store.append(run, 'turn', 'finished', { turn, text: output, status: 'succeeded',
         nativeId: agent instanceof EngineSession ? agent.lastNativeTurnId : undefined })
       return output

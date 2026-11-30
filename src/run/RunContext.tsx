@@ -4,6 +4,8 @@ import type { Catalog, ContextDifference, Run } from '../../shared/contracts.ts'
 import type { Handoff } from '../../shared/continuations.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { AgentPrompt } from './AgentPrompt.tsx'
+import { RichTextContent } from '../RichTextContent.tsx'
+import { taskGoalValue } from '../task-goal.ts'
 import { ContextScope } from '../ContextScope.tsx'
 import { HandoffSummary } from './Transcript.tsx'
 
@@ -55,7 +57,8 @@ export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, o
       ? !editable && <p className="caption">暂无发送给 Agent 的提示词记录。</p>
       : <p className="caption">此阶段仅执行测试命令。可选择 Agent 阶段查看提示词。</p>)}
     {!historical && <dl className="project-facts">
-      <div><dt>任务目标</dt><dd>{run.goal ?? run.title}</dd></div><div><dt>工作目录</dt><dd className="mono path">{project.directory}</dd></div>
+      <div><dt>任务目标</dt><dd><RichTextContent value={run.goal || run.goalImages?.length ? taskGoalValue(run) : { text: run.title, images: [] }} /></dd></div>
+      <div><dt>工作目录</dt><dd className="mono path">{project.directory}</dd></div>
       {project.description && <div><dt>项目说明</dt><dd>{project.description}</dd></div>}
       {projectFields.map(({ key, label }) => project.context?.[key]?.trim() && <div key={key}><dt>{label}</dt><dd>{project.context[key]}</dd></div>)}
       {projectResources.length > 0 && <div><dt>项目要素</dt><dd>{projectResources.join('、')}</dd></div>}

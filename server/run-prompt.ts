@@ -1,5 +1,6 @@
 import { taskFields, taskTypeDefinition, taskTypeLabel } from '../shared/context.ts'
 import { isApiExecutor } from '../shared/contracts.ts'
+import { goalImageUrl, inlineParts } from '../shared/goal-images.ts'
 import type { Attempt, Run, StageSnapshot } from '../shared/contracts.ts'
 import type { ContextStamp } from '../shared/continuations.ts'
 import { contextChanges, excerpt, handoffInstruction, handoffText, projectEntries, resumeDeltaLimit, stamp } from './continuations.ts'
@@ -24,7 +25,12 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
   previous?: Attempt; sources: ContextSource[]; entries: ContextEntry[]; missing: string[]; testLogs?: string
   origin: string; compareContext: boolean | undefined; original: ContextStamp[]; preview?: boolean; desktop?: boolean
 }) {
-  const goal = (run.goal ?? run.title).trim()
+  const images = run.goalImages ?? []
+  const goal = images.length ? inlineParts(run.goal ?? '', images).map(part => {
+    if (typeof part === 'string') return part
+    const label = `[图片 ${images.indexOf(part) + 1}]`
+    return desktop ? `${label}(${origin}${goalImageUrl(run.id, part.id)})` : label
+  }).join('') : (run.goal ?? run.title).trim()
   const goalLead = excerpt(goal.split(/\r?\n/, 1)[0], 200)
   const taskField = (key: (typeof taskFields)[number]['key']) => {
     const value = run.details?.[key]?.trim()

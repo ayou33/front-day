@@ -1,5 +1,6 @@
 import type { Engine, EventKind, Interaction } from '../shared/contracts.ts'
 import { engineGuides } from '../shared/engines.ts'
+import type { GoalImageContent } from '../shared/goal-images.ts'
 import type { ApprovalMode } from '../shared/engines.ts'
 import { acpAuthRequired, codexAuth, connectEngine, engineLaunch, initializeEngine } from './engine-connections.ts'
 import { openAcpSession, openCodexThread } from './engine-session-setup.ts'
@@ -48,6 +49,8 @@ function approvalFields(...entries: [label: string, value: unknown, code?: boole
 export class EngineSession {
   private rpc: EngineRpc
   private acp: boolean
+  private acceptsImages = false
+  private sentImages = false
   private waiting = new Map<string, Pending>()
   private active?: ActiveTurn
   private model = ''
@@ -84,6 +87,7 @@ export class EngineSession {
       signal.throwIfAborted()
       const init = await initializeEngine(this.rpc, this.config.provider)
       if (this.acp) {
+        this.acceptsImages = object(object(init.agentCapabilities).promptCapabilities).image === true
         if (forkTurnId) throw new Error('当前引擎尚未接入指定轮次的分支')
         this.loadingHistory = !!resumeId
         this.sessionId = await openAcpSession(this.rpc, this.config, this.cwd, init, resumeId)
@@ -106,13 +110,16 @@ export class EngineSession {
     return new Error(`${this.config.name} 需要认证。请在「引擎」查看登录指引，完成后重试。`)
   }
 
-  async prompt(text: string) {
+  async prompt(text: string, images: GoalImageContent[] = []) {
     if (this.closed || this.active) throw new Error('Agent 会话当前无法启动对话')
+    if (images.length && this.acp && !this.acceptsImages) throw new Error(`${this.config.name} 不支持图片输入，请选择支持图片的执行器`)
+    if (images.length) this.sentImages = true
     const turn: ActiveTurn = { key: `turn-${++this.turnNumber}`, id: '', output: '', partial: '', final: false, done: Promise.withResolvers<string>() }
     this.active = turn
     this.lastNativeTurnId = undefined
     void turn.done.promise.catch(() => {})
-    const input = [{ type: 'text', text }]
+    const input = [{ type: 'text', text }, ...images.map(({ data, mimeType }) => this.acp
+      ? { type: 'image', data, mimeType } : { type: 'image', url: `data:${mimeType};base64,${data}` })]
     try {
       if (this.acp) {
         const result = await this.rpc.call('session/prompt', { sessionId: this.sessionId, prompt: input }, 0)
@@ -204,6 +211,20 @@ export class EngineSession {
 
   private receive(method: string, params: JsonObject, wireId?: RpcId) {
     if (this.loadingHistory && wireId === undefined) return
+    // Engines can echo the full input in turn and item events. Keep image bytes out of the transcript.
+    if (this.sentImages) {
+      const trimInput = (item: JsonObject) => {
+        if (item.type === 'userMessage' && Array.isArray(item.content)) {
+          item.content = item.content.map(part => object(part).type === 'image' ? { type: 'image' } : part)
+        }
+      }
+      trimInput(object(params.item))
+      for (const item of array(object(params.turn).items)) trimInput(object(item))
+      const update = object(params.update)
+      if (update.sessionUpdate === 'user_message_chunk' && object(update.content).type === 'image') {
+        update.content = { type: 'image', mimeType: object(update.content).mimeType }
+      }
+    }
     this.hooks.emit('native', method, params)
     if (wireId !== undefined) {
       const id = interactionId(wireId)

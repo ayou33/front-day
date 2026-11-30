@@ -82,7 +82,7 @@ if (!terminalCommand()) createInterface({ input: process.stdin }).on('line', lin
     }
     return
   }
-  if (method === 'initialize') result(id, acp ? { protocolVersion: 1, authMethods: [], agentCapabilities: { loadSession: true } } : { userAgent: 'fixture' })
+  if (method === 'initialize') result(id, acp ? { protocolVersion: 1, authMethods: [], agentCapabilities: { loadSession: true, promptCapabilities: { image: true } } } : { userAgent: 'fixture' })
   if (method === 'account/read') {
     const profile = process.env.FRONT_DAY_FIXTURE_CODEX_PROFILE
     const account = profile && profile !== process.env.CODEX_HOME ? null : { type: 'chatgpt' }
@@ -150,6 +150,11 @@ if (!terminalCommand()) createInterface({ input: process.stdin }).on('line', lin
   }
   if (method === 'session/prompt' || method === 'turn/start') {
     const prompt = String((params.prompt ?? params.input)[0].text)
+    if (prompt.includes('FIXTURE_GOAL_IMAGE')) {
+      const image = (params.prompt ?? params.input)[1]
+      if (image?.type !== 'image' || !(acp ? image.mimeType === 'image/png' && image.data.startsWith('iVBORw0KGgo')
+        : image.url.startsWith('data:image/png;base64,iVBORw0KGgo'))) throw new Error('Expected a pasted PNG')
+    }
     current = { request: id, prompt, id: `turn-${process.pid}-${++turn}` }
     if (!acp && prompt.includes('HOLD_FOR_CANCEL')) {
       const turnId = current.id

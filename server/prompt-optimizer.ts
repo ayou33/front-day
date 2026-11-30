@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { GoalImageContent } from '../shared/goal-images.ts'
 import { taskTypeLabel } from '../shared/context.ts'
 import { maxOptimizationInput, modelApiPurposes, optimizerProviderOptions, promptOptimizerProviders } from '../shared/prompt-optimizer.ts'
 import type { ModelApiConfig, ModelApiHealth, PromptOptimizerProvider } from '../shared/prompt-optimizer.ts'
@@ -38,32 +39,38 @@ const chatProviders = {
   minimax: { url: 'https://api.minimax.cn/v1/chat/completions', options: { reasoning_split: true } },
 }
 
-function providerRequest({ provider, model }: ModelApiConfig, apiKey: string, goal: string, instruction: string, maxOutputTokens: number): {
+function providerRequest({ provider, model }: ModelApiConfig, apiKey: string, goal: string, instruction: string, maxOutputTokens: number, images: GoalImageContent[] = []): {
   url: string; headers: Record<string, string>; body: object
 } {
   const userMessage = { role: 'user', content: goal }
+  const imageUrl = ({ mimeType, data }: GoalImageContent) => `data:${mimeType};base64,${data}`
+  const responsesUser = images.length ? { role: 'user', content: [{ type: 'input_text', text: goal },
+    ...images.map(image => ({ type: 'input_image', image_url: imageUrl(image) }))] } : userMessage
   const bearer = { Authorization: `Bearer ${apiKey}` }
   switch (provider) {
     case 'openai':
       return {
         url: 'https://api.openai.com/v1/responses', headers: bearer,
-        body: { model, instructions: instruction, input: goal, store: false, max_output_tokens: maxOutputTokens },
+        body: { model, instructions: instruction, input: images.length ? [responsesUser] : goal, store: false, max_output_tokens: maxOutputTokens },
       }
     case 'xai':
       return {
         url: 'https://api.x.ai/v1/responses', headers: bearer,
-        body: { model, input: [{ role: 'system', content: instruction }, userMessage], store: false, max_output_tokens: maxOutputTokens },
+        body: { model, input: [{ role: 'system', content: instruction }, responsesUser], store: false, max_output_tokens: maxOutputTokens },
       }
     case 'anthropic':
       return {
         url: 'https://api.anthropic.com/v1/messages', headers: { 'x-api-key': apiKey, 'anthropic-version': '2026-10-21' },
-        body: { model, system: instruction, messages: [userMessage], max_tokens: maxOutputTokens },
+        body: { model, system: instruction, messages: [images.length ? { role: 'user', content: [
+          ...images.map(({ mimeType, data }) => ({ type: 'image', source: { type: 'base64', media_type: mimeType, data } })),
+          { type: 'text', text: goal }] } : userMessage], max_tokens: maxOutputTokens },
       }
     case 'gemini':
       return {
         url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`,
         headers: { 'x-goog-api-key': apiKey },
-        body: { systemInstruction: { parts: [{ text: instruction }] }, contents: [{ role: 'user', parts: [{ text: goal }] }],
+        body: { systemInstruction: { parts: [{ text: instruction }] }, contents: [{ role: 'user', parts: [{ text: goal },
+          ...images.map(({ mimeType, data }) => ({ inlineData: { mimeType, data } }))] }],
           generationConfig: { maxOutputTokens } },
       }
     default: {
@@ -71,7 +78,8 @@ function providerRequest({ provider, model }: ModelApiConfig, apiKey: string, go
       const modelOptions = chatModelOptions[provider]?.[model]
       const limit = provider === 'kimi' || provider === 'minimax' ? { max_completion_tokens: maxOutputTokens } : { max_tokens: maxOutputTokens }
       return { url, headers: bearer, body: { model, stream: false, ...limit, ...options, ...modelOptions,
-        messages: [{ role: 'system', content: instruction }, userMessage] } }
+        messages: [{ role: 'system', content: instruction }, images.length ? { role: 'user', content: [{ type: 'text', text: goal },
+          ...images.map(image => ({ type: 'image_url', image_url: { url: imageUrl(image) } }))] } : userMessage] } }
     }
   }
 }
@@ -141,6 +149,7 @@ async function apiFailure(response: Response, label: string) {
 }
 
 type ModelTextOptions = { signal?: AbortSignal; tokens?: number; send?: typeof fetch; probe?: boolean;
+  images?: GoalImageContent[]
   onText?: (delta: string) => void; onUsage?: (usage: ModelTelemetry) => void }
 export type TextGenerator = (input: string, instructions: string) => Promise<string>
 
@@ -149,7 +158,7 @@ export async function generateModelText(config: ModelApiConfig, apiKey: string, 
   const { signal, tokens = 6000, send = fetch } = options
   const started = performance.now()
   const { onText, onUsage } = options
-  const request = providerRequest(config, apiKey, input, instructions, tokens)
+  const request = providerRequest(config, apiKey, input, instructions, tokens, options.images)
   const url = config.provider === 'gemini' && onText ? request.url.replace(/:generateContent$/, ':streamGenerateContent?alt=sse') : request.url
   const body = onText && config.provider !== 'gemini'
     ? { ...request.body, stream: true, ...(['qwen', 'deepseek'].includes(config.provider) && { stream_options: { include_usage: true } }) }
