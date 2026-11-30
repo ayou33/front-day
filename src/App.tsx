@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Activity, Cable, CalendarRange, ChevronRight, Folder, GitFork, KeyRound, Layers3, LifeBuoy, LoaderCircle, Settings } from 'lucide-react'
 import type { Catalog, Iteration, PlanItem, Project, Run, RunGroup, RunPage } from '../shared/contracts.ts'
 import { localPlanDate } from '../shared/plans.ts'
@@ -153,6 +153,15 @@ export function App() {
     openRun(run.id)
   }
 
+  // 面包屑除最后一级外都可以点击回到对应层级。
+  const crumbs: { label: string; href?: string }[] = [
+    { label: '工作区', href: '#/projects' },
+    { label: pages[route.page].label, href: `#/${route.page}` },
+    ...(project ? [{ label: project.name, href: `#/projects/${project.id}` }] : []),
+    ...(project && iteration ? [{ label: iteration.name, href: `#/projects/${project.id}/iterations/${iteration.id}` }] : []),
+    ...(route.page === 'runs' && route.id ? [{ label: '任务详情' }] : []),
+  ]
+
   return <div className="app">
     <aside className="sidebar"><a className="brand" href="#/projects"><span className="brand-mark"><Layers3 size={23} strokeWidth={1.8} /></span><span><strong>Front Day<span className="brand-dot">.</span></strong><small>前端的一天</small></span></a>
       <nav aria-label="工作区"><div className="nav-label">工作区</div>{navigation.map(page => {
@@ -165,9 +174,11 @@ export function App() {
       })}</nav>
       <div className="sidebar-footer"><div className="service-indicator"><i className={service} /><div><strong>{service === 'ready' ? '本机服务在线' : service === 'loading' ? '正在连接' : '本机服务未连接'}</strong><small>本地数据</small></div></div></div>
     </aside>
-    <div className="workspace"><header className="topbar"><div className="crumbs"><span>工作区</span><ChevronRight size={14} /><strong>{pages[route.page].label}</strong>
-      {project && <><ChevronRight size={14} /><strong>{project.name}</strong></>}{iteration && <><ChevronRight size={14} /><strong>{iteration.name}</strong></>}
-      {route.page === 'runs' && route.id && <><ChevronRight size={14} /><strong>任务详情</strong></>}</div>
+    <div className="workspace"><header className="topbar"><div className="crumbs">{crumbs.map((crumb, index) =>
+      <Fragment key={`${index}-${crumb.label}`}>
+        {index > 0 && <ChevronRight size={14} />}
+        {crumb.href && index < crumbs.length - 1 ? <a href={crumb.href}>{crumb.label}</a> : <strong>{crumb.label}</strong>}
+      </Fragment>)}</div>
       <PlanBrief briefing={briefing} /></header>
       <main className={`main-content${route.page === 'runs' && route.id ? ' run-main' : ''}`}>
         <ErrorLine text={error} />

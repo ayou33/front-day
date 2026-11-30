@@ -112,6 +112,8 @@ button:disabled { cursor: default; opacity: .5; }
   color: var(--muted);
 }
 .crumbs strong { color: var(--ink-2); font-weight: 600; }
+.crumbs a { color: var(--ink-3); text-decoration: none; transition: color var(--dur) var(--ease); }
+.crumbs a:hover { color: var(--brand-ink); text-decoration: underline; }
 .crumbs svg { color: var(--muted-2); }
 
 .plan-brief {

@@ -1,0 +1,68 @@
+[中文](configuration.md) | English
+
+# Configuration & Runtime
+
+For installation and running your first task, see [Quick Start](../README.en.md).
+
+## Startup Modes
+
+Run these commands from the root of the Front Day repository. Both modes require Node.js 24+, pnpm, and installed dependencies (`pnpm install`).
+
+| Purpose | Command |
+| --- | --- |
+| Development | `pnpm dev` |
+| Production build | Run `pnpm build`, then `pnpm start` |
+
+The server listens only on `127.0.0.1`, defaulting to port `4317`. The workbench runs in local single-user mode and should be accessed from the local machine. When using a production build, rebuild and restart the server after code changes.
+
+### Environment Variables
+
+Set these in the terminal where you launch Front Day.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `FRONT_DAY_PORT` | `4317` | Local HTTP port |
+| `FRONT_DAY_DATA_DIR` | `.front-day/` in repo | Default data directory. If a data directory is already saved in the preferences file, that saved value takes precedence |
+| `FRONT_DAY_PREFERENCES_FILE` | `.front-day.preferences.json` in repo | Local preferences file path |
+| `FRONT_DAY_BROWSER` | Searches common install paths | Chrome, Chromium, or Edge executable used for browser tests |
+
+## Local Agents
+
+Manage local CLIs in **Engines & APIs**. Front Day discovers CLIs from `PATH` and common installation directories, or you can enter an absolute executable path. Sign in to the CLI using the same OS user account that runs the workbench, then click **Check Connection**. To inspect model and mode configuration within a project, select a registered project in **Connection Check Directory**.
+
+| Engine | Entry Point Used by Front Day | Sign-in Command |
+| --- | --- | --- |
+| Cursor | `agent acp` | `agent login` |
+| Codex | `codex app-server --listen stdio://` | `codex login` |
+| Claude Code | Claude Agent ACP adapter `claude-agent-acp` | `claude auth login` |
+| GitHub Copilot | ACP-capable CLI via `copilot --acp --stdio` | `copilot login` |
+| OpenCode | `opencode acp` | `opencode auth login`, and configure available models in OpenCode |
+
+Entry points, installation guides, and status check commands are defined by the engine configuration. Codex uses the native App Server, while the other engines connect via the ACP SDK. [Engine Guide Configuration](../shared/engines.ts) · [Connection Implementation](../server/engine-connections.ts)
+
+- If you are signed in via terminal but the health check fails, verify the OS user account, CLI path, and terminal launch environment. Codex uses `CODEX_HOME` from the launch environment; on Windows, when unset, it attempts to use `~/.codex` for the current user if present.
+- Leaving the model blank uses the CLI's default selection. Cursor also supports `Auto` and custom model IDs. Connection checks verify session startup and configuration handling; you can verify actual generation with a small task.
+- Automatic selection prefers connected and authenticated engines first, and falls back to engines with an established session whose authentication is pending confirmation. Specify an executor on a task or in **Settings** to pin your choice.
+
+## Provider APIs
+
+In **Engines & APIs → Configure Provider API**, choose a provider, model, and usage, enter your API key, and save. You can pick a preset model or enter a custom model ID, and save multiple named profiles under the same provider. **Check API Connection** sends a short test message to verify authentication, model availability, quota, and network connectivity, which may incur minor usage. [Provider & Model Presets](../shared/prompt-optimizer.ts)
+
+To use a profile for tasks or pipelines, choose a usage that includes task execution. Once prompt optimization is enabled, you can select profiles that support optimization. Deleting an API profile currently used for optimization automatically disables optimization. [Context Delivery & Prompt Optimization](task-workflows.en.md#provider-apis-and-prompt-optimization)
+
+## Resource Accounts
+
+**Resource Accounts** are used to read protected HTTP or HTTPS resources. Choose Basic, Bearer, or Custom Header authentication. Basic can store an encrypted password or read it from an environment variable; Bearer and Custom Header read from environment variables. The account's protocol, host, and port must match the resource URL. The account **Description** is passed to the Agent as `accountUsage` alongside the bound resource.
+
+When **Read content at task start** is enabled on a URL resource, Front Day can fetch `text/*`, `application/json`, and `+json` responses. Each response is capped at 96 KB with a 15-second timeout, and redirects abort the fetch. Any configured credentials found in fetched content are replaced with `[REDACTED]`, and environment variables declared as resource credentials are stripped from Agent and test child processes. [Resource Fetch Implementation](../server/resources.ts)
+
+## Data & Preferences
+
+| File | Default Location & Purpose |
+| --- | --- |
+| `workbench.sqlite` | `.front-day/`, stores configuration, tasks, and events using SQLite WAL mode |
+| `workbench.sqlite.key` | `.front-day/`, stores the AES-256-GCM encryption key, generated when saving encrypted credentials for the first time |
+| `workbench.sqlite.lock` | `.front-day/`, ensures only one server process uses a given data directory |
+| `.front-day.preferences.json` | Repo root, stores preferences such as data directory, default executor, default task type, follow output, recent task limit, and theme |
+
+Before switching data directories, wait for running tasks and write operations to complete. Select an empty directory without existing Front Day data in **Settings** and save; Front Day copies the database and key to the new directory and activates it, leaving the old directory as a backup. For manual backups, stop the server first and back up both the database and any existing key file together. Include the preferences file if you also want to restore UI preferences.

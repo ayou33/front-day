@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, CircleAlert, CircleCheck, CircleDashed, FlaskConical, GitFork, Hourglass, LoaderCircle, MessageSquare, Pencil, Play, Radio, RotateCcw, Square, Terminal } from 'lucide-react'
+import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, CircleAlert, CircleCheck, CircleDashed, FlaskConical, Hourglass, LoaderCircle, MessageSquare, Pencil, Play, Radio, RotateCcw, Square, Terminal } from 'lucide-react'
 import { canArchiveTask, canEditTask, isApiExecutor, statusLabels, terminalStatuses } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { Catalog, ContextDifference, Conversation, Run, RunRecord } from '../../shared/contracts.ts'
@@ -14,11 +14,15 @@ import { branchPath, ExecutionRecords } from './Conversation.tsx'
 import { DesktopHandoff } from './DesktopHandoff.tsx'
 import { HandoffExportButton } from './HandoffExport.tsx'
 import { OutputReader } from './OutputReader.tsx'
+import { RawEvents } from './RawEvents.tsx'
+import { RunAlertBanner } from './RunAlert.tsx'
 import { RunContext } from './RunContext.tsx'
 import { RunOverview } from './RunOverview.tsx'
+import { ToolLogs } from './ToolLogs.tsx'
 import { Transcript } from './Transcript.tsx'
 import { splitHandoff } from '../../shared/continuations.ts'
 import { useElapsed } from './useElapsed.ts'
+import { runAlert } from './run-alert.ts'
 import { details, textOf, timeline } from './run-text.ts'
 import type { RecordData } from './run-text.ts'
 import { useRun } from './useRun.ts'
@@ -126,9 +130,9 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   }
 
   if (archived) return <div className="run-detail">
-    <div className="run-back action-row"><a className="back-button" href="#/runs">返回任务记录</a></div>
-    <div className="run-heading"><div><h1>{archived.title}</h1><div className="run-meta"><span>{archived.project.name}</span>
-      {archived.iteration && <span>{archived.iteration.name}</span>}<span className="chip"><Archive size={13} />已归档</span></div></div>
+    <div className="run-heading"><div className="run-title-row"><h1>{archived.title}</h1>
+      <span className="run-scope"><span>{archived.project.name}</span>{archived.iteration && <><span className="run-scope-sep">/</span><span>{archived.iteration.name}</span></>}</span>
+      <span className="chip"><Archive size={13} />已归档</span></div>
       <button className="button primary" disabled={busy} onClick={() => void action('unarchive')}><ArchiveRestore size={15} />恢复任务</button>
     </div>
     <p className="caption">恢复任务后可以查看详情或继续操作。</p>
@@ -169,15 +173,30 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const handoffStage = stage.engine ? stageIndex : run.stages.findLastIndex((item, index) => item.engine && index < stageIndex)
   const contextStage = handoffStage < 0 ? stageIndex : handoffStage
   const desktopAttempt = contextStage === stageIndex ? current : run.attempts[contextStage]?.at(-1)
+  const stageHeading = run.templateName ? stage.name : '任务执行'
+  const stageSubtitle = stage.kind === 'test' ? '测试命令' : stage.engine?.name
+  const isRunning = !terminalStatuses.has(status) && status !== 'saved'
+  const metaParts = [
+    stageSubtitle,
+    run.goal && taskTypeLabel(run.taskType),
+    run.templateName,
+    liveStage?.name && liveStage.name !== stageHeading && `当前阶段：${liveStage.name}`,
+    liveAttempt && liveAttempt.number > 1 && `第 ${liveAttempt.number} 次尝试`,
+    isRunning && elapsed !== undefined && elapsed > 0 ? `已执行 ${formatDuration(elapsed)}` : undefined,
+    !isRunning && run.durationMs !== undefined ? `耗时 ${formatDuration(run.durationMs)}` : undefined,
+    dateTime(run.createdAt),
+  ].filter(Boolean) as string[]
+  const timeTooltip = `开始于 ${dateTime(run.createdAt)}${liveAttempt?.endedAt ? ` · 结束于 ${dateTime(liveAttempt.endedAt)}` : ''}`
+  const alert = runAlert({ run, attempt: current, actionError })
   return <div className={`run-detail${hasInteractions && !needsReply ? ' has-docked-interactions' : ''}`}>
-    <div className="run-back action-row">
-      <button className="back-button" onClick={() => back(run.project.id, run.iteration?.id)}><ArrowLeft size={16} />{run.iteration ? '返回迭代' : '返回项目'}</button>
-      <a className="back-button" href="#/runs">返回任务记录</a>
-    </div>
-    <div className="run-heading"><div><h1>{conversation?.title ?? run.title}</h1>
-      <div className="run-meta"><span>{run.project.name}</span>{run.iteration && <span>{run.iteration.name}</span>}{run.goal && <span>{taskTypeLabel(run.taskType)}</span>}
-        {run.templateName && <span><GitFork size={15} />{run.templateName}</span>}<span>开始于 {dateTime(run.createdAt)}</span>
-        {run.durationMs !== undefined && <span>耗时 {formatDuration(run.durationMs)}</span>}</div></div>
+    <div className="run-heading">
+      <div className="run-title-row">
+        <h1>{conversation?.title ?? run.title}</h1>
+        <span className="run-scope">
+          <a href={`#/projects/${run.project.id}`}>{run.project.name}</a>
+          {run.iteration && <><span className="run-scope-sep">/</span><a href={`#/projects/${run.project.id}/iterations/${run.iteration.id}`}>{run.iteration.name}</a></>}
+        </span>
+      </div>
       <div className="action-row">
         {saved && !iterationArchived && !projectArchived && <button className="button primary" disabled={busy} onClick={() => { setStageOverride(null); setAttemptOverride(null); setTab('timeline'); void action('start', { revision }) }}><Play size={15} />开始任务</button>}
         {canContinue && <button className="button primary" type="button" disabled={busy} onClick={() => {
@@ -192,30 +211,8 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
           <button className="button primary" disabled={busy} onClick={() => { setStageOverride(null); setAttemptOverride(null); setTab('timeline'); void action('retry', { refreshResources }) }}><RotateCcw size={15} />{run.templateName ? '重试当前阶段' : '重试任务'}</button></>}
       </div>
     </div>
-    <div className={`run-status-bar status--${status}`}>
-      <div className="run-status-text" role="status"><StateIcon className={processing ? 'run-status-spinner' : undefined} size={20} aria-hidden="true" />
-        <strong>{statusLabels[status]}</strong><span>{[liveStage?.name, liveAttempt && `第 ${liveAttempt.number} 次尝试`, liveAttempt?.endedAt && `结束于 ${dateTime(liveAttempt.endedAt)}`].filter(Boolean).join(' · ')}</span>
-        {elapsed !== undefined && elapsed > 0 && !terminalStatuses.has(status) && status !== 'saved' && <span>已执行 {formatDuration(elapsed)}</span>}
-      </div>
-      {actionable && (needsReply || canChangeApproval) && <div className="action-row run-status-actions">
-        {needsReply && <button className="button compact" type="button" onClick={() => {
-          pendingCard.current?.scrollIntoView({ block: 'nearest' })
-          pendingCard.current?.focus({ preventScroll: true })
-        }}><MessageSquare size={15} aria-hidden="true" />去回复</button>}
-        {canChangeApproval && <label className="run-approval-mode"><span>授权模式</span>
-          <select disabled={busy} value={run.approvalMode ?? ''} title={`当前模式：${approvalLabels[run.approvalMode ?? liveStage?.engine?.approvalMode ?? 'manual']}`}
-            onChange={event => void action('approval', { mode: event.target.value || undefined })}><ApprovalOptions inherit /></select>
-        </label>}
-      </div>}
-    </div>
-    <ErrorLine text={actionError || (terminalStatuses.has(status) ? run.error : '') || ''} />
     {projectArchived && !actionable && <section className="acceptance-note"><strong>项目已归档</strong><span>恢复项目后可继续执行任务。</span></section>}
     {iterationArchived && !projectArchived && !actionable && <section className="acceptance-note"><strong>迭代已归档</strong><span>恢复迭代后可继续执行任务。</span></section>}
-    {current?.acceptance && <section className="acceptance-note" aria-label="阶段目标验收">
-      <strong>{{ passed: '验收通过', failed: '验收未通过', blocked: '验收受阻', unchecked: '未自动验收' }[current.acceptance.status]}</strong>
-      <span>{current.acceptance.message}</span>
-      {!!current.acceptance.files?.length && <button className="row-link" onClick={() => setTab('files')}>查看文件变更</button>}
-    </section>}
     {stage.engine && isApiExecutor(stage.engine) && <details className="event-item api-usage"><summary>API 用量与执行限制</summary>
       <div className="scope-body">
         {current?.apiMetrics && <p>已调用 {current.apiMetrics.rounds} / {apiTaskLimits.rounds} 轮 · 厂商请求累计 {current.apiMetrics.elapsedMs.toLocaleString()} ms
@@ -256,7 +253,20 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
         })}
       </aside>}
       <div className="run-output-column">
-        <section className="panel event-panel"><div className="panel-header"><div><h2>{run.templateName ? stage.name : '任务执行'}</h2><p>{stage.kind === 'test' ? '退出码、日志与 Agent 解读' : stage.engine?.name}</p></div><div className="action-row">
+        <section className="panel event-panel"><div className="panel-header"><div className="run-exec-summary">
+          <h2>{stageHeading}</h2>
+          {metaParts.length > 0 && <span className="run-exec-meta" title={timeTooltip}>{metaParts.join(' · ')}</span>}
+          <span className={`status status--${status}`} role="status"><StateIcon className={processing ? 'status-spin' : undefined} size={12} aria-hidden="true" />{statusLabels[status]}</span>
+          <RunAlertBanner alert={alert} />
+        </div><div className="action-row">
+          {actionable && needsReply && <button className="button" type="button" onClick={() => {
+            pendingCard.current?.scrollIntoView({ block: 'nearest' })
+            pendingCard.current?.focus({ preventScroll: true })
+          }}><MessageSquare size={15} aria-hidden="true" />去回复</button>}
+          {actionable && canChangeApproval && <label className="run-approval-mode"><span>授权模式</span>
+            <select disabled={busy} value={run.approvalMode ?? ''} title={`当前模式：${approvalLabels[run.approvalMode ?? liveStage?.engine?.approvalMode ?? 'manual']}`}
+              onChange={event => void action('approval', { mode: event.target.value || undefined })}><ApprovalOptions inherit /></select>
+          </label>}
           <DesktopHandoff key={contextStage} run={run} stageIndex={contextStage} attempt={desktopAttempt} />
           <HandoffExportButton runId={run.id} />
           {actionable && <span className={`connection ${connected ? 'online' : ''}`}><Radio size={14} />{connected ? '实时连接' : '正在重连'}</span>}
@@ -271,7 +281,6 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
                 <button role="tab" aria-selected={key === activeTab} key={key} className={key === activeTab ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}</div>
               {navigation}
             </div>}>
-            {historical && current?.error && <div className="attempt-error"><ErrorLine text={current.error} /></div>}
             {activeTab === 'overview' && <section className="run-overview-page" aria-label="任务概览">
               {conversation && branch && turns && <ExecutionRecords conversation={conversation} branch={branch} turns={turns} focus={focusTurn} />}
               <RunOverview run={run} onInspect={inspect} />
@@ -280,12 +289,12 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
             {activeTab === 'context' && <RunContext run={run} stageIndex={stageIndex} sentPrompt={sentPrompt} handoff={current?.handoff ?? (savedOutput ? splitHandoff(savedOutput).handoff : undefined)} historical={historical} optimizer={optimizer}
               onSaved={accept} difference={difference} catalog={catalog} />}
             {activeTab === 'files' && current && <FileChanges attempt={current} />}
-            {activeTab === 'tools' && (toolFrames.length ? <Transcript frames={toolFrames} /> : <Empty icon={Terminal} title="暂无工具日志" />)}
+            {activeTab === 'tools' && <ToolLogs frames={toolFrames} />}
             {activeTab === 'test' && (current?.test ? <div className="test-detail"><div className="test-header"><Status status={current.test.code === 0 ? 'succeeded' : 'failed'} />
               <span>退出码 {current.test.code ?? '—'}</span><span>{current.test.ms} ms</span>{current.test.signal && <span>{current.test.signal}</span>}</div>
               <ErrorLine text={current.test.error ?? current.analysisError ?? ''} /><Transcript frames={toolFrames.filter(frame => frame.kind === 'test_output')} />
             </div> : <Empty icon={FlaskConical} title="暂无测试结果">测试命令结束后会在这里记录结果。</Empty>)}
-            {activeTab === 'native' && (filtered.some(event => event.kind === 'native') ? <div className="raw-events">{filtered.filter(event => event.kind === 'native').map(event => <details className="event-item" key={event.seq}><summary><code>{event.name}</code><small>#{event.seq}</small></summary><pre>{JSON.stringify(event.data, null, 2)}</pre></details>)}</div> : <Empty icon={Terminal} title="暂无原始事件" />)}
+            {activeTab === 'native' && <RawEvents events={filtered.filter(event => event.kind === 'native')} />}
           </OutputReader>
         </section>
       </div>

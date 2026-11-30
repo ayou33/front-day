@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import type { RunEvent } from '../shared/contracts.ts'
 import { timeline } from '../src/run/run-text.ts'
 
-function event(seq: number, kind: RunEvent['kind'], data: unknown): RunEvent {
-  return { seq, kind, data, stageIndex: 0, attempt: 1, at: '', name: '' }
+function event(seq: number, kind: RunEvent['kind'], data: unknown, name = ''): RunEvent {
+  return { seq, kind, data, stageIndex: 0, attempt: 1, at: '', name }
 }
 
 test('流式片段按消息合并，最终消息替换同 id 的片段', () => {
@@ -18,4 +18,49 @@ test('流式片段按消息合并，最终消息替换同 id 的片段', () => {
   assert.deepEqual(frames.map(frame => frame.id), [11, 12, 13, 14])
   assert.equal(frames[1].text, '报名表单')
   assert.equal(frames[3].text, '报名表单已完成')
+})
+
+test('连续的思考分片会合并为一条思考摘要，跨工具调用时保持时序分段', () => {
+  const frames = timeline([
+    event(1, 'agent_item', { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '先查看' } }, 'agent_thought_chunk'),
+    event(2, 'agent_item', { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '目录结构' } }, 'agent_thought_chunk'),
+    event(3, 'agent_item', { sessionUpdate: 'tool_call', toolCallId: 't1', title: '列出文件', status: 'in_progress' }, 'tool_call'),
+    event(4, 'agent_item', { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' }, 'tool_call_update'),
+    event(5, 'agent_item', { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '再检查测试' } }, 'agent_thought_chunk'),
+  ])
+  assert.equal(frames.length, 3)
+  assert.equal(frames[0].text, '先查看目录结构')
+  assert.equal(frames[1].data.title, '列出文件')
+  assert.equal(frames[1].data.status, 'completed')
+  assert.equal(frames[1].data.sessionUpdate, 'tool_call')
+  assert.equal(frames[2].text, '再检查测试')
+})
+
+test('命令输出流式分片并入对应工具项，不重复生成实时输出卡片', () => {
+  const frames = timeline([
+    event(1, 'agent_item', { id: 'cmd-1', type: 'commandExecution', command: 'pnpm build', status: 'inProgress' }, 'item/started'),
+    event(2, 'agent_item', { itemId: 'cmd-1', delta: 'tsc ' }, 'item/commandExecution/outputDelta'),
+    event(3, 'agent_item', { itemId: 'cmd-1', delta: 'ok\n' }, 'item/commandExecution/outputDelta'),
+    event(4, 'agent_item', { id: 'cmd-1', type: 'commandExecution', status: 'completed', aggregatedOutput: 'tsc ok\n' }, 'item/completed'),
+  ])
+  assert.equal(frames.length, 1)
+  assert.equal(frames[0].text, 'tsc ok\n')
+  assert.equal(frames[0].data.command, 'pnpm build')
+  assert.equal(frames[0].data.status, 'completed')
+})
+
+test('过滤无操作意义的 ACP 会话元信息更新，并合并重复的计划与差异快照', () => {
+  const frames = timeline([
+    event(1, 'agent_item', { sessionUpdate: 'available_commands_update', availableCommands: [] }, 'available_commands_update'),
+    event(2, 'agent_item', { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'echo' } }, 'user_message_chunk'),
+    event(3, 'agent_item', { sessionUpdate: 'plan', entries: [{ content: '第一步', status: 'in_progress' }] }, 'plan'),
+    event(4, 'agent_item', { sessionUpdate: 'plan', entries: [{ content: '第一步', status: 'completed' }] }, 'plan'),
+    event(5, 'agent_item', { diff: 'diff v1' }, 'turn/diff/updated'),
+    event(6, 'agent_item', { diff: 'diff v2' }, 'turn/diff/updated'),
+    event(7, 'agent_item', { sessionUpdate: 'tool_call_update', toolCallId: 't-only', status: 'completed' }, 'tool_call_update'),
+  ])
+  assert.equal(frames.length, 3)
+  assert.deepEqual(frames[0].data.entries, [{ content: '第一步', status: 'completed' }])
+  assert.equal(frames[1].data.diff, 'diff v2')
+  assert.equal(frames[2].title, 'tool_call_update')
 })

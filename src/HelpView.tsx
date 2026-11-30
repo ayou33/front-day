@@ -120,11 +120,25 @@ export function HelpView() {
             <section className="help-subsection">
               <h3>接入外部 GUI</h3>
               <ol className="help-steps">
-                <li><div><strong>登记项目并保持 Front Day 服务运行</strong><p>自动接入默认开启。Front Day 会为已登记项目和发现的 Git worktree 检查配置，只合并自己的连接和钩子。连接密钥保存在本机。</p></div></li>
+                <li><div><strong>登记项目并保持 Front Day 服务运行</strong><p>Cursor 和 Claude Code 的自动接入默认开启。Front Day 会为已登记项目和发现的 Git worktree 检查配置，只合并自己的连接和钩子。连接密钥保存在本机。</p></div></li>
                 <li><div><strong>查看项目级配置状态</strong><p>在「项目 → 共享上下文」选择对应的工作区。Cursor 使用 <code>.cursor/mcp.json</code> 和 <code>.cursor/hooks.json</code>。Claude Code 使用 <code>.mcp.json</code> 和 <code>.claude/settings.local.json</code>。</p></div></li>
                 <li><div><strong>打开对应工作区并启用连接</strong><p>在 GUI 中打开相同目录，首次按客户端提示信任工作区或启用 Front Day 连接。会话钩子会读取背景简报和要素索引。</p></div></li>
               </ol>
               <p className="help-text">其他支持 MCP 的本机客户端可以在「共享上下文」点「生成 MCP 配置」，将内容合并到客户端的用户级配置，再按提示启用。界面同时提供项目指令，可引导 Agent 在新任务开始时读取最新资料。</p>
+            </section>
+
+            <section className="help-subsection">
+              <h3>手动接入 Codex</h3>
+              <p className="help-text">Codex 需要手动注册 MCP，打开工作区时暂不会自动加载 Front Day 简报。Front Day 内置的 Codex 执行器用于派发任务，外部 Codex 要读取共享资料需单独配置。</p>
+              <ol className="help-steps">
+                <li><div><strong>生成工作区连接</strong><p>在 Front Day 的「项目 → 共享上下文」选择工作区和共享迭代，点「生成 MCP 配置」。复制生成的完整 <code>url</code> 和 <code>Authorization</code> 请求头值。</p></div></li>
+                <li><div><strong>写入 Codex 配置</strong><p>在本机 <code>~/.codex/config.toml</code> 加入 Streamable HTTP 服务配置，替换示例中的两处占位内容。多个项目可各用一个服务名。</p></div></li>
+              </ol>
+              <pre className="console"><code>{`[mcp_servers.front-day]
+url = "替换为生成的完整 URL"
+http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</code></pre>
+              <p className="help-text">受信任项目也可用项目级 <code>.codex/config.toml</code>。采用项目级配置时，将示例里的 <code>http_headers</code> 换成 <code>bearer_token_env_var</code>，值填写 Codex 能读取的本机环境变量名。该变量只保存密钥，省略 <code>Bearer</code> 前缀。</p>
+              <p className="help-text">重新打开 Codex 的对应工作区，在会话中用 <code>/mcp</code> 检查连接。接入后可让 Codex 读取当前工作区的项目、迭代和要素，也可以请它查找并继续 Front Day 中的任务。{' '}<a href="https://learn.chatgpt.com/docs/extend/mcp?surface=cli#connect-codex-to-an-mcp-server" target="_blank" rel="noreferrer">Codex MCP 配置文档</a></p>
             </section>
 
             <section className="help-subsection">
@@ -241,7 +255,7 @@ export function HelpView() {
                     <tr><td>等待审批</td><td>Agent 请求执行需要授权的操作。</td><td>批准或拒绝；也可以切换授权模式。</td></tr>
                     <tr><td>等待放行</td><td>阶段已完成，下一阶段设为人工放行。</td><td>核对结果后点「放行下一阶段」。</td></tr>
                     <tr><td>正在停止</td><td>已发出停止请求，等待 Agent 退出。</td><td>无需操作。</td></tr>
-                    <tr><td>已完成</td><td>所有阶段执行结束。验收未通过时会单独提示。</td><td>查看结果，继续修改或归档。</td></tr>
+                    <tr><td>已完成</td><td>所有阶段执行结束。验收未通过时会在「任务执行」栏显示提示。</td><td>查看结果，继续修改或归档。</td></tr>
                     <tr><td>失败 / 已停止 / 已中断</td><td>当前阶段没有完成。服务重启时，未完成的任务会标记为已中断。</td><td>重试当前阶段，或继续修改。</td></tr>
                   </tbody>
                 </table>
@@ -250,8 +264,9 @@ export function HelpView() {
             <section className="help-subsection">
               <h3>查看过程</h3>
               <ul className="help-list">
+                <li>顶部面包屑除最后一级外都可以点击，能回到工作区、当前页面、项目或迭代；任务标题后的项目和迭代也可以点回对应页面。任务详情页不再单独提供返回按钮。</li>
                 <li>在「任务上下文」可以回看实际发送给 Agent 的提示词。切换阶段或尝试后，打开「文件变更」可查看该次尝试的文件列表。文件名加粗，目录用较浅的颜色显示，每行标出变更类型。列表完整且有类型记录时，顶部显示新增、修改和删除的数量。</li>
-                <li>「工具与日志」显示工具调用和命令输出，「测试结果」显示退出码、日志和 Agent 解读，「原始事件」保留引擎返回的未加工事件，排查问题时可以使用。</li>
+                <li>「工具与日志」会合并同一工具的流式输出、连续思考摘要与最新计划快照，展示命令、变更文件、思考内容和命令输出，并支持按分类或关键词筛选以及批量展开/收起；「测试结果」显示退出码、日志和 Agent 解读；「原始事件」保留引擎返回的未加工事件，默认合并连续流式分片并支持按分类、关键词筛选和逐条查看原始载荷，排查问题时可以使用。</li>
               </ul>
             </section>
             <section className="help-subsection">
@@ -292,6 +307,7 @@ export function HelpView() {
               <h3>执行过程中</h3>
               <ul className="help-list">
                 <li>任务开始执行时自动打开「执行过程」；执行结束后自动回到「任务概览」，最后一轮的执行详情默认展开。</li>
+                <li>「任务执行」栏在任务状态旁边用胶囊提示当前的问题：错误、警告和阶段验收结果，例如操作失败、中断原因、测试未通过、未自动验收。胶囊默认按内容宽度显示，最长占满剩余空间；文字超出时沿胶囊循环滚动，鼠标移上去暂停，悬停提示可以看到全文。</li>
                 <li>使用模板的任务在左侧显示阶段列表，点击可以切换查看每个阶段的过程、结果和文件变更。</li>
                 <li>任务开始前，可以在「任务上下文」查看将要发送的提示词并直接修改；修改后的正文会保留，点「恢复自动生成」可以还原。</li>
                 <li>某个阶段失败或被停止后，点「重试当前阶段」只重跑这个阶段。勾选「使用最新项目、迭代和要素」可以在重试时刷新资料。</li>
@@ -396,7 +412,7 @@ export function HelpView() {
               <ul className="help-list">
                 <li><strong>模型</strong>。留空沿用 CLI 自身的设置。</li>
                 <li><strong>运行模式</strong>。Agent · 开发会实际修改代码；Plan · 规划只产出计划；Ask · 只读用于分析问答。模板的每个阶段可以单独覆盖。</li>
-                <li><strong>授权模式</strong>。手动确认、自动允许本次操作、自动拒绝。任务执行中可以在状态栏临时切换。</li>
+                <li><strong>授权模式</strong>。手动确认、自动允许本次操作、自动拒绝。任务执行中可以在「任务执行」栏临时切换。</li>
                 <li>自动派发优先选择已连接且认证就绪的引擎；手动指定的引擎始终优先。</li>
               </ul>
             </section>
