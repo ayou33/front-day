@@ -23,12 +23,15 @@ const TaskDialog = lazy(() => import('./TaskDialog.tsx').then(module => ({ defau
 const ContinueTaskDialog = lazy(() => import('./TaskDialog.tsx').then(module => ({ default: module.ContinueTaskDialog })))
 
 const pages = {
-  projects: { label: '项目', icon: Folder }, plans: { label: '计划', icon: CalendarRange }, runs: { label: '任务记录', icon: Activity },
-  templates: { label: '流水线模板', icon: GitFork }, settings: { label: '引擎与 API', icon: Cable },
-  accounts: { label: '资源账户', icon: KeyRound }, preferences: { label: '配置', icon: Settings },
+  projects: { label: '项目', icon: Folder },
+  runs: { label: '任务记录', icon: Activity },
+  plans: { label: '计划', icon: CalendarRange },
+  settings: { label: '引擎与 API', icon: Cable },
+  templates: { label: '流水线模板', icon: GitFork },
+  accounts: { label: '资源账户', icon: KeyRound },
+  preferences: { label: '配置', icon: Settings },
   help: { label: '帮助', icon: LifeBuoy },
 }
-const navigation = ['projects', 'plans', 'runs', 'templates', 'settings', 'accounts', 'preferences', 'help'] as const
 type Page = keyof typeof pages
 
 function location() {
@@ -164,8 +167,7 @@ export function App() {
 
   return <div className="app">
     <aside className="sidebar"><a className="brand" href="#/projects"><span className="brand-mark"><Layers3 size={23} strokeWidth={1.8} /></span><span><strong>Front Day<span className="brand-dot">.</span></strong><small>前端的一天</small></span></a>
-      <nav aria-label="工作区"><div className="nav-label">工作区</div>{navigation.map(page => {
-        const { label, icon: Icon } = pages[page]
+      <nav aria-label="工作区"><div className="nav-label">工作区</div>{Object.entries(pages).map(([page, { label, icon: Icon }]) => {
         const live = page === 'runs' && running
         const active = route.page === page
         return <a key={page} href={`#/${page}`} aria-current={active ? 'page' : undefined} className={active ? 'active' : ''}>

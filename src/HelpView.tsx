@@ -30,6 +30,7 @@ export function HelpView() {
           <div className="panel-header"><div className="icon-heading"><div className="section-icon"><Rocket size={20} /></div>
             <div><h2>快速开始</h2><p>从登记项目到看到 Agent 输出，通常只需要五步。</p></div></div></div>
           <div className="help-body">
+            <p className="help-text">主菜单先显示「项目」「任务记录」「计划」。接下来依次是「引擎与 API」「流水线模板」「资源账户」「配置」，末尾是「帮助」。</p>
             <section className="help-subsection">
               <h3>开始之前</h3>
               <ul className="help-list">
