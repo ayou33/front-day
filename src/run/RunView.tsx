@@ -42,8 +42,11 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const [tab, setTab] = useState<'overview' | 'timeline' | 'context' | 'files' | 'tools' | 'test' | 'native' | null>(null)
   const [actionError, setActionError] = useState('')
   const [busyAction, setBusyAction] = useState('')
+  const [titleDraft, setTitleDraft] = useState<string | null>(null)
+  const [titleError, setTitleError] = useState('')
   const actionInFlight = useRef(false)
   const busy = !!busyAction
+  const renaming = busyAction === 'rename'
   const [refreshResources, setRefreshResources] = useState(true)
   const [pendingId, setPendingId] = useState('')
   const pendingCard = useRef<HTMLDivElement>(null)
@@ -53,11 +56,11 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const savedRevision = run?.status === 'saved' ? run.revision : undefined
   const turnRevision = events.findLast(event => event.kind === 'turn')?.seq
   useEffect(() => {
-    if (!unarchived) return
+    if (!unarchived || renaming) return
     let active = true
     void request<Conversation>(`/runs/${id}/conversation`).then(result => { if (active) setConversation(result) }).catch(() => {})
     return () => { active = false }
-  }, [id, unarchived, run?.status, savedRevision, turnRevision])
+  }, [id, unarchived, run?.status, run?.title, savedRevision, turnRevision, renaming])
   const branch = conversation?.branches.find(item => item.id === conversation.activeBranchId)
   const turns = conversation && branch ? branchPath(conversation, branch) : undefined
   const selectedTurn = executionFocus ? branch?.turns.find(turn => turn.runId === id && turn.id === focusTurn) : undefined
@@ -116,14 +119,15 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const messageFrames = useMemo(() => frames.filter(frame => frame.kind !== 'agent_item' && frame.kind !== 'test_output'), [frames])
   const elapsed = useElapsed(run)
 
-  async function action(action: string, body: RecordData = {}, onError: (error: string) => void = setActionError) {
+  async function action(action: string, body: RecordData = {}, onError: (error: string) => void = setActionError, targetId = id) {
     if (actionInFlight.current) return
     actionInFlight.current = true
     setBusyAction(action)
     setActionError('')
     try {
-      const updated = action === 'archive' || action === 'unarchive' ? await setArchived(id, action === 'archive') : await runAction(id, action, body)
-      accept(updated)
+      const updated = action === 'archive' || action === 'unarchive' ? await setArchived(id, action === 'archive') : await runAction(targetId, action, body)
+      if (updated.id === id) accept(updated)
+      return updated
     }
     catch (error) { onError(message(error)) }
     finally { actionInFlight.current = false; setBusyAction('') }
@@ -189,6 +193,24 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   ].filter(Boolean) as string[]
   const timeTooltip = `开始于 ${dateTime(run.createdAt)}${liveAttempt?.endedAt ? ` · 结束于 ${dateTime(liveAttempt.endedAt)}` : ''}`
   const alert = runAlert({ run, attempt: current, actionError })
+  const title = run.continuation ? conversation?.title ?? run.title : run.title
+  const titleId = run.continuation ? conversation?.id : id
+  const canRename = !!titleId && !projectArchived && !iterationArchived
+
+  async function saveTitle(value: string) {
+    if (!canRename || actionInFlight.current) return
+    const next = value.trim()
+    if (!next) { setTitleError('请输入任务名称'); return }
+    if (next !== title) {
+      const updated = await action('rename', { title: next }, setTitleError, titleId)
+      if (!updated) return
+      setConversation(current => current?.id === updated.id ? { ...current, title: updated.title,
+        branches: current.branches.map(branch => branch.id === updated.id ? { ...branch, title: updated.title } : branch),
+      } : current)
+    }
+    setTitleDraft(null)
+    setTitleError('')
+  }
 
   function retryRun(mode?: 'handoff') {
     setStageOverride(null)
@@ -200,7 +222,17 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   return <div className={`run-detail${hasInteractions && !needsReply ? ' has-docked-interactions' : ''}`}>
     <div className="run-heading">
       <div className="run-title-row">
-        <h1>{conversation?.title ?? run.title}</h1>
+        <h1>{canRename ? titleDraft !== null
+          ? <input className="run-title-input" aria-label="任务名称" aria-invalid={!!titleError} maxLength={150} autoFocus
+            readOnly={renaming} value={titleDraft} onChange={event => { setTitleDraft(event.target.value); setTitleError('') }}
+            onBlur={event => void saveTitle(event.currentTarget.value)} onKeyDown={event => {
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+              if (event.key === 'Enter') { event.preventDefault(); void saveTitle(event.currentTarget.value) }
+              if (event.key === 'Escape' && !renaming) { setTitleDraft(null); setTitleError('') }
+            }} />
+          : <button className="run-title-button" type="button" title="点击修改任务名称" disabled={busy} onClick={() => setTitleDraft(title)}>
+            {title}
+          </button> : title}</h1>
         <span className="run-scope">
           <a href={`#/projects/${run.project.id}`}>{run.project.name}</a>
           {run.iteration && <><span className="run-scope-sep">/</span><a href={`#/projects/${run.project.id}/iterations/${run.iteration.id}`}>{run.iteration.name}</a></>}
@@ -221,6 +253,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
           {retryWithHandoff && <button className="button primary" disabled={busy} onClick={() => retryRun('handoff')}>{continuationLabels.handoff}</button>}</>}
       </div>
     </div>
+    <ErrorLine text={titleError} />
     {projectArchived && !actionable && <section className="acceptance-note"><strong>项目已归档</strong><span>恢复项目后可继续执行任务。</span></section>}
     {iterationArchived && !projectArchived && !actionable && <section className="acceptance-note"><strong>迭代已归档</strong><span>恢复迭代后可继续执行任务。</span></section>}
     {stage.engine && isApiExecutor(stage.engine) && <details className="event-item api-usage"><summary>API 用量与执行限制</summary>

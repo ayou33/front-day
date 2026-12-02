@@ -10,7 +10,7 @@ import { approvalLabels } from '../shared/engines.ts'
 import type { ApprovalMode } from '../shared/engines.ts'
 import type { Preferences } from '../shared/preferences.ts'
 import { checkEngine, findExecutable } from './engine-connections.ts'
-import { compatibleSession, projectEntries, resumeHistoryLimit, saveHandoff, stamp } from './continuations.ts'
+import { compatibleSession, excerpt, projectEntries, resumeHistoryLimit, saveHandoff, stamp } from './continuations.ts'
 import { buildPrompts, originalContext } from './run-prompt.ts'
 import type { ContextSource } from './run-prompt.ts'
 import type { ContextEntry } from './continuations.ts'
@@ -37,7 +37,12 @@ type Control = {
 const runningStatuses = new Set<RunStatus>(['running', 'waiting_input', 'waiting_approval', 'waiting_stage'])
 const time = () => new Date().toISOString()
 const maxRecordedFiles = 200
-const taskTitle = (input: Pick<Dispatch, 'title' | 'goal'>) => input.title ?? input.goal?.split(/\r?\n/, 1)[0].trim().slice(0, 150) ?? '图片任务'
+function taskTitle({ title, goal }: Pick<Dispatch, 'title' | 'goal'>) {
+  if (title) return title
+  if (!goal) return '图片任务'
+  const firstLine = goal.split(/\r?\n/, 1)[0].replace(/https?:\/\/\S+/gi, '')
+  return excerpt(firstLine, 60).toWellFormed() || '任务执行'
+}
 
 export class Workflow {
   private active = new Map<string, Control>()
@@ -82,6 +87,14 @@ export class Workflow {
     const run = this.requireUnarchivedRun(id)
     if (!canEditTask(run)) throw new HttpError(409, '只有已保存且未开始的任务可以编辑')
     return run
+  }
+
+  rename(id: string, title: string) {
+    const stored = this.requireUnarchivedRun(id)
+    const run = this.active.get(id)?.run ?? stored
+    if (this.store.getConfig('projects', run.project.id)?.archivedAt) throw new HttpError(409, '请先恢复归档项目')
+    if (run.iteration && this.store.getConfig('iterations', run.iteration.id)?.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
+    if (title !== run.title) this.store.saveRunTitle(run, title)
   }
 
   recover() {

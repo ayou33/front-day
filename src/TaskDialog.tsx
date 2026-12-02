@@ -47,7 +47,7 @@ export function TaskDialog({ project, iteration, workspaceDirectory, run, catalo
   const preferredEngine = runEngine ?? preferences.defaultEngineId
   const knownType = run?.taskType && taskTypeDefinition(run.taskType) ? run.taskType : ''
   const [form, setForm] = useState<Dispatch>(() => ({ requestId: run?.id ?? crypto.randomUUID(), projectId: project.id, iterationId: iteration?.id, brief: run?.brief ?? '',
-    workspaceDirectory,
+    workspaceDirectory, title: run?.title,
     details: run?.details, approvalMode: run?.approvalMode, engineId: hasExecutor(catalog, preferredEngine) ? preferredEngine : '',
     apiFiles: run?.apiFiles, apiExcluded: run?.apiExcluded, acceptance: run?.stages[0]?.acceptance,
     templateId: run?.templateId ?? catalog.templates.find(template => template.name === run?.templateName)?.id }))
@@ -87,7 +87,7 @@ export function TaskDialog({ project, iteration, workspaceDirectory, run, catalo
     if (type === 'custom' && !customType.trim()) throw new Error('请输入自定义任务类型')
     if (!goal.text.trim() && !goal.images.length) throw new Error('请输入任务目标')
     const taskType = type === 'custom' ? customType : type
-    const task = { ...form, taskType, ...await taskGoalPayload(goal) }
+    const task = { ...form, title: form.title?.trim() || undefined, taskType, ...await taskGoalPayload(goal) }
     onStart(run
       ? await request<Run>(`/runs/${run.id}`, 'PUT', { ...task, requestId: run.id, start: false })
       : await request<Run>('/runs', 'POST', { ...task, start }))
@@ -99,6 +99,8 @@ export function TaskDialog({ project, iteration, workspaceDirectory, run, catalo
         <div className="list-icon"><Folder size={18} /></div>
         <div><strong>{[project.name, iteration?.name].filter(Boolean).join(' / ')}</strong><p className="mono path">{workspaceDirectory ?? project.directory}</p></div>
       </div>
+      <Field label="任务名称（可选）"><input maxLength={150} value={form.title ?? ''} placeholder="留空时从任务目标生成"
+        onChange={event => setForm({ ...form, title: event.target.value })} /></Field>
       <RichTextInput autoFocus label="任务目标" value={goal} placeholder="例如：修复报名页重复提交的问题"
         onChange={value => { setGoal(value); setOptimization(null); setOptimizationError('') }} />
       {catalog.promptOptimizer?.enabled && <div className="goal-optimizer">

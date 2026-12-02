@@ -674,6 +674,17 @@ export class Store {
 
   saveRun(run: Run, contextChanged = false, taskChanged = false, images?: Dispatch['goalImages']) {
     run.updatedAt = new Date().toISOString()
+    this.persistRun(run, contextChanged, taskChanged, images)
+  }
+
+  saveRunTitle(run: Run, title: string) {
+    const renamed = { ...run, title }
+    // The activity timestamp determines which continuation opens from task history.
+    this.persistRun(renamed, false, true)
+    Object.assign(run, { title, revision: renamed.revision })
+  }
+
+  private persistRun(run: Run, contextChanged: boolean, taskChanged: boolean, images?: Dispatch['goalImages']) {
     const event = this.transaction(() => this.writeRun(run, contextChanged, taskChanged, images))
     this.events.emit(run.id, event)
   }

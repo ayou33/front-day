@@ -6,6 +6,7 @@ import { continuationModes } from './continuations.ts'
 import { planMarkLabelMax, planMarkStyles, planStatuses } from './plans.ts'
 const modes = ['agent', 'plan', 'ask'] as const
 const name = z.string().trim().min(1, '请输入名称').max(150)
+export const runTitleSchema = z.object({ title: name })
 const id = z.string().min(1).max(100)
 const path = z.string().trim().min(1).max(1000).refine(value => !value.includes('\0'))
 const notes = z.string().max(100_000)

@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { archivedRun, isApiExecutor, statusLabels } from '../shared/contracts.ts'
 import type { Config, ConfigKind, Run, RunState } from '../shared/contracts.ts'
 import type { Preferences } from '../shared/preferences.ts'
-import { accountWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, planDatePatchSchema, planDateSchema, planDatesSchema, projectActionSchema } from '../shared/schemas.ts'
+import { accountWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, planDatePatchSchema, planDateSchema, planDatesSchema, projectActionSchema, runTitleSchema } from '../shared/schemas.ts'
 import { localPlanDate, pastPlanDateError } from '../shared/plans.ts'
 import { approvalModes } from '../shared/engines.ts'
 import { modelApiId } from '../shared/prompt-optimizer.ts'
@@ -422,6 +422,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
       else if (action === 'start') await workflow.start(id, z.number().int().nonnegative().optional().parse(body.revision))
       else if (action === 'stop') workflow.stop(id)
       else if (action === 'retry') await workflow.retry(id, body.refreshResources !== false, z.literal('handoff').optional().parse(body.mode))
+      else if (action === 'rename') workflow.rename(id, runTitleSchema.parse(body).title)
       else if (action === 'archive' || action === 'unarchive') workflow.setArchived(id, action === 'archive')
       else if (action === 'approval') workflow.updateApproval(id, z.enum(approvalModes).optional().parse(body.mode))
       else if (action === 'followup') workflow.followup(id, z.string().trim().min(1).max(100_000).parse(body.text))
