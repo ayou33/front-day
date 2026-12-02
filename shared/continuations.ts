@@ -6,6 +6,12 @@ export const continuationLabels: Record<ContinuationMode, string> = {
   auto: '自动选择', resume: '继续当前会话', handoff: '用交接摘要开启新会话', fork: '从此轮创建分支',
 }
 
+export function handoffRetrySource(run: Run) {
+  if (run.status !== 'failed' || run.stageIndex !== 0 || run.continuation?.mode !== 'resume') return
+  const attempt = run.attempts[0]?.at(-1)
+  if (attempt?.status === 'failed' && !attempt.sessionId) return run.continuation
+}
+
 export function sessionFrom(run: Run) {
   for (let index = run.stages.length - 1; index >= 0; index--) {
     const stage = run.stages[index]

@@ -106,11 +106,14 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
       : previous && JSON.stringify({ output: previous.output, test: previous.test })
     const priorStage = previousResult && `### 上一阶段结果（供参考）\n${previousResult}`
     const results = testLogs !== undefined && `### 真实测试结果与日志片段\n${testLogs}`
-    if (stage.promptOverride && !desktop) return [stage.promptOverride, priorStage, results].filter(Boolean).join('\n\n')
+    const handoff = from && shareHandoff && `## 原任务交接摘要（供参考，以当前要求为准）\n${handoffText(from)}`
+    if (stage.promptOverride && !desktop) {
+      return [stage.promptOverride, run.continuation?.mode === 'handoff' && handoff, priorStage, results].filter(Boolean).join('\n\n')
+    }
     return [
       goalHeading, resourceGuide, renderScope('project', compact), renderScope('iteration', compact),
       (compact || sources.length || hasLongBackground) && indexGuide,
-      from && shareHandoff && `## 原任务交接摘要（供参考，以当前要求为准）\n${handoffText(from)}`,
+      handoff,
       desktop && stage.promptOverride && `## 自定义 Agent 提示词\n${stage.promptOverride}`,
       taskEvidence,
       priorStage,

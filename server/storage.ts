@@ -10,6 +10,7 @@ import { legacyIterationElements, taskTypeLabel } from '../shared/context.ts'
 import { engineGuides, engineProviders } from '../shared/engines.ts'
 import { defaultPromptOptimizer, modelApiId, modelApiName, optimizerProviderOptions, promptOptimizerProviders, supportsApiPurpose } from '../shared/prompt-optimizer.ts'
 import type { ModelApiConfig, ModelApiProfile, ModelApiPurpose, PromptOptimizerProvider, PromptOptimizerSelection, PromptOptimizerSettings } from '../shared/prompt-optimizer.ts'
+import { isCursorExecutionError } from './engine-output.ts'
 import { HttpError } from './errors.ts'
 import { AccountSecrets } from './secrets.ts'
 import { builtinTemplates, seedStages } from './seed.ts'
@@ -116,6 +117,42 @@ export class Store {
     this.migrateFolderResources()
     this.migrateRunStart()
     this.migrateRunSummaries()
+    this.migrateCursorExecutionErrors()
+  }
+
+  private migrateCursorExecutionErrors() {
+    const version = 'cursor-execution-errors-v1'
+    if (this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
+    this.transaction(() => {
+      const candidates = this.db.prepare(`SELECT runs.json FROM run_summaries JOIN runs USING (id)
+        WHERE run_summaries.status = 'succeeded' AND instr(runs.json, 'Error: RetriableError: [') > 0`).all()
+      const lastTurn = this.db.prepare(`SELECT seq, json FROM run_events WHERE run_id = ?
+        AND json_extract(json, '$.stageIndex') = ? AND json_extract(json, '$.attempt') = ?
+        AND json_extract(json, '$.kind') = 'turn' AND json_extract(json, '$.name') = 'finished'
+        ORDER BY seq DESC LIMIT 1`)
+      const repairTurn = this.db.prepare(`UPDATE run_events SET json = json_remove(json_set(json, '$.data.status', 'failed'), '$.data.text')
+        WHERE seq = ?`)
+      for (const candidate of candidates) {
+        const run = parse<Run>(candidate)
+        const stage = run.stages[run.stageIndex]
+        const attempt = run.attempts[run.stageIndex]?.at(-1)
+        if (run.status !== 'succeeded' || stage?.kind !== 'agent' || stage.engine?.provider !== 'cursor'
+          || attempt?.status !== 'succeeded' || !isCursorExecutionError(attempt.output)) continue
+        const error = attempt.output
+        const turn = lastTurn.get(run.id, run.stageIndex, attempt.number)
+        if (turn) {
+          const { data } = parse<RunEvent>(turn)
+          const finished = data as { status?: string; text?: string } | undefined
+          if (finished?.status !== 'succeeded' || finished.text !== error) continue
+          repairTurn.run(Number(turn.seq))
+        }
+        Object.assign(attempt, { status: 'failed', error, output: undefined, acceptance: undefined })
+        Object.assign(run, { status: 'failed', error })
+        this.writeRun(run)
+        this.insertEvent(run, 'system', '执行说明', { text: error })
+      }
+      this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
+    })
   }
 
   private migrateRunSummaries() {
@@ -637,9 +674,14 @@ export class Store {
 
   saveRun(run: Run, contextChanged = false, taskChanged = false, images?: Dispatch['goalImages']) {
     run.updatedAt = new Date().toISOString()
+    const event = this.transaction(() => this.writeRun(run, contextChanged, taskChanged, images))
+    this.events.emit(run.id, event)
+  }
+
+  private writeRun(run: Run, contextChanged = false, taskChanged = false, images?: Dispatch['goalImages']) {
     run.revision = (run.revision ?? 0) + 1
-    const { status, stageIndex, attempts, pending, started, updatedAt, archivedAt, error, approvalMode, revision, durationMs } = run
-    const state: RunState = { status, stageIndex, attempts, pending, started, updatedAt, archivedAt: archivedAt ?? null, error: error ?? null, approvalMode, revision, durationMs }
+    const { status, stageIndex, attempts, pending, started, updatedAt, archivedAt, error, approvalMode, revision, durationMs, continuation } = run
+    const state: RunState = { status, stageIndex, attempts, pending, started, updatedAt, archivedAt: archivedAt ?? null, error: error ?? null, approvalMode, revision, durationMs, continuation }
     if (contextChanged) {
       const { project, iteration, resources, stages, accounts, savedContext } = run
       state.context = { project, iteration, resources, stages, accounts, savedContext }
@@ -648,14 +690,11 @@ export class Store {
       const { title, goal, goalImages, brief, details, taskType, apiFiles, apiExcluded, workspaceDirectory } = run
       state.task = { title, goal, goalImages, brief, details, taskType, apiFiles, apiExcluded, workspaceDirectory }
     }
-    const event = this.transaction(() => {
-      this.db.prepare('INSERT INTO runs VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json')
-        .run(run.id, run.createdAt, JSON.stringify(run))
-      if (images) this.replaceGoalImages(run.id, images)
-      this.saveSummary(run)
-      return this.insertEvent(run, 'state', '执行状态', state)
-    })
-    this.events.emit(run.id, event)
+    this.db.prepare('INSERT INTO runs VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json')
+      .run(run.id, run.createdAt, JSON.stringify(run))
+    if (images) this.replaceGoalImages(run.id, images)
+    this.saveSummary(run)
+    return this.insertEvent(run, 'state', '执行状态', state)
   }
 
   private insertEvent(run: Run, kind: EventKind, name: string, data: unknown): RunEvent {

@@ -3,6 +3,7 @@ import { engineGuides } from '../shared/engines.ts'
 import type { GoalImageContent } from '../shared/goal-images.ts'
 import type { ApprovalMode } from '../shared/engines.ts'
 import { acpAuthRequired, codexAuth, connectEngine, engineLaunch, initializeEngine } from './engine-connections.ts'
+import { isCursorExecutionError } from './engine-output.ts'
 import { openAcpSession, openCodexThread } from './engine-session-setup.ts'
 import { HttpError } from './errors.ts'
 import { array, object, string } from './rpc.ts'
@@ -125,7 +126,11 @@ export class EngineSession {
         const result = await this.rpc.call('session/prompt', { sessionId: this.sessionId, prompt: input }, 0)
         this.hooks.emit('native', 'session/prompt:result', result)
         if (result.stopReason !== 'end_turn') throw new Error(`${this.config.name} 停止 · ${string(result.stopReason) || '未知原因'}`)
-        return (turn.partial || turn.output).trim()
+        const output = (turn.partial || turn.output).trim()
+        if (this.config.provider === 'cursor' && isCursorExecutionError(output)) {
+          throw new Error(output)
+        }
+        return output
       }
       turn.started = this.rpc.call('turn/start', {
         threadId: this.sessionId, input,

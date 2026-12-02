@@ -20,7 +20,7 @@ import { RunContext } from './RunContext.tsx'
 import { RunOverview } from './RunOverview.tsx'
 import { ToolLogs } from './ToolLogs.tsx'
 import { Transcript } from './Transcript.tsx'
-import { splitHandoff } from '../../shared/continuations.ts'
+import { continuationLabels, handoffRetrySource, splitHandoff } from '../../shared/continuations.ts'
 import { useElapsed } from './useElapsed.ts'
 import { runAlert } from './run-alert.ts'
 import { details, textOf, timeline } from './run-text.ts'
@@ -147,6 +147,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const lastAcceptance = run.attempts[run.stageIndex]?.at(-1)?.acceptance
   const retry = !iterationArchived && !projectArchived && (['failed', 'stopped', 'interrupted'].includes(status)
     || (status === 'succeeded' && ['failed', 'blocked'].includes(lastAcceptance?.status ?? '')))
+  const retryWithHandoff = retry && !!handoffRetrySource(run)
   const atBranchTip = !branch || branch.latestRunId === id
   const canContinue = !iterationArchived && !projectArchived && atBranchTip && (status === 'succeeded' || status === 'interrupted')
   const savedOutput = current?.output?.trim()
@@ -188,6 +189,14 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   ].filter(Boolean) as string[]
   const timeTooltip = `开始于 ${dateTime(run.createdAt)}${liveAttempt?.endedAt ? ` · 结束于 ${dateTime(liveAttempt.endedAt)}` : ''}`
   const alert = runAlert({ run, attempt: current, actionError })
+
+  function retryRun(mode?: 'handoff') {
+    setStageOverride(null)
+    setAttemptOverride(null)
+    setTab('timeline')
+    void action('retry', { refreshResources, mode })
+  }
+
   return <div className={`run-detail${hasInteractions && !needsReply ? ' has-docked-interactions' : ''}`}>
     <div className="run-heading">
       <div className="run-title-row">
@@ -208,7 +217,8 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
         {canArchiveTask(run) && !run.continuation && <button className="button" disabled={busy} onClick={() => void action('archive')}><Archive size={15} />归档任务</button>}
         {actionable && <button className="button danger" disabled={busy} onClick={() => { if (window.confirm(`停止任务「${run.title}」？`)) void action('stop') }}><Square size={14} />停止</button>}
         {retry && <><Check checked={refreshResources} onChange={setRefreshResources}>使用最新项目、迭代和要素</Check>
-          <button className="button primary" disabled={busy} onClick={() => { setStageOverride(null); setAttemptOverride(null); setTab('timeline'); void action('retry', { refreshResources }) }}><RotateCcw size={15} />{run.templateName ? '重试当前阶段' : '重试任务'}</button></>}
+          <button className={retryWithHandoff ? 'button' : 'button primary'} disabled={busy} onClick={() => retryRun()}><RotateCcw size={15} />{run.templateName ? '重试当前阶段' : '重试任务'}</button>
+          {retryWithHandoff && <button className="button primary" disabled={busy} onClick={() => retryRun('handoff')}>{continuationLabels.handoff}</button>}</>}
       </div>
     </div>
     {projectArchived && !actionable && <section className="acceptance-note"><strong>项目已归档</strong><span>恢复项目后可继续执行任务。</span></section>}

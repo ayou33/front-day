@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../shared/contracts.ts'
 import type { Attempt, AttemptFileChanges, ContextDifference, ContextSnapshot, Dispatch, Engine, Executor, Project, Run, RunStatus, Stage, StageSnapshot, Template } from '../shared/contracts.ts'
 import { taskElements, taskTypeLabel } from '../shared/context.ts'
-import { sessionFrom } from '../shared/continuations.ts'
+import { handoffRetrySource, sessionFrom } from '../shared/continuations.ts'
 import { applyApiRestrictions, sharing, usesProjectFiles } from '../shared/task-context.ts'
 import { approvalLabels } from '../shared/engines.ts'
 import type { ApprovalMode } from '../shared/engines.ts'
@@ -817,13 +817,15 @@ export class Workflow {
     }
   }
 
-  async retry(id: string, refreshContext = true) {
-    const run = this.requireRun(id)
+  async retry(id: string, refreshContext = true, mode?: 'handoff') {
+    const run = this.requireUnarchivedRun(id)
     const acceptance = run.attempts[run.stageIndex]?.at(-1)?.acceptance
     const verificationFailed = run.status === 'succeeded' && (acceptance?.status === 'failed' || acceptance?.status === 'blocked')
     if (this.closing || (!verificationFailed && !['failed', 'stopped', 'interrupted'].includes(run.status))) {
       throw new HttpError(409, '当前运行无法重试')
     }
+    const source = mode === 'handoff' ? handoffRetrySource(run) : undefined
+    if (mode === 'handoff' && !source) throw new HttpError(409, '当前任务无法用交接摘要重试')
     // A terminal status can arrive while the previous Agent subprocess is still closing.
     await this.active.get(id)?.done
     if (refreshContext) {
@@ -839,6 +841,7 @@ export class Workflow {
     if (this.closing || this.active.has(id) || this.requireRun(id).revision !== run.revision) throw new HttpError(409, '任务状态已变更')
     if (this.store.getConfig('projects', run.project.id)?.archivedAt) throw new HttpError(409, '请先恢复归档项目')
     if (run.iteration && this.store.getConfig('iterations', run.iteration.id)?.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
+    if (source) run.continuation = { ...source, mode: 'handoff' }
     run.error = undefined
     run.pending = []
     run.started = true

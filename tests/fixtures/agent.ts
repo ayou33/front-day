@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline'
-import { unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, unlinkSync, writeFileSync } from 'node:fs'
 import { relative } from 'node:path'
 import { engineGuides } from '../../shared/engines.ts'
 import type { Provider } from '../../shared/engines.ts'
@@ -23,7 +23,8 @@ function terminalCommand() {
 }
 const acp = provider !== 'codex'
 const cursor = provider === 'cursor'
-let sessionId = !acp && process.env.FRONT_DAY_FIXTURE_UNIQUE_CODEX_SESSIONS ? `codex-session-${process.pid}` : `${provider}-session`
+const sessionPrefix = `${provider}-session`
+let sessionId = process.env[`FRONT_DAY_FIXTURE_UNIQUE_${provider.toUpperCase()}_SESSIONS`] ? `${sessionPrefix}-${process.pid}` : sessionPrefix
 let turn = 0
 let mode = ''
 let model = 'fixture-model'
@@ -48,6 +49,13 @@ function complete() {
     : ''
   if (acp) {
     if (!cancelled) {
+      if (cursor && prompt.includes('FIXTURE_CURSOR_RETRIABLE_ERROR')) {
+        const recovered = existsSync('cursor-recovered.flag')
+        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: recovered ? '已处理。先前的错误记录：\n\n```text\n' : '\n\n' } })
+        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Error: RetriableError: [resource_exhausted] Error' + (recovered ? '\n```' : '') } })
+        result(request, { stopReason: 'end_turn' })
+        return
+      }
       update({ sessionUpdate: 'tool_call_update', toolCallId: `tool-${turn}`, status: 'completed' })
       const activeModel = cursor && model === 'default[]' ? ' · Auto' : ''
       const text = `${engineGuides[provider].name} 结果 · ${prompt.includes('补充指令') ? '已补充' : '已处理'}${!cursor && mode ? ` · ${mode}` : ''}${activeModel}`
