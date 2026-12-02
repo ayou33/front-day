@@ -271,7 +271,6 @@
   min-width: 0;
   scroll-margin-top: 64px;
 }
-.conversation-turn.focused { background: var(--surface); border-color: var(--brand-tint-2); box-shadow: var(--shadow-xs); }
 .conversation-turn-header { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; }
 .conversation-turn-header h3 { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .conversation-turn.focused .chip { color: var(--brand-ink); background: var(--brand-tint); }
