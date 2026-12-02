@@ -237,7 +237,7 @@
 .plan-event-icon { flex: 0 0 auto; }
 .plan-status--done .plan-event-icon { color: var(--plan-done-ink); }
 .plan-event-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.plan-status--in-progress .plan-event-icon { animation: plan-spin 1.8s linear infinite; transform-box: fill-box; transform-origin: center; }
+.plan-status--in-progress:not(.plan-overdue) .plan-event-icon { animation: plan-spin 1.8s linear infinite; transform-box: fill-box; transform-origin: center; }
 .plan-status--done .plan-event-label { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--plan-done-ink) 70%, transparent); opacity: .8; }
 @keyframes plan-spin { to { transform: rotate(360deg); } }
 
