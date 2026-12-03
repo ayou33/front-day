@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, isAbsolute, relative } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { GoalImageContent } from '../../shared/goal-images.ts'
-import type { Dispatch } from '../../shared/contracts.ts'
+import type { Attempt, Dispatch, FileChangePreview } from '../../shared/contracts.ts'
 import type { Account, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunSummary } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { TaskNotification } from '../../shared/task-notifications.ts'
@@ -13,7 +13,7 @@ import { HttpError } from '../errors.ts'
 import { AccountSecrets } from '../secrets.ts'
 import { taskNotices } from '../run/notice-state.ts'
 import type { WorkspaceSettings } from '../workspace/sharing.ts'
-import { initializeStorage } from './migrations.ts'
+import { conversationEventFilter, initializeStorage } from './migrations.ts'
 import { ModelApiSettings } from './model-apis.ts'
 import { parse } from './parse.ts'
 
@@ -40,7 +40,10 @@ export class Store {
   private secrets: AccountSecrets
   private filename: string
   private events = new EventEmitter().setMaxListeners(0)
+  private outputBatch: { id: string; json: string }[] = []
+  private outputTimer?: NodeJS.Timeout
   private modelApiSettings: ModelApiSettings
+  private pendingFilePreviews = new WeakMap<Attempt, Map<string, FileChangePreview>>()
 
   constructor(file: string, lock?: DatabaseSync) {
     this.filename = file
@@ -51,11 +54,18 @@ export class Store {
     }
     this.db = new DatabaseSync(file, { open: false })
     this.modelApiSettings = new ModelApiSettings(this.db, this.secrets, id => this.getConfig('engines', id), run => this.transaction(run))
-    try { this.db.open(); initializeStorage(this) }
+    try {
+      this.db.open()
+      this.db.function('same_workspace', { deterministic: true }, (directory, path) =>
+        Number(typeof path === 'string' && isAbsolute(path) && relative(String(directory), path) === ''))
+      this.db.function('fold_task_title', { deterministic: true }, value => String(value ?? '').toLowerCase())
+      initializeStorage(this)
+    }
     catch (error) { this.close(); throw error }
   }
 
   copyTo(filename: string, commit: () => void) {
+    this.flushOutput()
     const lock = lockDatabase(filename)
     const sidecars = ['-wal', '-shm', '-journal']
     const keyFile = `${filename}.key`
@@ -93,7 +103,7 @@ export class Store {
   }
 
   hasQueuedRuns() {
-    return !!this.db.prepare("SELECT 1 FROM runs WHERE json_extract(json, '$.status') = 'queued' LIMIT 1").get()
+    return !!this.db.prepare("SELECT 1 FROM run_summaries WHERE status = 'queued' AND archived = 0 LIMIT 1").get()
   }
 
   transaction<T>(run: () => T): T {
@@ -110,6 +120,21 @@ export class Store {
 
   listConfig<K extends ConfigKind>(kind: K): Entity<K>[] {
     return this.db.prepare('SELECT json FROM configs WHERE kind = ? ORDER BY rowid').all(kind).map(parse<Entity<K>>)
+  }
+
+  reorderPlans(ids: string[]) {
+    return this.transaction(() => {
+      const startDate = this.getConfig('plan-items', ids[0])?.startDate
+      const items = this.listConfig('plan-items').filter(item => item.startDate === startDate)
+      const byId = new Map(items.map(item => [item.id, item]))
+      if (ids.length !== items.length || new Set(ids).size !== ids.length || ids.some(id => !byId.has(id))) {
+        throw new HttpError(409, '当天的计划项已变更，请刷新后再调整顺序')
+      }
+      return ids.map((id, order) => {
+        const item = byId.get(id)!
+        return (item.order ?? 0) === order ? item : this.saveConfig('plan-items', { ...item, order }, id)
+      })
+    })
   }
 
   getConfig<K extends ConfigKind>(kind: K, id: string): Entity<K> | undefined {
@@ -277,6 +302,12 @@ export class Store {
     return this.db.prepare('SELECT json FROM runs ORDER BY created_at DESC, rowid DESC').all().map(parse<Run>)
   }
 
+  queuedRuns(): Run[] {
+    return this.db.prepare(`SELECT runs.json FROM run_summaries AS summary JOIN runs ON runs.id = summary.id
+      WHERE summary.status = 'queued' AND summary.archived = 0
+      ORDER BY runs.created_at ASC, runs.rowid ASC`).all().map(parse<Run>)
+  }
+
   summaries(): RunSummary[] {
     return this.db.prepare('SELECT json FROM run_summaries ORDER BY created_at DESC, rowid DESC').all().map(parse<RunSummary>)
   }
@@ -309,12 +340,48 @@ export class Store {
       .all(project, ...(iteration ? [iteration] : []), limit).map(parse<RunSummary>)
   }
 
-  workspaceRunSummaries(projectId: string, iterationId: string | undefined) {
-    return this.db.prepare(`SELECT summary.root_id, summary.json, json_extract(runs.json, '$.project.directory') AS directory
-      FROM run_summaries AS summary JOIN runs ON runs.id = summary.id
-      WHERE summary.archived = 0 AND summary.project_id = ? AND summary.iteration_id = ?
-      ORDER BY summary.created_at DESC, summary.rowid DESC`)
-      .iterate(projectId, iterationId ?? '')
+  workspaceRunGroups(projectId: string, iterationId: string | undefined, directory: string, search: string, limit: number) {
+    const rows = this.db.prepare(`WITH scoped AS (
+        SELECT summary.root_id, summary.id, summary.rowid AS ordinal, summary.updated_at,
+          summary.created_at, json_extract(summary.json, '$.title') AS title
+        FROM run_summaries AS summary JOIN runs ON runs.id = summary.id
+        WHERE summary.archived = 0 AND summary.project_id = ? AND summary.iteration_id = ?
+          AND same_workspace(?, json_extract(runs.json, '$.project.directory'))
+      ), grouped AS (
+        SELECT id, title, updated_at, created_at, ordinal,
+          ROW_NUMBER() OVER (PARTITION BY root_id ORDER BY created_at DESC, ordinal DESC) AS newest,
+          COUNT(*) OVER (PARTITION BY root_id) AS rounds,
+          MAX(CASE WHEN id = root_id THEN title END) OVER (PARTITION BY root_id) AS source_title,
+          MAX(instr(fold_task_title(title), ?) > 0) OVER (PARTITION BY root_id) AS matched
+        FROM scoped
+      )
+      SELECT run_summaries.json, source_title, rounds FROM grouped JOIN run_summaries ON run_summaries.id = grouped.id
+      WHERE newest = 1 AND matched ORDER BY grouped.updated_at DESC, grouped.created_at DESC, grouped.ordinal DESC LIMIT ?`)
+      .all(projectId, iterationId ?? '', directory, search, limit + 1)
+    return {
+      records: rows.slice(0, limit).map(row => {
+        const latest = parse<RunSummary>(row)
+        return { title: row.source_title === null ? latest.title : String(row.source_title), latest, roundCount: Number(row.rounds) }
+      }),
+      hasMore: rows.length > limit,
+    }
+  }
+
+  sessionHasNewerTurns(directory: string, parentId: string, provider: Executor['provider'], source: Attempt) {
+    return !!this.db.prepare(`SELECT 1 FROM runs
+      JOIN json_each(runs.json, '$.stages') AS stage
+      JOIN json_each(runs.json, '$.attempts[' || stage.key || ']') AS attempt
+      WHERE json_extract(runs.json, '$.project.directory') = ? AND runs.id <> ?
+        AND json_extract(stage.value, '$.engine.provider') = ?
+        AND json_extract(attempt.value, '$.contextMode') = 'resume'
+        AND json_extract(attempt.value, '$.sessionId') IS ?
+        AND json_extract(attempt.value, '$.startedAt') >= ? LIMIT 1`)
+      .get(directory, parentId, provider, source.sessionId ?? null, source.startedAt)
+  }
+
+  conversationRuns(rootId: string): Run[] {
+    return this.db.prepare(`SELECT runs.json FROM run_summaries AS summary JOIN runs ON runs.id = summary.id
+      WHERE summary.root_id = ? ORDER BY runs.created_at DESC, runs.rowid DESC`).all(rootId).map(parse<Run>)
   }
 
   runRootId(id: string) {
@@ -330,7 +397,7 @@ export class Store {
     return source && { source, runs: rows }
   }
 
-  runPage(filters: HistoryFilters): RunPage {
+  private runGroups(filters: HistoryFilters, paginate: boolean): Pick<RunPage, 'records' | 'next'> {
     const where = ['archived = ?']
     const params: (string | number)[] = [Number(filters.archived)]
     for (const [key, value] of [['project_id', filters.projectId], ['iteration_id', filters.iterationId === 'unassigned' ? '' : filters.iterationId], ['status', filters.status]]) {
@@ -349,24 +416,37 @@ export class Store {
       FROM run_summaries WHERE ${filtered} GROUP BY root_id
       ${updated && rootId ? 'HAVING (priority, latest, root_id) < (?, ?, ?)' : ''}
       ORDER BY priority DESC, latest DESC, root_id DESC LIMIT ?`)
-      .all(...params, ...(updated && rootId ? [Number(priority ?? 0), updated, rootId] : []), filters.limit + 1)
+      .all(...params, ...(updated && rootId ? [Number(priority ?? 0), updated, rootId] : []), filters.limit + Number(paginate))
     const page = roots.slice(0, filters.limit)
+    const members = this.db.prepare(`SELECT json FROM run_summaries WHERE root_id = ? AND ${filtered}
+      ORDER BY updated_at DESC, id DESC${paginate ? '' : ' LIMIT 1'}`)
+    const sourceRun = this.db.prepare('SELECT json FROM run_summaries WHERE id = ?')
+    const forkCount = this.db.prepare(`SELECT COUNT(*) AS count FROM run_summaries WHERE root_id = ?
+      AND json_extract(json, '$.contextMode') = 'fork'`)
     const records = page.flatMap(({ root_id }) => {
-      const runs = this.db.prepare(`SELECT json FROM run_summaries WHERE root_id = ? AND ${filtered} ORDER BY updated_at DESC, id DESC`)
-        .all(String(root_id), ...params).map(parse<RunSummary>)
-      const row = this.db.prepare('SELECT json FROM run_summaries WHERE id = ?').get(String(root_id))
+      const root = String(root_id)
+      const runs = members.all(root, ...params).map(parse<RunSummary>)
+      const row = sourceRun.get(root)
       const source = row ? parse<RunSummary>(row) : runs[0]
-      const forks = this.db.prepare(`SELECT COUNT(*) AS count FROM run_summaries WHERE root_id = ?
-        AND json_extract(json, '$.contextMode') = 'fork'`).get(String(root_id))
+      const forks = forkCount.get(root)
       return source && runs.length ? [{ source, runs, forkCount: Number(forks?.count ?? 0) }] : []
     })
+    const last = page.at(-1)
+    return { records, next: last && roots.length > filters.limit ? `${last.priority}|${last.latest}|${last.root_id}` : undefined }
+  }
+
+  recentRunGroups(projectId: string, iterationId: string | undefined, limit: number): RunGroup[] {
+    return this.runGroups({ projectId, iterationId, limit, archived: false }, false).records
+  }
+
+  runPage(filters: HistoryFilters): RunPage {
+    const page = this.runGroups(filters, true)
     const projects = this.db.prepare('SELECT project_id AS id, MAX(project_name) AS name FROM run_summaries GROUP BY project_id').all()
       .map(row => ({ id: String(row.id), name: String(row.name) }))
     const iterations = this.db.prepare("SELECT iteration_id AS id, MAX(iteration_name) AS name, project_id FROM run_summaries WHERE iteration_id <> '' GROUP BY project_id, iteration_id").all()
       .map(row => ({ id: String(row.id), name: String(row.name), projectId: String(row.project_id) }))
-    const last = page.at(-1)
     const scopeHasRuns = !!this.db.prepare('SELECT 1 FROM run_summaries WHERE archived = ? LIMIT 1').get(Number(filters.archived))
-    return { records, projects, iterations, scopeHasRuns, next: last && roots.length > filters.limit ? `${last.priority}|${last.latest}|${last.root_id}` : undefined }
+    return { ...page, projects, iterations, scopeHasRuns }
   }
 
   getRun(id: string): Run | undefined {
@@ -378,6 +458,16 @@ export class Store {
     const row = this.db.prepare('SELECT mime, bytes FROM goal_images WHERE run_id = ? AND id = ?').get(runId, id)
     if (!row) throw new HttpError(404, '找不到任务图片')
     return { mimeType: row.mime as GoalImageContent['mimeType'], bytes: Buffer.from(row.bytes as Uint8Array) }
+  }
+
+  filePreview(runId: string, stage: number, attempt: number, path: string) {
+    const row = this.db.prepare('SELECT json FROM run_file_previews WHERE run_id = ? AND stage = ? AND attempt = ? AND path = ?')
+      .get(runId, stage, attempt, path)
+    return row ? parse<FileChangePreview>(row) : null
+  }
+
+  recordFilePreviews(attempt: Attempt, previews: Map<string, FileChangePreview>) {
+    this.pendingFilePreviews.set(attempt, previews)
   }
 
   private replaceGoalImages(runId: string, images: NonNullable<Dispatch['goalImages']>) {
@@ -412,12 +502,36 @@ export class Store {
   }
 
   private persistRun(run: Run, contextChanged: boolean, taskChanged: boolean, images?: Dispatch['goalImages']) {
+    this.flushOutput()
+    const attempt = run.attempts[run.stageIndex]?.at(-1)
+    const previews = attempt && this.pendingFilePreviews.get(attempt)
     const { event, changed, created } = this.transaction(() => {
       const event = this.writeRun(run, contextChanged, taskChanged, images)
+      if (attempt && previews) {
+        this.db.prepare('DELETE FROM run_file_previews WHERE run_id = ? AND stage = ? AND attempt = ?')
+          .run(run.id, run.stageIndex, attempt.number)
+        const insert = this.db.prepare('INSERT INTO run_file_previews (run_id, stage, attempt, path, json) VALUES (?, ?, ?, ?, ?)')
+        for (const [path, preview] of previews) insert.run(run.id, run.stageIndex, attempt.number, path, JSON.stringify(preview))
+      }
       return { event, ...this.updateTaskNotices(run, event.at) }
     })
+    if (attempt && previews) this.pendingFilePreviews.delete(attempt)
     this.events.emit(run.id, event)
     if (changed) this.events.emit(taskNoticeEvent, created)
+  }
+
+  saveConversationArchive(targets: Run[], archivedAt?: string) {
+    if (!targets.length) return
+    this.flushOutput()
+    const committed = this.transaction(() => targets.map(target => {
+      const run = { ...target, archivedAt, updatedAt: new Date().toISOString() }
+      const event = this.writeRun(run)
+      return { run, event, ...this.updateTaskNotices(run, event.at) }
+    }))
+    for (const { run, event, changed, created } of committed) {
+      this.events.emit(run.id, event)
+      if (changed) this.events.emit(taskNoticeEvent, created)
+    }
   }
 
   private updateTaskNotices(run: Run, at: string) {
@@ -464,17 +578,47 @@ export class Store {
     return this.insertEvent(run, 'state', '执行状态', state)
   }
 
-  insertEvent(run: Run, kind: EventKind, name: string, data: unknown): RunEvent {
-    const event = { stageIndex: run.stageIndex, attempt: run.attempts[run.stageIndex]?.length ?? 0,
+  private event(run: Run, kind: EventKind, name: string, data: unknown): Omit<RunEvent, 'seq'> {
+    return { stageIndex: run.stageIndex, attempt: run.attempts[run.stageIndex]?.length ?? 0,
       at: new Date().toISOString(), kind, name, data }
+  }
+
+  insertEvent(run: Run, kind: EventKind, name: string, data: unknown): RunEvent {
+    const event = this.event(run, kind, name, data)
     const result = this.db.prepare('INSERT INTO run_events (run_id, json) VALUES (?, ?)').run(run.id, JSON.stringify(event))
     return { ...event, seq: Number(result.lastInsertRowid) }
   }
 
   append(run: Run, kind: EventKind, name: string, data: unknown) {
+    this.flushOutput()
     const event = this.insertEvent(run, kind, name, data)
     this.events.emit(run.id, event)
     return event
+  }
+
+  appendOutput(run: Run, kind: EventKind, name: string, data: unknown) {
+    this.outputBatch.push({ id: run.id, json: JSON.stringify(this.event(run, kind, name, data)) })
+    if (this.outputBatch.length >= 50) this.flushOutput()
+    else this.scheduleOutput()
+  }
+
+  private scheduleOutput(delay = 25) {
+    this.outputTimer ??= setTimeout(() => {
+      try { this.flushOutput() }
+      catch (error) { console.error('写入任务输出失败', error); this.scheduleOutput(1000) }
+    }, delay)
+  }
+
+  private flushOutput() {
+    clearTimeout(this.outputTimer)
+    this.outputTimer = undefined
+    if (!this.outputBatch.length) return
+    const insert = this.db.prepare('INSERT INTO run_events (run_id, json) VALUES (?, ?)')
+    const committed = this.transaction(() => this.outputBatch.map(({ id, json }) => ({
+      id, event: { ...parse<RunEvent>({ json }), seq: Number(insert.run(id, json).lastInsertRowid) },
+    })))
+    this.outputBatch = []
+    for (const { id, event } of committed) this.events.emit(id, event)
   }
 
   history(runId: string, after: number, limit = 500): RunEvent[] {
@@ -484,8 +628,7 @@ export class Store {
 
   conversationEvents(runId: string): RunEvent[] {
     return this.db.prepare(`SELECT seq, json FROM run_events WHERE run_id = ?
-      AND (json_extract(json, '$.kind') = 'turn'
-      OR (json_extract(json, '$.kind') = 'native' AND json_extract(json, '$.name') = 'turn/completed'))
+      AND (${conversationEventFilter})
       ORDER BY seq`).all(runId).map(row => ({ ...parse<RunEvent>(row), seq: Number(row.seq) }))
   }
 
@@ -502,7 +645,7 @@ export class Store {
   }
 
   close() {
-    if (this.db.isOpen) this.db.close()
+    if (this.db.isOpen) { this.flushOutput(); this.db.close() }
     if (this.runnerLock?.isOpen) this.runnerLock.close()
   }
 }

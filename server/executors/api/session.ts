@@ -9,6 +9,7 @@ import { apiTaskLimits } from '../../../shared/prompt-optimizer.ts'
 import { HttpError, errorMessage } from '../../errors.ts'
 import { withinDirectory } from '../../resources/index.ts'
 import type { JsonObject } from '../../rpc.ts'
+import { previewText, protectedFilePath } from '../../run/file-preview.ts'
 import type { EngineSession } from '../local/session.ts'
 import type { EngineHooks } from '../local/types.ts'
 import { generateModelText } from './model.ts'
@@ -44,11 +45,6 @@ const instructions = `你是前端项目的 Agent。结合任务说明和授权�
 {"tool":"write_file","path":"src/app.ts","content":"完整文件内容","expectedHash":"读取时的 hash"} 整体写入小文件。创建文件时省略 expectedHash，父目录须已存在。写入受任务授权限制。
 工具路径使用项目内的相对路径。工作台可在流水线的测试阶段运行配置的测试命令。
 完成后用普通文本总结实际执行的动作和验证结果。若工具被拒绝或无法完成目标，说明具体原因。`
-
-function protectedPath(path: string) {
-  return path.replaceAll('\\', '/').split('/').some(part =>
-    /^(?:\.git|\.front-day(?:[.\-].*)?|\.ssh|\.aws|node_modules|\.env(?:\..*)?)$/i.test(part) || /\.(?:pem|key|pfx|p12)$/i.test(part))
-}
 
 function hash(content: Buffer) { return createHash('sha256').update(content).digest('hex') }
 
@@ -113,7 +109,7 @@ export class ModelApiSession implements Session {
   private hooks: EngineHooks
   private readContext: ContextReader
   private scope: { files: boolean; excluded: string[] }
-  private writes = new Map<string, { baseline?: string; applied: string }>()
+  private writes = new Map<string, { baseline?: string; before?: string; applied: string }>()
   readonly metrics: ApiMetrics = { rounds: 0, elapsedMs: 0, measuredRounds: 0 }
 
   constructor(config: ApiExecutor, key: string, cwd: string, hooks: EngineHooks, readContext: ContextReader, scope: { files: boolean; excluded: string[] }) {
@@ -245,7 +241,7 @@ export class ModelApiSession implements Session {
     const parts = path.replaceAll('\\', '/').split('/')
     if (path === '.') return root
     if (isAbsolute(path) || parts.some(part => !part || /[<>:"|?*\x00-\x1f]/.test(part) || /[ .]$/.test(part)
-      || /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(part)) || protectedPath(path)) {
+      || /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(part)) || protectedFilePath(path)) {
       throw new HttpError(400, '请使用工作目录内的项目文件相对路径')
     }
     return resolve(root, path)
@@ -253,7 +249,7 @@ export class ModelApiSession implements Session {
 
   private async inside(path: string, root = this.cwd) {
     const actual = await realpath(path)
-    if (!withinDirectory(root, actual) || protectedPath(relative(root, actual)) || this.excluded(actual)) throw new HttpError(403, '路径不可访问')
+    if (!withinDirectory(root, actual) || protectedFilePath(relative(root, actual)) || this.excluded(actual)) throw new HttpError(403, '路径不可访问')
     return actual
   }
 
@@ -324,17 +320,21 @@ export class ModelApiSession implements Session {
     } finally { await rm(temporary, { force: true }) }
     const applied = hash(Buffer.from(content))
     const previous = this.writes.get(target)
-    this.writes.set(target, { baseline: previous ? previous.baseline : tool.expectedHash, applied })
+    this.writes.set(target, { baseline: previous ? previous.baseline : tool.expectedHash,
+      before: previous ? previous.before : previewText(tool.path, Buffer.from(before?.content ?? '')), applied })
     return { path: tool.path, written: true }
   }
 
   async verifiedChanges(signal = this.signal) {
-    const changes: FileChange[] = []
-    for (const [path, { baseline, applied }] of this.writes) {
+    const changes: { file: FileChange; before?: string; after?: string }[] = []
+    for (const [path, { baseline, before, applied }] of this.writes) {
       if (baseline === applied) continue
       try {
-        const actual = hash(await this.fileBytes(await this.inside(path), signal))
-        if (actual === applied) changes.push({ path: relative(this.cwd, path).replaceAll('\\', '/'), kind: baseline ? 'modified' : 'added' })
+        const bytes = await this.fileBytes(await this.inside(path), signal)
+        if (hash(bytes) === applied) {
+          const name = relative(this.cwd, path).replaceAll('\\', '/')
+          changes.push({ file: { path: name, kind: baseline ? 'modified' : 'added' }, before, after: previewText(name, bytes) })
+        }
       } catch { signal.throwIfAborted() }
     }
     return changes
@@ -342,13 +342,13 @@ export class ModelApiSession implements Session {
 
   private async list(path: string) {
     const entries = await readdir(path, { withFileTypes: true })
-    return entries.filter(entry => !protectedPath(entry.name) && !this.excluded(join(path, entry.name)) && (entry.isFile() || entry.isDirectory()))
+    return entries.filter(entry => !protectedFilePath(entry.name) && !this.excluded(join(path, entry.name)) && (entry.isFile() || entry.isDirectory()))
       .slice(0, 150).map(entry => ({ name: entry.name, directory: entry.isDirectory() }))
   }
 
   private async readLocalContext(path: string, child: string | undefined, range: Range) {
     const root = resolve(this.cwd, path)
-    if (protectedPath(root)) throw new HttpError(403, '路径不可访问')
+    if (protectedFilePath(root)) throw new HttpError(403, '路径不可访问')
     await this.inside(root, root)
     if (!(await stat(root)).isDirectory()) {
       if (child) throw new HttpError(400, '子路径只适用于文件夹要素')

@@ -165,6 +165,10 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       return send(res, store.changeProject(action, transition))
     }
     if (kind === 'plan-items' && req.method === 'GET' && !action) return send(res, store.listConfig(kind))
+    if (kind === 'plan-items' && req.method === 'POST' && action === 'reorder') {
+      const ids = z.array(z.string().min(1).max(100)).min(2).parse(await json(req))
+      return send(res, store.reorderPlans(ids))
+    }
     if (kind === 'plan-items' && req.method === 'PATCH' && action) {
       const body = object(await json(req))
       const item = store.getConfig(kind, action)
@@ -273,6 +277,11 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
           limit: z.coerce.number().int().min(1).max(30).default(5) }).parse(Object.fromEntries(params))
         return send(res, store.recentRuns(query.project, query.iteration, query.limit))
       }
+      if (id === 'recent-groups') {
+        const query = z.object({ projectId: z.string().min(1).max(100), iterationId: z.string().min(1).max(100).optional(),
+          limit: z.coerce.number().int().min(1).max(30).default(5) }).parse(Object.fromEntries(params))
+        return send(res, store.recentRunGroups(query.projectId, query.iterationId, query.limit))
+      }
       if (id === 'page') {
         const query = z.object({ archived: z.enum(['0', '1']).default('0'), limit: z.coerce.number().int().min(1).max(50).default(20),
           projectId: z.string().min(1).max(100).optional(), iterationId: z.string().min(1).max(100).optional(),
@@ -291,6 +300,15 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       return res.end(bytes)
     }
     if (id && req.method === 'GET' && action === 'events') return events(req, res, id, url, { workflow, store, eventStreams })
+    if (id && req.method === 'GET' && action === 'file-preview' && parts.length === 4) {
+      const run = workflow.requireUnarchivedRun(id)
+      const query = z.object({ stage: z.coerce.number().int().nonnegative(), attempt: z.coerce.number().int().positive(),
+        path: z.string().min(1).max(32767) }).parse(Object.fromEntries(url.searchParams))
+      const attempt = run.attempts[query.stage]?.find(item => item.number === query.attempt)
+      const files = attempt?.fileChanges?.files ?? attempt?.acceptance?.files?.map(path => ({ path }))
+      if (!files?.some(file => file.path === query.path)) throw new HttpError(404, '本次尝试没有记录该文件')
+      return send(res, store.filePreview(id, query.stage, query.attempt, query.path))
+    }
     if (id && req.method === 'GET' && action === 'conversation') {
       workflow.requireUnarchivedRun(id)
       return send(res, conversation(store, id))

@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { extname, relative, resolve } from 'node:path'
 import { maxGoalImages, maxGoalImageBytes } from '../../shared/goal-images.ts'
 import { archivedRun } from '../../shared/contracts.ts'
-import type { Run, RunState } from '../../shared/contracts.ts'
+import type { Run, RunEvent, RunState } from '../../shared/contracts.ts'
 import { HttpError } from '../errors.ts'
 import { withinDirectory } from '../resources/index.ts'
 import type { Store } from '../storage/index.ts'
@@ -61,24 +61,78 @@ export function events(req: IncomingMessage, res: ServerResponse, id: string, ur
   if (!Number.isSafeInteger(last)) last = 0
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive' })
   res.flushHeaders()
-  const write = (event: ReturnType<Store['history']>[number]) => {
-    if (res.writableEnded) return
-    if (res.writableLength > 4 * 1024 * 1024) { res.end(); return }
-    res.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`)
+  const batchSize = 100
+  let replaying = true
+  let scheduled: NodeJS.Immediate | undefined
+  let archiveSeq: number | undefined
+  let latest = last
+  let batch: RunEvent[] = []
+  let offset = 0
+  const open = () => !res.writableEnded && !res.destroyed
+
+  function scheduleReplay() {
+    if (open()) scheduled = setImmediate(replay)
+  }
+
+  function waitForDrain() {
+    // While the socket is full, SQLite holds the pending events in sequence order.
+    replaying = true
+    res.once('drain', scheduleReplay)
+  }
+
+  function write(event: RunEvent) {
+    const ready = res.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`)
     last = event.seq
+    if (event.seq === archiveSeq) {
+      res.end()
+      return false
+    }
+    if (!ready) waitForDrain()
+    return ready
   }
+
+  function replay() {
+    scheduled = undefined
+    if (!open()) return
+    try {
+      if (offset === batch.length) {
+        batch = store.history(id, last, batchSize)
+        offset = 0
+      }
+      while (offset < batch.length) {
+        if (!write(batch[offset++])) return
+      }
+      const more = batch.length === batchSize || latest > last
+      batch = []
+      offset = 0
+      if (more) scheduleReplay()
+      else replaying = false
+    } catch {
+      res.destroy()
+    }
+  }
+
   const unsubscribe = store.subscribe(id, event => {
-    write(event)
-    if (event.kind === 'state' && (event.data as RunState).archivedAt) res.end()
+    if (!open()) return
+    latest = event.seq
+    // A restored run may contain earlier archive events in its history.
+    if (event.kind === 'state' && (event.data as RunState).archivedAt) archiveSeq ??= event.seq
+    if (event.seq <= last) {
+      if (event.seq === archiveSeq) res.end()
+    } else if (!replaying) write(event)
   })
-  const timer = setInterval(() => { if (!res.writableEnded) res.write(': heartbeat\n\n') }, 15_000)
+  const timer = setInterval(() => {
+    if (!replaying && open() && !res.write(': heartbeat\n\n')) waitForDrain()
+  }, 15_000)
   eventStreams.add(res)
-  res.once('close', () => { unsubscribe(); clearInterval(timer); eventStreams.delete(res) })
-  while (!res.writableEnded) {
-    const batch = store.history(id, last)
-    for (const event of batch) write(event)
-    if (batch.length < 500) break
-  }
+  res.once('close', () => {
+    unsubscribe()
+    if (scheduled) clearImmediate(scheduled)
+    res.off('drain', scheduleReplay)
+    clearInterval(timer)
+    eventStreams.delete(res)
+  })
+  scheduleReplay()
 }
 
 export async function staticPage(req: IncomingMessage, res: ServerResponse, url: URL, dist: string) {

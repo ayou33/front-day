@@ -7,6 +7,9 @@ import { builtinTemplates, frontendDelivery, isLegacyBuiltinTemplate } from '../
 import type { Store } from './index.ts'
 import { parse } from './parse.ts'
 
+export const conversationEventFilter = `json_extract(json, '$.kind') = 'turn'
+  OR (json_extract(json, '$.kind') = 'native' AND json_extract(json, '$.name') = 'turn/completed')`
+
 export function initializeStorage(store: Store) {
   store.db.exec(`
     PRAGMA journal_mode = WAL;
@@ -17,10 +20,14 @@ export function initializeStorage(store: Store) {
       WHERE kind = 'iterations' AND json_extract(json, '$.active') = 1 AND json_extract(json, '$.archivedAt') IS NULL;
     CREATE TABLE IF NOT EXISTS account_secrets (account_id TEXT PRIMARY KEY, sealed TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, json TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS runs_by_directory ON runs(json_extract(json, '$.project.directory'));
     CREATE TABLE IF NOT EXISTS goal_images (run_id TEXT NOT NULL REFERENCES runs(id), id TEXT NOT NULL, mime TEXT NOT NULL,
       bytes BLOB NOT NULL, PRIMARY KEY (run_id, id));
+    CREATE TABLE IF NOT EXISTS run_file_previews (run_id TEXT NOT NULL REFERENCES runs(id), stage INTEGER NOT NULL,
+      attempt INTEGER NOT NULL, path TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (run_id, stage, attempt, path));
     CREATE TABLE IF NOT EXISTS run_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id), json TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS run_events_order ON run_events(run_id, seq);
+    CREATE INDEX IF NOT EXISTS run_conversation_events ON run_events(run_id, seq) WHERE ${conversationEventFilter};
     CREATE TABLE IF NOT EXISTS task_notices (
       id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id),
       notice_key TEXT NOT NULL, actionable INTEGER NOT NULL, json TEXT NOT NULL, UNIQUE(run_id, notice_key)
@@ -59,13 +66,6 @@ export function initializeStorage(store: Store) {
   migrateCursorExecutionErrors(store)
 }
 
-function migrateCursorExecutionErrors(store: Store) {
-  const version = 'cursor-execution-errors-v1'
-  if (store.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
-  store.transaction(() => {
-    const candidates = store.db.prepare(`SELECT runs.json FROM run_summaries JOIN runs USING (id)
-      WHERE run_summaries.status = 'succeeded' AND instr(runs.json, 'Error: RetriableError: [') > 0`).all()
-    const lastTurn = store.db.prepare(`SELECT seq, json FROM run_events WHERE run_id = ?
 function seedEngines(store: Store, version: string, providers: Provider[]) {
   if (store.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
   store.transaction(() => {
@@ -80,6 +80,13 @@ function seedEngines(store: Store, version: string, providers: Provider[]) {
   })
 }
 
+function migrateCursorExecutionErrors(store: Store) {
+  const version = 'cursor-execution-errors-v1'
+  if (store.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
+  store.transaction(() => {
+    const candidates = store.db.prepare(`SELECT runs.json FROM run_summaries JOIN runs USING (id)
+      WHERE run_summaries.status = 'succeeded' AND instr(runs.json, 'Error: RetriableError: [') > 0`).all()
+    const lastTurn = store.db.prepare(`SELECT seq, json FROM run_events WHERE run_id = ?
       AND json_extract(json, '$.stageIndex') = ? AND json_extract(json, '$.attempt') = ?
       AND json_extract(json, '$.kind') = 'turn' AND json_extract(json, '$.name') = 'finished'
       ORDER BY seq DESC LIMIT 1`)

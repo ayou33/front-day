@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
-import type { Attempt, AttemptFileChanges, ContextDifference, ContextSnapshot, Dispatch, Run, RunFollowupDelivery, RunStatus, StageSnapshot } from '../../shared/contracts.ts'
+import type { Attempt, ContextDifference, ContextSnapshot, Dispatch, FileChange, FileChangePreview, Run, RunFollowupDelivery, RunStatus, StageSnapshot } from '../../shared/contracts.ts'
 import { handoffRetrySource } from '../../shared/continuations.ts'
 import { sharing, usesProjectFiles } from '../../shared/task-context.ts'
 import { approvalLabels } from '../../shared/engines.ts'
@@ -14,12 +14,14 @@ import { EngineSession } from '../executors/local/session.ts'
 import type { EngineHooks } from '../executors/local/types.ts'
 import { HttpError, errorMessage } from '../errors.ts'
 import { changedWorkspaceFiles, workspaceContents } from './file-acceptance.ts'
+import { fileChangePreview } from './file-preview.ts'
 import { buildHandoffExport } from './handoff-export.ts'
 import { ModelApiSession } from '../executors/api/session.ts'
 import type { ReadLocalContext } from '../executors/api/session.ts'
 import { CommandProcess } from '../processes.ts'
 import { projectDirectory, withinDirectory } from '../resources/index.ts'
 import type { JsonObject } from '../rpc.ts'
+import { object, string } from '../rpc.ts'
 import { Store } from '../storage/index.ts'
 import { resolveWorkspace } from '../workspace/directories.ts'
 import { workspaceIteration } from '../workspace/sharing.ts'
@@ -37,6 +39,7 @@ type Control = {
 const runningStatuses = new Set<RunStatus>(['running', 'waiting_input', 'waiting_approval', 'waiting_stage'])
 const time = () => new Date().toISOString()
 const maxRecordedFiles = 200
+const maxAttemptPreviewBytes = 512 * 1024
 function taskTitle({ title, goal }: Pick<Dispatch, 'title' | 'goal'>) {
   if (title) return title
   if (!goal) return '图片任务'
@@ -274,8 +277,7 @@ export class Workflow {
 
   private pump() {
     if (this.closing) return
-    for (const run of this.store.listRuns().reverse()) {
-      if (run.status !== 'queued' || run.archivedAt) continue
+    for (const run of this.store.queuedRuns()) {
       const directory = run.project.directory
       if (this.active.has(run.id) || [...this.active.values()].some(({ run: active }) =>
         withinDirectory(directory, active.project.directory) || withinDirectory(active.project.directory, directory))) continue
@@ -342,7 +344,7 @@ export class Workflow {
             if (stage.acceptance === 'test') await this.runTest(control, stage, attempt)
           }
           abort.signal.throwIfAborted()
-          attempt.fileChanges = await this.collectFileChanges(run.project.directory, before, control.agent, abort.signal)
+          await this.collectFileChanges(attempt, run.project.directory, before, control.agent, abort.signal)
           this.assessAttempt(stage, attempt)
           const hasNext = run.stageIndex + 1 < run.stages.length
           const needsReview = attempt.acceptance?.status === 'blocked' || attempt.acceptance?.status === 'failed'
@@ -351,7 +353,7 @@ export class Workflow {
             const followedUp = await this.waitForGate(control, attempt)
             if (followedUp && stage.acceptance === 'test') await this.runTest(control, stage, attempt)
             if (followedUp || before) {
-              attempt.fileChanges = await this.collectFileChanges(run.project.directory, before, control.agent, abort.signal)
+              await this.collectFileChanges(attempt, run.project.directory, before, control.agent, abort.signal)
               this.assessAttempt(stage, attempt)
             }
           }
@@ -370,7 +372,7 @@ export class Workflow {
           finally {
             if (attempt.status === 'running' && (!attempt.fileChanges || abort.signal.aborted)) {
               const signal = AbortSignal.timeout(5000)
-              attempt.fileChanges = await this.collectFileChanges(run.project.directory, before, agent, signal).catch(() => undefined) ?? attempt.fileChanges
+              await this.collectFileChanges(attempt, run.project.directory, before, agent, signal).catch(() => undefined)
             }
             control.followups = []
           }
@@ -385,17 +387,34 @@ export class Workflow {
     }
   }
 
-  private async collectFileChanges(directory: string, before: Map<string, string> | undefined, agent: Control['agent'], signal: AbortSignal): Promise<AttemptFileChanges> {
+  private async collectFileChanges(attempt: Attempt, directory: string, before: Awaited<ReturnType<typeof workspaceContents>>, agent: Control['agent'], signal: AbortSignal) {
     const after = before ? await workspaceContents(directory, signal) : undefined
     if (before && after) {
+    const previews = new Map<string, FileChangePreview>()
+    let remaining = maxAttemptPreviewBytes
+    const record = (file: FileChange, oldText?: string, newText?: string) => {
+      signal.throwIfAborted()
+      if (remaining > 0 && oldText !== undefined && newText !== undefined) {
+        const preview = fileChangePreview(oldText, newText)
+        const bytes = Buffer.byteLength(JSON.stringify(preview))
+        if (bytes <= remaining) {
+          previews.set(file.path, preview)
+          remaining -= bytes
+        }
+      }
+      return file
+    }
       const files = changedWorkspaceFiles(before, after)
-      return { coverage: 'workspace', files: files.slice(0, maxRecordedFiles), total: files.length }
+      attempt.fileChanges = { coverage: 'workspace', total: files.length, files: files.slice(0, maxRecordedFiles).map(file =>
+        record(file, file.kind === 'added' ? '' : before.get(file.path)?.text, file.kind === 'deleted' ? '' : after.get(file.path)?.text)) }
+    } else if (agent instanceof ModelApiSession) {
+      const changes = await agent.verifiedChanges(signal)
+      attempt.fileChanges = { coverage: 'api', total: changes.length, files: changes.slice(0, maxRecordedFiles)
+        .map(({ file, before, after }) => record(file, before, after)) }
+    } else {
+      attempt.fileChanges = { coverage: 'unavailable', files: [], total: 0 }
     }
-    if (agent instanceof ModelApiSession) {
-      const files = await agent.verifiedChanges(signal)
-      return { coverage: 'api', files: files.slice(0, maxRecordedFiles), total: files.length }
-    }
-    return { coverage: 'unavailable', files: [], total: 0 }
+    this.store.recordFilePreviews(attempt, previews)
   }
 
   private assessAttempt(stage: StageSnapshot, attempt: Attempt) {
@@ -429,7 +448,7 @@ export class Workflow {
     this.store.append(run, 'system', '测试命令', { text: [command.program, ...command.args].map(arg => JSON.stringify(arg)).join(' ') })
     const child = new CommandProcess({ ...command, cwd: run.project.directory, excludeEnv: this.excludeEnv(run) }, (stream, text) => {
       tail = `${tail}[${stream}] ${text}`.slice(-18_000)
-      this.store.append(run, 'test_output', stream, { text })
+      this.store.appendOutput(run, 'test_output', stream, { text })
     })
     control.command = child
     const result = await child.done
@@ -462,7 +481,10 @@ export class Workflow {
         if (name === '写入授权已拒绝' || name === '自动拒绝授权') {
           attempt.acceptance = { status: 'blocked', message: '执行中有授权请求被拒绝，请核对目标完成情况' }
         }
-        this.store.append(run, kind, name, data)
+        const chunk = name.endsWith('/outputDelta') || name.endsWith('/delta') || name.endsWith('_chunk') ||
+          name === 'stderr' || name === 'session/update' && /_chunk$/.test(string(object(object(data).update).sessionUpdate))
+        if (chunk && (kind === 'agent_text' || kind === 'agent_item' || kind === 'native')) this.store.appendOutput(run, kind, name, data)
+        else this.store.append(run, kind, name, data)
       },
       request: request => {
         if (abort.signal.aborted) return
@@ -714,27 +736,12 @@ export class Workflow {
   setArchived(id: string, archived: boolean) {
     const run = this.requireRun(id)
     if (run.continuation) throw new HttpError(409, '请在任务记录中归档或恢复整个会话')
-    const runs = this.store.listRuns()
-    const ids = new Set([id])
-    for (let added = true; added;) {
-      added = false
-      for (const candidate of runs) {
-        if (candidate.continuation && ids.has(candidate.continuation.parentId) && !ids.has(candidate.id)) {
-          ids.add(candidate.id)
-          added = true
-        }
-      }
-    }
-    const targets = runs.filter(candidate => ids.has(candidate.id))
+    const targets = this.store.conversationRuns(id)
     if (archived) {
       const blocked = targets.find(candidate => !canArchiveTask(candidate))
       if (blocked) throw new HttpError(409, blocked.id === id ? '任务开始且进入非活动状态后方可归档' : '关联的续改任务尚未结束，暂不能归档')
     }
-    for (const target of targets) {
-      if (archived === !!target.archivedAt) continue
-      target.archivedAt = archived ? time() : undefined
-      this.save(target)
-    }
+    this.store.saveConversationArchive(targets.filter(target => archived !== !!target.archivedAt), archived ? time() : undefined)
   }
 
   async close() {

@@ -49,6 +49,11 @@ export type RunStatus = 'saved' | 'queued' | 'running' | 'waiting_input' | 'wait
 export type AttemptStatus = 'running' | 'succeeded' | 'failed' | 'stopped' | 'interrupted'
 export type Acceptance = { status: 'passed' | 'failed' | 'blocked' | 'unchecked'; message: string; files?: string[] }
 export type FileChange = { path: string; kind: 'added' | 'modified' | 'deleted' }
+export type FileChangePreview = {
+  lines: { kind: 'context' | 'added' | 'deleted' | 'gap'; text: string; before?: number; after?: number }[]
+  truncated: boolean
+  comparisonLimited?: boolean
+}
 export type AttemptFileChanges = { files: FileChange[]; total: number; coverage: 'workspace' | 'api' | 'unavailable' }
 export type ApiMetrics = { rounds: number; elapsedMs: number; inputTokens?: number; outputTokens?: number; totalTokens?: number; measuredRounds: number }
 export type TestResult = { code: number | null; signal: string | null; ms: number; error?: string }

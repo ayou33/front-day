@@ -39,9 +39,7 @@ export function continuationOutputs(store: Store, run: Run, stage: StageSnapshot
 }
 
 export function sessionHasNewerTurns(store: Store, run: Run, parent: Run, provider: Executor['provider'], source: Attempt) {
-  return store.listRuns().some(item => item.id !== parent.id && item.project.directory === run.project.directory
-    && item.stages.some((stage, index) => stage.engine?.provider === provider && item.attempts[index]?.some(attempt =>
-      attempt.contextMode === 'resume' && attempt.sessionId === source.sessionId && attempt.startedAt >= source.startedAt)))
+  return store.sessionHasNewerTurns(run.project.directory, parent.id, provider, source)
 }
 
 export async function readRunContext(store: Store, saved: Run, stageIndex: number, entryId?: string, signal = AbortSignal.timeout(15_000), readLocal?: ReadLocalContext, page?: number) {
@@ -149,6 +147,8 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
       const note = errorMessage(error)
       missing.push(note)
       if (!preview) store.append(run, 'system', '资料暂不可用', { text: note })
+    }
+  }
   for (let offset = 0; offset < ordered.length; offset += 4) {
     signal.throwIfAborted()
     const batch = ordered.slice(offset, offset + 4)
@@ -159,8 +159,6 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
     }))
     for (const [index, resource] of batch.entries()) {
       await prepareResource(resource, fetched[index])
-    }
-  }
     }
   }
   signal.throwIfAborted()

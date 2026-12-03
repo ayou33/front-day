@@ -1,5 +1,5 @@
 import { isAbsolute, relative } from 'node:path'
-import type { Attempt, Run, RunSummary } from '../../shared/contracts.ts'
+import type { Attempt, Run } from '../../shared/contracts.ts'
 import { hasHiddenGuides } from '../../shared/agent-guides.ts'
 import { splitHandoff } from '../../shared/continuations.ts'
 import { excerpt } from '../run/continuation-context.ts'
@@ -16,29 +16,13 @@ function sameDirectory(directory: string, candidate: unknown) {
 
 export function listWorkspaceTasks(store: Store, context: Workspace, query: string | undefined, limit: number) {
   const search = query?.trim().toLowerCase() ?? ''
-  const groups = new Map<string, { title: string; latest: RunSummary; roundCount: number; matches: boolean }>()
-  for (const { root_id, directory, json } of store.workspaceRunSummaries(context.project.id, context.iteration?.id)) {
-    if (!sameDirectory(context.directory, directory)) continue
-    const id = String(root_id)
-    const run = JSON.parse(String(json)) as RunSummary
-    const matches = run.title.toLowerCase().includes(search)
-    const group = groups.get(id)
-    if (group) {
-      if (run.id === id) group.title = run.title
-      group.roundCount++
-      group.matches ||= matches
-    } else {
-      groups.set(id, { title: run.title, latest: run, roundCount: 1, matches })
-    }
-  }
-  const matches = [...groups.values()].filter(group => group.matches)
-    .sort((left, right) => right.latest.updatedAt.localeCompare(left.latest.updatedAt))
+  const { records, hasMore } = store.workspaceRunGroups(context.project.id, context.iteration?.id, context.directory, search, limit)
   return {
-    tasks: matches.slice(0, limit).map(({ title, latest, roundCount }) => ({
+    tasks: records.map(({ title, latest, roundCount }) => ({
       id: latest.id, title, latestTitle: latest.title, roundCount,
       status: latest.status, stageName: latest.stageName, updatedAt: latest.updatedAt,
     })),
-    hasMore: matches.length > limit,
+    hasMore,
   }
 }
 
