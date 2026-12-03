@@ -8,9 +8,9 @@ import { applyApiRestrictions, sharing, usesProjectFiles } from '../../shared/ta
 import { resolveGuideScope } from '../resources/guide-files.ts'
 import { HttpError, errorMessage } from '../errors.ts'
 import type { ReadLocalContext } from '../executors/api/session.ts'
-import { resolveResource } from '../resources/index.ts'
+import { resolveResource, resolveResourcePage } from '../resources/index.ts'
 import type { Store } from '../storage/index.ts'
-import { paginateUrlDocument, urlDocumentPage } from '../resources/url-document.ts'
+import { paginateUrlDocument } from '../resources/url-document.ts'
 import { compatibleSession, projectEntries, readOnlyOutputs, resumeHistoryLimit } from './continuation-context.ts'
 import { forkSource } from './conversation-branches.ts'
 import { agentGuideEntries, buildPrompts, originalContext } from './prompt.ts'
@@ -70,9 +70,9 @@ export async function readRunContext(store: Store, saved: Run, stageIndex: numbe
   const resource = resources.find(item => `resource:${item.id}` === entryId)
   if (!resource) throw new HttpError(404, '找不到关联的上下文条目')
   try {
-    const resolved = await resolveResource(resource, run.accounts, run.project.directory, signal, account => store.readAccountPassword(account))
+    const resolved = await resolveResourcePage(store, `run:${run.id}:${stageIndex}`, resource, run.accounts,
+      run.project.directory, signal, account => store.readAccountPassword(account), page)
     if (resource.kind === 'file' && readLocal) return { ...resolved, local: await readLocal(resolved.content) }
-    if (resource.kind === 'url' && resource.fetch && !resolved.readError) return { ...resolved, ...urlDocumentPage(resolved.content, page) }
     return resolved
   }
   catch (error) { throw error instanceof HttpError ? error : new HttpError(502, errorMessage(error)) }
@@ -105,29 +105,31 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
   const restricted = apiExecutor && (hiddenGuides || run.resources.some(resource => sharing(resource, run) === 'excluded'))
   const parentHasHiddenGuides = apiExecutor && parent && hasHiddenGuides(parent, effectiveApiRun(store, parent))
   const resources = new Map(run.resources.map(resource => [resource.id, resource]))
-  for (const id of stageResourceIds(stage, run)) {
-    const resource = resources.get(id)
-    if (!resource) continue
+  const ordered = stageResourceIds(stage, run).flatMap(id => resources.get(id) ?? [])
+  const deferUrl = preview || !!stage.promptOverride || (!!parent && !compareContext)
+  const readResource = (resource: Run['resources'][number]) => resolveResource(resource, run.accounts,
+    run.project.directory, signal, account => store.readAccountPassword(account))
+  async function prepareResource(resource: Run['resources'][number], fetched?: PromiseSettledResult<Awaited<ReturnType<typeof readResource>> | undefined>) {
     const use = resourceUse(resource, run, stage, run)
     try {
       const level = resource.iterationId ? '迭代要素' : '项目要素'
       const entryId = `resource:${resource.id}`
       const detailUrl = `${origin}/api/runs/${encodeURIComponent(run.id)}/context/${encodeURIComponent(entryId)}?stage=${run.stageIndex}`
       const share = apiExecutor ? sharing(resource, run, stage) : 'auto'
-      if (share === 'excluded') continue
+      if (share === 'excluded') return
       if (share === 'on-demand' || use === 'on-demand') {
         const apiTool = apiExecutor && !desktop
         sources.push({ id: entryId, level, reference: true, name: resource.name, category: resource.category,
           source: apiTool ? '通过资料工具按需读取' : '通过任务资料索引按需读取', content: apiTool ? '' : detailUrl, prompt: '' })
         entries.push({ id: entryId, label: resource.name, value: '' })
-        continue
+        return
       }
-      const deferred = resource.kind === 'url' && resource.fetch && (preview || !!stage.promptOverride || (!!parent && !compareContext))
+      const deferred = resource.kind === 'url' && resource.fetch && deferUrl
+      if (fetched?.status === 'rejected') throw fetched.reason
       const resolved = preview && deferred
         ? { name: resource.name, category: resource.category, prompt: resource.prompt, source: '通过任务资料索引读取在线资料',
             content: apiExecutor && !desktop ? entryId : detailUrl }
-        : await resolveResource(deferred ? { ...resource, fetch: false } : resource, run.accounts,
-            run.project.directory, signal, account => store.readAccountPassword(account))
+        : fetched?.value ?? await readResource(deferred ? { ...resource, fetch: false } : resource)
       const readError = 'readError' in resolved ? resolved.readError : undefined
       if (readError) {
         missing.push(readError)
@@ -147,6 +149,18 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
       const note = errorMessage(error)
       missing.push(note)
       if (!preview) store.append(run, 'system', '资料暂不可用', { text: note })
+  for (let offset = 0; offset < ordered.length; offset += 4) {
+    signal.throwIfAborted()
+    const batch = ordered.slice(offset, offset + 4)
+    const fetched = await Promise.allSettled(batch.map(resource => {
+      const share = apiExecutor ? sharing(resource, run, stage) : 'auto'
+      if (!deferUrl && resource.kind === 'url' && resource.fetch && share === 'auto' &&
+        resourceUse(resource, run, stage, run) !== 'on-demand') return readResource(resource)
+    }))
+    for (const [index, resource] of batch.entries()) {
+      await prepareResource(resource, fetched[index])
+    }
+  }
     }
   }
   signal.throwIfAborted()

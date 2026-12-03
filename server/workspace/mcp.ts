@@ -49,7 +49,7 @@ export async function serveWorkspaceMcp(req: IncomingMessage, res: ServerRespons
   const result = (value: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }], structuredContent: value as Record<string, unknown> })
   const server = workspaceMcp(async (request, signal) => {
     const context = await workspaceContext(store, projectId, pinned ? directory : request.arguments.workspace ?? directory)
-    if (request.name === 'read_workspace_element') return result(await readWorkspaceElement(context, request.arguments.id, signal, request.arguments.page))
+    if (request.name === 'read_workspace_element') return result(await readWorkspaceElement(context, request.arguments.id, signal, request.arguments.page, store))
     if (request.name === 'list_workspace_tasks') return result(listWorkspaceTasks(store, context, request.arguments.query, request.arguments.limit ?? 10))
     if (request.name === 'read_workspace_task') return result(readWorkspaceTask(store, context, request.arguments.id))
     const overview = workspaceOverview(context)

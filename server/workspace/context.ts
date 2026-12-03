@@ -6,9 +6,8 @@ import { taskElements } from '../../shared/context.ts'
 import { resolveGuideScope } from '../resources/guide-files.ts'
 import { excerpt, projectEntries } from '../run/continuation-context.ts'
 import { HttpError } from '../errors.ts'
-import { resolveResource, webUrl, withinDirectory } from '../resources/index.ts'
+import { resolveResourcePage, webUrl, withinDirectory } from '../resources/index.ts'
 import type { Store } from '../storage/index.ts'
-import { urlDocumentPage } from '../resources/url-document.ts'
 import { resolveWorkspace } from './directories.ts'
 import { projectFor, projectIterations, workspaceOption } from './sharing.ts'
 import { digest } from './util.ts'
@@ -61,7 +60,7 @@ export function workspaceOverview(context: Context) {
   }
 }
 
-export async function readWorkspaceElement(context: Context, id: string, signal: AbortSignal, page?: number) {
+export async function readWorkspaceElement(context: Context, id: string, signal: AbortSignal, page?: number, owner: object = context) {
   const guide = agentGuides(context.guideScope).find(item => item.id === id)
   if (guide) return { id, name: guide.label, mode: guide.mode,
     ...(guide.path ? { status: 'reference', path: guide.path, content: undefined } : { content: guide.text }) }
@@ -79,8 +78,8 @@ export async function readWorkspaceElement(context: Context, id: string, signal:
   if (resource.kind === 'url' && (resource.accountId || !resource.fetch)) {
     return { ...entry, status: 'reference', url: webUrl(resource.value).href, note: resource.prompt }
   }
-  const resolved = await resolveResource(resource, [], context.directory, signal, () => '')
+  const scope = JSON.stringify(['workspace', context.project.id, context.iteration?.id])
+  const resolved = await resolveResourcePage(owner, scope, resource, [], context.directory, signal, () => '', page)
   if (resolved.readError) return { ...entry, status: 'reference', url: resolved.content, note: resource.prompt, readError: resolved.readError }
-  if (resource.kind === 'url') return { ...entry, status: 'available', ...resolved, ...urlDocumentPage(resolved.content, page) }
   return { ...entry, status: 'available', ...resolved }
 }

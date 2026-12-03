@@ -82,8 +82,8 @@ export function paginateUrlDocument(content: string) {
   return { pages, sections }
 }
 
-export function urlDocumentPage(content: string, page = 1) {
-  const { pages, sections } = paginateUrlDocument(content)
+export function urlDocumentPage(content: string, page = 1, pagination = paginateUrlDocument(content)) {
+  const { pages, sections } = pagination
   const pageCount = Math.max(1, pages.length)
   if (page > pageCount) throw new HttpError(404, '该资料没有这一页')
   if (pageCount === 1) return { content }

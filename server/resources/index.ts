@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Account, Resource } from '../../shared/contracts.ts'
 import { HttpError, errorMessage } from '../errors.ts'
-import { extractHtmlDocument } from './url-document.ts'
+import { extractHtmlDocument, paginateUrlDocument, urlDocumentPage } from './url-document.ts'
 
 const maxBytes = 1_000_000
 const allowedHeader = /^(authorization|cookie|api-key|x-[a-z0-9-]+)$/i
@@ -137,4 +138,41 @@ export async function resolveResource(resource: Resource, accounts: Account[], d
   } catch (error) {
     throw new Error(`资源「${resource.name}」读取失败 · ${errorMessage(error)}`)
   }
+}
+
+type PageSnapshot = {
+  expires: number
+  resource: Awaited<ReturnType<typeof resolveResource>>
+  pagination: ReturnType<typeof paginateUrlDocument>
+}
+const pageSnapshots = new WeakMap<object, Map<string, PageSnapshot>>()
+
+export async function resolveResourcePage(owner: object, scope: string, resource: Resource, accounts: Account[],
+  directory: string, signal: AbortSignal, readPassword: ReadPassword, page = 1) {
+  if (resource.kind !== 'url' || !resource.fetch) return resolveResource(resource, accounts, directory, signal, readPassword)
+  signal.throwIfAborted()
+  const account = accounts.find(item => item.id === resource.accountId)
+  // Recheck credential access on every page. Only a digest is used as part of the cache key.
+  let key: string
+  try {
+    if (resource.accountId && !account) throw new Error('所选 HTTP 账户已删除')
+    const { headers } = authHeaders(webUrl(resource.value), account, readPassword)
+    key = createHash('sha256').update(JSON.stringify([scope, directory, resource, account, headers])).digest('hex')
+  } catch {
+    return resolveResource(resource, accounts, directory, signal, readPassword)
+  }
+  const cache = pageSnapshots.get(owner) ?? new Map<string, PageSnapshot>()
+  pageSnapshots.set(owner, cache)
+  const now = Date.now()
+  for (const [id, snapshot] of cache) if (snapshot.expires <= now) cache.delete(id)
+  let snapshot = page > 1 ? cache.get(key) : undefined
+  if (!snapshot) {
+    cache.delete(key)
+    const resolved = await resolveResource(resource, accounts, directory, signal, readPassword)
+    if (resolved.readError) return resolved
+    snapshot = { resource: resolved, pagination: paginateUrlDocument(resolved.content), expires: Date.now() + 30_000 }
+    cache.set(key, snapshot)
+    while (cache.size > 16) cache.delete(cache.keys().next().value!)
+  }
+  return { ...snapshot.resource, ...urlDocumentPage(snapshot.resource.content, page, snapshot.pagination) }
 }

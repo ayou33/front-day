@@ -10,6 +10,7 @@ import { localMcpAuthorized } from '../local-workspace-mcp.ts'
 import { projectDirectory, withinDirectory } from '../resources/index.ts'
 import type { Store } from '../storage/index.ts'
 import { workspaceDirectories } from './directories.ts'
+import type { WorktreeCache } from './directories.ts'
 import { samePath } from './util.ts'
 
 const stdio = fileURLToPath(new URL('../workspace-stdio.ts', import.meta.url))
@@ -97,6 +98,14 @@ function hookEdit(data: Record<string, unknown>, event: string, command: string,
 }
 
 type Workspace = { projectId: string; directory: string; primary: boolean; enabled: boolean }
+const directoryKey = (path: string) => process.platform === 'win32' ? path.toLowerCase() : path
+
+function configStamp(path: string) {
+  const parent = lstatSync(dirname(path), { throwIfNoEntry: false, bigint: true })
+  if (parent && (!parent.isDirectory() || parent.isSymbolicLink())) throw new Error('配置目录需为普通目录')
+  const file = lstatSync(path, { throwIfNoEntry: false, bigint: true })
+  return [parent, file].map(info => info ? [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join(':') : '').join('|')
+}
 
 function preferredWorkspaces(matches: Workspace[]) {
   const first = matches.sort((a, b) => b.directory.length - a.directory.length || Number(b.primary) - Number(a.primary))[0]
@@ -108,6 +117,8 @@ export class AutomaticWorkspaceMcp {
   private readonly file: string
   private mapping: Workspace[] = []
   private results = new Map<string, WorkspaceMcpSetup[]>()
+  private worktreeCache: WorktreeCache = new Map()
+  private configCache = new Map<string, { stamp: string; expires: number; result: WorkspaceMcpSetup }>()
   private queue = Promise.resolve()
   private queued = 0
   private ready = false
@@ -129,7 +140,7 @@ export class AutomaticWorkspaceMcp {
   refresh(background: boolean) {
     if (this.stopped || (background && this.queued)) return this.queue
     this.queued++
-    const result = this.queue.then(() => this.discover()).finally(() => { this.queued-- })
+    const result = this.queue.then(() => this.discover(background)).finally(() => { this.queued-- })
     this.queue = result.catch(() => {})
     return result
   }
@@ -153,13 +164,14 @@ export class AutomaticWorkspaceMcp {
     return first
   }
 
-  private async discover() {
+  private async discover(background: boolean) {
     if (this.stopped) return
     const store = this.store()
+    const scan = { cache: this.worktreeCache, pending: new Map<string, Promise<string>>(), background }
     const projects = store.listConfig('projects').map(project => ({ project, enabled: store.workspaceSettings(project.id).autoMcp !== false }))
     const workspaces = await Promise.all(projects.map(async ({ project, enabled }) => {
       try {
-        const directories = await workspaceDirectories(project)
+        const directories = await workspaceDirectories(project, scan)
         return { projectId: project.id, enabled, directories, results: [] as WorkspaceMcpSetup[] }
       } catch (error) {
         return { projectId: project.id, enabled, directories: [], results: [{ directory: project.directory, file: '', issue: errorMessage(error) }] }
@@ -170,15 +182,25 @@ export class AutomaticWorkspaceMcp {
       projectId, directory, enabled, primary: index === 0,
     })))
     this.mapping = mapping
+    const byDirectory = new Map<string, Workspace[]>()
+    for (const workspace of mapping) {
+      const key = directoryKey(workspace.directory)
+      const peers = byDirectory.get(key)
+      if (peers) peers.push(workspace)
+      else byDirectory.set(key, [workspace])
+    }
+    const previous = this.configCache
+    this.configCache = new Map()
+    for (const key of this.worktreeCache.keys()) if (!scan.pending.has(key)) this.worktreeCache.delete(key)
     for (const report of workspaces) {
       if (!report.enabled) continue
       for (const directory of report.directories) {
-        const peers = mapping.filter(item => samePath(item.directory, directory))
+        const peers = byDirectory.get(directoryKey(directory)) ?? []
         const preferred = preferredWorkspaces(peers)
         if (preferred.length !== 1 || preferred[0].projectId !== report.projectId) {
           report.results.push({ directory, file: '', issue: '此工作区还关联了另一个项目' })
         } else if (this.ready) {
-          report.results.push(...this.provision(directory))
+          report.results.push(...this.provision(directory, background ? previous : undefined))
         } else {
           report.results.push({ directory, file: '', issue: '无法保存本机 MCP 连接，请检查 Front Day 数据目录权限' })
         }
@@ -187,7 +209,7 @@ export class AutomaticWorkspaceMcp {
     this.results = new Map(workspaces.map(report => [report.projectId, report.results]))
   }
 
-  private provision(directory: string) {
+  private provision(directory: string, previous?: typeof this.configCache) {
     const entry = serverEntry(this.file, directory)
     const configs: [string, (data: Record<string, unknown>) => Edit | Edit[] | undefined][] = [
       ['.cursor/mcp.json', data => mcpEdit(entry, data)],
@@ -196,10 +218,19 @@ export class AutomaticWorkspaceMcp {
       ['.claude/settings.local.json', data => hookEdit(data, 'SessionStart', hookCommand(this.file, directory, 'claude'), true)],
     ]
     return configs.map(([file, edit]) => {
+      const path = join(directory, file)
+      let result: WorkspaceMcpSetup = { directory, file }
       try {
-        mergeConfig(join(directory, file), edit)
-        return { directory, file }
-      } catch (error) { return { directory, file, issue: errorMessage(error) } }
+        const stamp = configStamp(path)
+        const cached = previous?.get(path)
+        if (cached?.stamp === stamp && cached.expires > Date.now()) {
+          this.configCache.set(path, cached)
+          return cached.result
+        }
+        mergeConfig(path, edit)
+        this.configCache.set(path, { stamp: configStamp(path), expires: Date.now() + 60_000, result })
+      } catch (error) { result = { ...result, issue: errorMessage(error) } }
+      return result
     })
   }
 }

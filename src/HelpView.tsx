@@ -41,7 +41,7 @@ export function HelpView() {
             </section>
             <ol className="help-steps">
               <li><div><strong>登记项目</strong><p>在「项目」选择本地目录并填写名称。可以顺手补充项目背景（范围、技术约定、限制、验收）和测试命令，同项目的新任务会自动复用。</p></div></li>
-              <li><div><strong>补充要素</strong><p>按需求、设计、接口、测试等类型添加要素。支持文本、URL、本地文件或文件夹，并可填写解析说明。</p></div></li>
+              <li><div><strong>补充要素</strong><p>按需求、设计、接口、规范、测试等类型添加要素。支持文本、URL、本地文件或文件夹，并可填写解析说明。</p></div></li>
               <li><div><strong>检查引擎</strong><p>在「引擎与 API」点「检查连接」，确认至少一个引擎已安装、已连接且认证就绪。</p></div></li>
               <li><div><strong>新建任务</strong><p>填写目标、选择任务类型；需要时指定执行器、授权模式或流水线模板。默认自动选择本机可用引擎。</p></div></li>
               <li><div><strong>跟进执行</strong><p>任务详情会实时显示消息、工具调用和测试结果；审批、提问或阶段放行会暂停等待处理。</p></div></li>
@@ -95,6 +95,7 @@ export function HelpView() {
                 <li>URL 要素默认提供链接。勾选「任务开始时读取内容」后，Front Day 会在准备任务资料时提取网页正文。长文档会提供节选和章节入口，Agent 可通过资料索引分段读取。需要登录的地址可绑定「资源账户」。使用厂商 API 时，还会遵循该要素的「厂商 API 传送方式」。</li>
                 <li>要素类型可以自定义，也可以填写说明，告诉 Agent 应关注什么。</li>
               </ul>
+                <li>本机 Agent 可通过终端读取任务资料索引和详情链接。你也可以在运行 Front Day 的电脑上点击链接，在浏览器标签页里查看 JSON；如果链接预览提示「请从本机工作台地址访问」，请将完整地址粘贴到浏览器地址栏打开。</li>
               <div className="help-table-wrap">
                 <table className="help-table">
                   <thead><tr><th scope="col">分组</th><th scope="col">类型</th><th scope="col">适合放什么</th></tr></thead>
@@ -103,10 +104,11 @@ export function HelpView() {
                     <tr><td>设计</td><td>页面设计稿、交互和适配说明。</td></tr>
                     <tr><td>模板</td><td>可复用的页面、组件或代码骨架。</td></tr>
                     <tr><td>参考</td><td>用于对照的案例、旧实现或相关说明。</td></tr>
-                    <tr><td rowSpan={2}>开发与联调</td><td>接口</td><td>接口契约、调用方式和数据示例。</td></tr>
+                    <tr><td rowSpan={3}>开发与联调</td><td>接口</td><td>接口契约、调用方式和数据示例。</td></tr>
                     <tr><td>开发约定</td><td>技术约束、项目规范和兼容范围。</td></tr>
                     <tr><td rowSpan={3}>验证与交付</td><td>测试</td><td>复现步骤、测试用例或测试数据。</td></tr>
                     <tr><td>验收</td><td>交付判定条件和验证结果。</td></tr>
+                    <tr><td>规范</td><td>需要遵循的编码、设计或协作标准。</td></tr>
                     <tr><td>发布与交付</td><td>发布方式、交付物及回滚说明。</td></tr>
                     <tr><td>其他</td><td>其他</td><td>以上都不合适时使用，也可以自定义类型。</td></tr>
                   </tbody>
