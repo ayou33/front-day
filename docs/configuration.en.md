@@ -38,7 +38,7 @@ Manage local CLIs in **Engines & APIs**. Front Day discovers CLIs from `PATH` an
 | GitHub Copilot | ACP-capable CLI via `copilot --acp --stdio` | `copilot login` |
 | OpenCode | `opencode acp` | `opencode auth login`, and configure available models in OpenCode |
 
-Entry points, installation guides, and status check commands are defined by the engine configuration. Codex uses the native App Server, while the other engines connect via the ACP SDK. [Engine Guide Configuration](../shared/engines.ts) · [Connection Implementation](../server/engine/connections.ts)
+Entry points, installation guides, and status check commands are defined by the engine configuration. Codex uses the native App Server, while the other engines connect via the ACP SDK. [Engine Guide Configuration](../shared/engines.ts) · [Connection Implementation](../server/executors/local/connections.ts)
 
 - If you are signed in via terminal but the health check fails, verify the OS user account, CLI path, and terminal launch environment. Codex uses `CODEX_HOME` from the launch environment; on Windows, when unset, it attempts to use `~/.codex` for the current user if present.
 - Leaving the model blank uses the CLI's default selection. Cursor also supports `Auto` and custom model IDs. Connection checks verify session startup and configuration handling; you can verify actual generation with a small task.

@@ -2,8 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Engine } from '../../shared/contracts.ts'
-import { findExecutable } from '../engine/launch.ts'
-import { EngineSession } from '../engine/session.ts'
+import { findExecutable } from '../executors/local/discovery.ts'
+import { EngineSession } from '../executors/local/session.ts'
 import { HttpError } from '../errors.ts'
 
 export async function generateLocalText(engine: Engine, excludedEnv: string[], input: string, instructions: string) {

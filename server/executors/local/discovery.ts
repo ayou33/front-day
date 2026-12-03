@@ -4,9 +4,9 @@ import { constants, statSync } from 'node:fs'
 import { delimiter, extname, isAbsolute, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { promisify } from 'node:util'
-import type { Engine } from '../../shared/contracts.ts'
-import { engineGuides } from '../../shared/engines.ts'
-import type { Launch } from '../processes.ts'
+import type { Engine } from '../../../shared/contracts.ts'
+import { engineGuides } from '../../../shared/engines.ts'
+import type { Launch } from '../../processes.ts'
 
 const runWindowsPowerShell = promisify(execFile)
 let codexDesktopCache: { expiresAt: number; result: Promise<string | null> } | undefined
@@ -59,17 +59,24 @@ async function locateWindowsCodexDesktop() {
   return result
 }
 
+const vendorDirectories: Partial<Record<Engine['provider'], () => string[]>> = {
+  cursor: () => process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, 'cursor-agent')] : [],
+}
+const vendorFallbacks: Partial<Record<Engine['provider'], () => Promise<string | null>>> = {
+  codex: locateWindowsCodexDesktop,
+}
+
 export async function findExecutable(engine: Engine) {
   const home = homedir()
   const dirs = [join(home, '.local', 'bin'), join(home, '.opencode', 'bin')]
   if (process.env.APPDATA) dirs.push(join(process.env.APPDATA, 'npm'))
   if (process.env.LOCALAPPDATA) {
     dirs.push(join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'))
-    if (engine.provider === 'cursor') dirs.push(join(process.env.LOCALAPPDATA, 'cursor-agent'))
+    dirs.push(...(vendorDirectories[engine.provider]?.() ?? []))
   }
   const executable = await locateExecutable(engine.executable ? [engine.executable] : engineGuides[engine.provider].commands, dirs)
-  if (executable || engine.executable || engine.provider !== 'codex' || process.platform !== 'win32') return executable
-  return locateWindowsCodexDesktop()
+  if (executable || engine.executable || process.platform !== 'win32') return executable
+  return vendorFallbacks[engine.provider]?.() ?? executable
 }
 
 export function codexProfile(excludeEnv: string[]) {

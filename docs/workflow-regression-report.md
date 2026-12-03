@@ -25,12 +25,12 @@
 | 优先级 | 上次回归发现 | 已落实与核对方式 |
 | --- | --- | --- |
 | P1 | 密钥显示已保存，认证和模型问题要等执行时才暴露。 | 增加手动连接检查，显示认证、模型或权限、配额、网络及服务异常。探测仅发送短测试消息。回归覆盖各类状态。 [配置界面](../src/catalog/ModelApisPanel.tsx) |
-| P1 | 任务启动前难以核对哪些资料会发送给厂商。 | 任务和上下文页标注初始发送、按需读取、已排除。可限制工作区工具，并按项目要素或本任务排除敏感资源。服务端阻止通过关联资源或其路径读取排除内容。回归核对初始提示词、索引与文件工具。 [执行范围](../shared/task-context.ts) · [API 工具](../server/model-api-session.ts) |
+| P1 | 任务启动前难以核对哪些资料会发送给厂商。 | 任务和上下文页标注初始发送、按需读取、已排除。可限制工作区工具，并按项目要素或本任务排除敏感资源。服务端阻止通过关联资源或其路径读取排除内容。回归核对初始提示词、索引与文件工具。 [执行范围](../shared/task-context.ts) · [API 工具](../server/executors/api/session.ts) |
 | P1 | 输出总结后执行可能完成，目标仍未验证或授权被拒绝。 | 阶段单独显示验收通过、未通过、受阻或未自动验收。可核对文件改动或绑定实际测试退出码，验收受阻或未通过的阶段暂停自动放行。回归覆盖文件改动、授权拒绝与测试。 [工作流](../server/run/workflow.ts) |
 | P2 | 迭代继承的项目背景与要素需切换页面核对。 | 迭代和任务上下文提供要素来源、适用阶段和同名异内容提示。保存后可核对阶段选用的要素。 [上下文范围](../src/ContextScope.tsx) |
 | P2 | 保存后资料变化在启动前缺少提示。 | 待开始任务展示新增、移除、更新的条目。预览及启动自动使用最新资料，保留初次保存快照并提醒核对自定义提示词。回归覆盖过期修订号及保留的原始快照。 [保存与启动](../server/run/workflow.ts) |
-| P2 | API 回复按整轮输出，多轮文件工具往返大。 | 流式显示回答，记录厂商上报的 token 与请求耗时，限制执行预算，压缩旧的大块工具结果。文件可分段读取，按行应用小补丁。用例覆盖多轮流式补丁和实际 token 合计。 [API 会话](../server/model-api-session.ts) · [DeepSeek](https://api-docs.deepseek.com/api/create-chat-completion/) · [OpenAI](https://developers.openai.com/api/docs/guides/streaming-responses) · [Claude](https://platform.claude.com/docs/en/build-with-claude/streaming) · [Gemini](https://ai.google.dev/api/generate-content) |
-| P2 | 授权卡只展示路径，人工需另开文件确认。 | 授权卡显示变更行和修改前后字节数。授权期间文件变更会使请求失效，模型重新读取并提交后才出现新差异。回归核对旧请求拒绝落盘与新请求落盘。 [文件授权](../server/model-api-session.ts) |
+| P2 | API 回复按整轮输出，多轮文件工具往返大。 | 流式显示回答，记录厂商上报的 token 与请求耗时，限制执行预算，压缩旧的大块工具结果。文件可分段读取，按行应用小补丁。用例覆盖多轮流式补丁和实际 token 合计。 [API 会话](../server/executors/api/session.ts) · [DeepSeek](https://api-docs.deepseek.com/api/create-chat-completion/) · [OpenAI](https://developers.openai.com/api/docs/guides/streaming-responses) · [Claude](https://platform.claude.com/docs/en/build-with-claude/streaming) · [Gemini](https://ai.google.dev/api/generate-content) |
+| P2 | 授权卡只展示路径，人工需另开文件确认。 | 授权卡显示变更行和修改前后字节数。授权期间文件变更会使请求失效，模型重新读取并提交后才出现新差异。回归核对旧请求拒绝落盘与新请求落盘。 [文件授权](../server/executors/api/session.ts) |
 | P2 | 浏览器定时全量拉取任务摘要。 | SQLite 保存精简摘要与查询索引，按续改链游标分页。可见项目页只拉最近任务，任务详情只拉当前续改链。回归覆盖分页归档与项目、迭代和搜索过滤。 [历史查询](../server/storage/index.ts) |
 | P3 | 厂商只能保存一组模型和密钥。 | 同厂商可分别命名、配置模型密钥与用途。保存任务继续记录执行器 ID 与当时的模型。回归验证同厂商独立密钥和用途校验。 [凭据存储](../server/storage/index.ts) |
 

@@ -12,7 +12,7 @@ import type { Preferences } from '../shared/preferences.ts'
 import { engineGuides, engineProviders } from '../shared/engines.ts'
 import { Store } from '../server/storage/index.ts'
 import { AccountSecrets } from '../server/secrets.ts'
-import { optimizePrompt } from '../server/prompts/model.ts'
+import { optimizePrompt } from '../server/executors/api/model.ts'
 import { defaultPromptOptimizer, optimizerProviderOptions, promptOptimizerProviders } from '../shared/prompt-optimizer.ts'
 import { harness, serve, stage, waitForRun } from './support.ts'
 

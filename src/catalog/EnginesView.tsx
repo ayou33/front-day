@@ -92,7 +92,7 @@ function EngineRow({ engine, local, projectId, refresh, onEdit, onDelete }: {
   const health = check && check !== 'loading' && 'installed' in check ? check : undefined
   const guide = engineGuides[engine.provider]
   const executable = health?.executable ?? local?.executable
-  const authExecutable = engine.provider === 'claude' ? health?.authExecutable : executable
+  const authExecutable = guide.authExecutable ? health?.authExecutable : executable
   const codexHome = health?.codexHome ?? local?.codexHome
   const diagnostics = health && [
     { name: 'CLI', label: health.installed ? '已找到' : '未找到', tone: health.installed ? 'ready' : 'missing' },
@@ -107,7 +107,7 @@ function EngineRow({ engine, local, projectId, refresh, onEdit, onDelete }: {
     <div className="list-row engine-row"><div className="list-icon"><Terminal size={17} /></div><div className="list-description">
       <strong><span>{engine.name}</span>{engine.name !== guide.name && <span className="chip">{guide.name}</span>}
         <span className={`engine-badge engine-tone-${status}`} role="status"><Icon size={14} aria-hidden="true" />{label}</span></strong>
-      <div className="ellipsis muted">{engine.provider === 'cursor' && engine.model.toLowerCase() === 'auto' ? 'Auto' : engine.model || 'CLI 默认模型'} · {modes[engine.mode]} · {executable ? '已发现本机 CLI' : engine.executable || '自动查找 CLI'}</div></div>
+      <div className="ellipsis muted">{guide.model === 'cursor' && engine.model.toLowerCase() === 'auto' ? 'Auto' : engine.model || 'CLI 默认模型'} · {modes[engine.mode]} · {executable ? '已发现本机 CLI' : engine.executable || '自动查找 CLI'}</div></div>
       <div className="action-row engine-actions">
         <button className="button compact" disabled={status === 'loading'} onClick={() => { void inspect() }}>{status === 'loading' ? '检查中…' : '检查连接'}</button>
         <ItemActions name={engine.name} onEdit={onEdit} onDelete={onDelete} />
@@ -173,7 +173,7 @@ export function EnginesView({ catalog, refresh }: Props) {
       </Field>
       <Field label="CLI 路径或命令名" detail={`留空时自动查找。${editingGuide.setup}`}><input className="mono" placeholder={editingGuide.commands[0]} value={engineEdit.executable} onChange={event => setEngineEdit({ ...engineEdit, executable: event.target.value })} /></Field>
       <ExternalLink href={editingGuide.docs}>安装与连接文档</ExternalLink>
-      {engineEdit.provider === 'cursor' ? <CursorModelField model={engineEdit.model} onChange={model => setEngineEdit({ ...engineEdit, model })} />
+      {editingGuide.model === 'cursor' ? <CursorModelField model={engineEdit.model} onChange={model => setEngineEdit({ ...engineEdit, model })} />
         : <Field label="模型 ID" detail="留空使用引擎默认模型。"><input className="mono" value={engineEdit.model} onChange={event => setEngineEdit({ ...engineEdit, model: event.target.value })} /></Field>}
     </Editor>}
   </>

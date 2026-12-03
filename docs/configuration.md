@@ -38,7 +38,7 @@
 | GitHub Copilot | 支持 ACP 的 CLI，使用 `copilot --acp --stdio` | `copilot login` |
 | OpenCode | `opencode acp` | `opencode auth login`，并在 OpenCode 中配置可用模型 |
 
-入口、安装指引和状态检查命令由引擎配置定义。Codex 使用原生 App Server，其余引擎通过 ACP SDK 连接。[引擎指引配置](../shared/engines.ts) · [连接实现](../server/engine/connections.ts)
+入口、安装指引和状态检查命令由引擎配置定义。Codex 使用原生 App Server，其余引擎通过 ACP SDK 连接。[引擎指引配置](../shared/engines.ts) · [连接实现](../server/executors/local/connections.ts)
 
 - 终端已登录但检查失败时，核对系统账户、CLI 路径和启动终端的环境。Codex 使用启动环境中配置的 `CODEX_HOME`，Windows 上未设置时会尝试使用当前用户已有的 `~/.codex`。
 - 模型留空时沿用 CLI 的选择。Cursor 还支持 Auto 和自定义模型 ID。连接检查可验证会话建立和配置应用，实际生成能力可以用小任务确认。

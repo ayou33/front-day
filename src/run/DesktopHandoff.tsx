@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Clipboard, ExternalLink } from 'lucide-react'
-import { terminalStatuses } from '../../shared/contracts.ts'
+import { isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
+import { engineCapabilities } from '../../shared/engines.ts'
 import type { Attempt, Run } from '../../shared/contracts.ts'
 import { request } from '../api.ts'
 import { Dialog, ErrorLine, Field, message } from '../ui.tsx'
@@ -10,7 +11,7 @@ export function DesktopHandoff({ run, stageIndex, attempt }: { run: Run; stageIn
   const [error, setError] = useState('')
   const [manualCopy, setManualCopy] = useState('')
   const stage = run.stages[stageIndex]
-  const thread = stage.engine?.provider === 'codex' && terminalStatuses.has(run.status)
+  const thread = stage.engine && !isApiExecutor(stage.engine) && engineCapabilities(stage.engine.provider).desktopHandoff && terminalStatuses.has(run.status)
     ? attempt?.sessionId : undefined
   const url = thread && /^[a-z0-9_-]{1,128}$/i.test(thread) && thread !== 'new' && /Windows|Macintosh/.test(navigator.userAgent)
     ? `codex://threads/${thread}` : undefined

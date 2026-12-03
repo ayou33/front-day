@@ -1,4 +1,5 @@
 import { isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
+import { engineCapabilities } from '../../shared/engines.ts'
 import type { Conversation, ConversationBranch, ConversationTurn, Run, StageSnapshot } from '../../shared/contracts.ts'
 import { sessionFrom, splitHandoff } from '../../shared/continuations.ts'
 import { sameSessionEngine } from './continuation-context.ts'
@@ -40,7 +41,7 @@ export function conversationTurns(store: Store, run: Run): ConversationTurn[] {
     if (!attempt || (stage.kind !== 'agent' && !stage.analyzeTest)) continue
     const engine = stage.engine && store.getExecutor(stage.engine.id)
     const allowFork = !run.templateName && run.stages.length === 1 && !!attempt.sessionId && !run.archivedAt
-      && (run.status === 'succeeded' || run.status === 'interrupted') && !!engine && !isApiExecutor(engine) && engine.provider === 'codex'
+      && (run.status === 'succeeded' || run.status === 'interrupted') && !!engine && !isApiExecutor(engine) && engineCapabilities(engine.provider).fork
     const evidence = { files: attempt.fileChanges?.total, test: attempt.test && { code: attempt.test.code, ms: attempt.test.ms } }
     const current = [...recorded.values()].filter(turn => turn.stage === stageIndex && turn.attempt === attempt.number)
     if (current.length) {

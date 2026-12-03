@@ -1,8 +1,7 @@
-import type { Interaction, Provider } from '../../shared/contracts.ts'
-import { engineGuides } from '../../shared/engines.ts'
-import { HttpError } from '../errors.ts'
-import { array, object, string } from '../rpc.ts'
-import type { JsonObject, RpcId } from '../rpc.ts'
+import type { Interaction } from '../../../shared/contracts.ts'
+import { HttpError } from '../../errors.ts'
+import { array, object, string } from '../../rpc.ts'
+import type { JsonObject, RpcId } from '../../rpc.ts'
 
 const codexDecisions: Record<string, string> = { accept: '本次允许', acceptForSession: '本会话允许', decline: '拒绝', cancel: '取消' }
 const acpDecisions: Record<string, string> = { allow_once: '本次允许', allow_always: '始终允许', reject_once: '本次拒绝', reject_always: '始终拒绝' }
@@ -37,7 +36,7 @@ function approvalFields(...entries: [label: string, value: unknown, code?: boole
   return entries.flatMap(([label, value, code]) => typeof value === 'string' && value.trim() ? [{ label, value, code }] : [])
 }
 
-export function toInteraction(provider: Provider, method: string, p: JsonObject, id: string): InteractionRequest | null {
+export function toInteraction(name: string, method: string, p: JsonObject, id: string): InteractionRequest | null {
   const approval = (title: string, detail: string, choices: NonNullable<Interaction['choices']>,
     response: (choice: string) => JsonObject, cancel: JsonObject, presentation?: Pick<Interaction, 'fields' | 'raw'>, auto?: InteractionRequest['auto']) => ({
     interaction: { id, type: 'approval' as const, title, detail, choices, ...presentation },
@@ -51,7 +50,7 @@ export function toInteraction(provider: Provider, method: string, p: JsonObject,
     const tool = object(p.toolCall)
     const input = object(tool.rawInput)
     const paths = array(tool.locations).map(location => string(object(location).path)).filter(Boolean).join('\n')
-    return approval(`${engineGuides[provider].name} 权限请求`, string(tool.title) || 'Agent 请求执行工具操作', choices,
+    return approval(`${name} 权限请求`, string(tool.title) || 'Agent 请求执行工具操作', choices,
       optionId => ({ outcome: { outcome: 'selected', optionId } }), { outcome: { outcome: 'cancelled' } }, {
         fields: approvalFields(['命令', string(input.command ?? input.cmd), true], ['涉及路径', paths || string(input.path ?? input.filePath), true], ['访问地址', input.url, true]),
         raw: JSON.stringify(tool, null, 2),

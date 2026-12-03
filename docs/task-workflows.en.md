@@ -39,7 +39,7 @@ Built-in templates are seeded on initial setup. A one-time migration updates tem
 ## Provider APIs and Prompt Optimization
 
 - For provider API tasks, you can inspect the context delivery scope in **New Task** and **Task Context**. **Allow Provider API to access project workspace** on a project controls workspace tools, and individual resources can be set to auto-handle, on-demand read only, or exclude. Manually written goals and prompt bodies are sent verbatim. [Context Scope Rules](../shared/task-context.ts)
-- Built-in API tools support chunked file reading, reading linked resources, and requesting line-patch approvals. Approval cards show file diffs and byte counts; if a file changes while waiting, it must be re-read and approval requested again. Task details display provider-reported tokens, duration, and budget. [API Session Implementation](../server/model-api-session.ts)
+- Built-in API tools support chunked file reading, reading linked resources, and requesting line-patch approvals. Approval cards show file diffs and byte counts; if a file changes while waiting, it must be re-read and approval requested again. Task details display provider-reported tokens, duration, and budget. [API Session Implementation](../server/executors/api/session.ts)
 - Once enabled in **Settings → Prompt Optimization**, you can optimize the goal and type when creating a task, or optimize a stage's prompt body before a task starts. Each prompt body supports up to 12,000 characters, and suggestions are applied after confirmation. Optimizing a stage prompt may send any project context included in it. Optimization via a local engine runs a read-only session in a temporary directory and auto-denies tool permission requests.
 
 ## Follow-Ups and Handoff

@@ -1,7 +1,7 @@
 import { engineGuides, engineProviders } from '../../shared/engines.ts'
 import { legacyIterationElements } from '../../shared/context.ts'
 import type { Iteration, IterationSnapshot, Run, RunEvent } from '../../shared/contracts.ts'
-import { isCursorExecutionError } from '../engine/output.ts'
+import { isCursorExecutionError } from '../executors/local/output.ts'
 import { builtinTemplates, frontendDelivery, isLegacyBuiltinTemplate } from '../seed.ts'
 import type { Store } from './index.ts'
 import { parse } from './parse.ts'

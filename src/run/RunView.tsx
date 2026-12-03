@@ -6,7 +6,7 @@ import type { Catalog, ContextDifference, Conversation, Run, RunRecord } from '.
 import { apiTaskLimits } from '../../shared/prompt-optimizer.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { request, runAction } from '../api.ts'
-import { approvalLabels } from '../../shared/engines.ts'
+import { approvalLabels, engineCapabilities } from '../../shared/engines.ts'
 import { ApprovalOptions, Check, dateTime, Empty, ErrorLine, formatDuration, message, Status } from '../ui.tsx'
 import { InteractionCard } from './InteractionCard.tsx'
 import { FileChanges } from './FileChanges.tsx'
@@ -193,7 +193,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const activeTurn = actionable && latestTurn?.name === 'started' ? latestTurn.seq : undefined
   const nextGuidanceAvailable = actionable && (status === 'waiting_stage' || activeTurn !== undefined)
   const currentGuidanceUnavailable = !activeTurn ? '当前没有执行中的轮次。'
-    : liveStage.engine?.provider !== 'codex' ? '当前执行器不支持追加到本轮。可切换为「下一轮处理」。' : undefined
+    : !liveStage.engine || isApiExecutor(liveStage.engine) || !engineCapabilities(liveStage.engine.provider).steer ? '当前执行器不支持追加到本轮。可切换为「下一轮处理」。' : undefined
   const executionState = acceptanceFailed ? 'failed' : status
   const processing = status === 'running' || status === 'stopping'
   const waiting = ['waiting_approval', 'waiting_input', 'waiting_stage', 'queued'].includes(status)

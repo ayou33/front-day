@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import type { AgentPromptPreview, ContextDifference, Iteration, Project, Resource, Run, RunGroup, RunPage } from '../shared/contracts.ts'
 import type { ModelApiHealth, ModelApiProfile } from '../shared/prompt-optimizer.ts'
-import { readModelStream } from '../server/prompts/stream.ts'
+import { readModelStream } from '../server/executors/api/stream.ts'
+import { apiTransports } from '../server/executors/api/transports/index.ts'
 import { harness, serve, stage, waitForRun } from './support.ts'
 
 const mock = new URL('./fixtures/model-fetch.ts', import.meta.url)
@@ -33,7 +34,7 @@ test('多种流式协议保留正文增量，并只汇总厂商上报的用量',
       for (let index = 0; index < data.length; index += 7) controller.enqueue(data.subarray(index, index + 7))
       controller.close()
     } })
-    assert.deepEqual(await readModelStream(provider, body, text => chunks.push(text)),
+    assert.deepEqual(await readModelStream(apiTransports[provider], body, text => chunks.push(text)),
       { text: '答复', usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 } })
     assert.deepEqual(chunks, ['答', '复'])
   }

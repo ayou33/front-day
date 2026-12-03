@@ -1,34 +1,25 @@
-import type { Engine, EventKind, Interaction } from '../../shared/contracts.ts'
-import type { GoalImageContent } from '../../shared/goal-images.ts'
-import type { ApprovalMode } from '../../shared/engines.ts'
-import { acpAuthRequired, codexAuth, connectEngine, initializeEngine } from './connections.ts'
-import { engineLaunch } from './launch.ts'
+import type { Engine } from '../../../shared/contracts.ts'
+import type { GoalImageContent } from '../../../shared/goal-images.ts'
+import type { ApprovalMode } from '../../../shared/engines.ts'
+import { engineGuides, engineTransports } from '../../../shared/engines.ts'
+import { HttpError } from '../../errors.ts'
+import { array, object, RpcTimeoutError, string } from '../../rpc.ts'
+import type { EngineRpc, JsonObject, RpcId } from '../../rpc.ts'
+import { engineLaunch } from './discovery.ts'
 import { interactionId, toInteraction } from './interactions.ts'
 import type { Pending } from './interactions.ts'
-import { isCursorExecutionError } from './output.ts'
-import { openAcpSession, openCodexThread } from './session-setup.ts'
-import { HttpError } from '../errors.ts'
-import { array, object, RpcTimeoutError, string } from '../rpc.ts'
-import type { EngineRpc, JsonObject, RpcId } from '../rpc.ts'
-
-export type EngineHooks = {
-  emit: (kind: EventKind, name: string, data: unknown) => void
-  request: (interaction: Interaction) => void
-  resolved: (id: string) => void
-}
-type ActiveTurn = {
-  key: string; id: string; output: string; partial: string; final: boolean
-  started?: Promise<JsonObject>
-  done: ReturnType<typeof Promise.withResolvers<string>>
-}
+import { acpAuthRequired } from './transports/acp.ts'
+import { codexAuth } from './transports/codex.ts'
+import { localTransports } from './transports/index.ts'
+import type { EngineHooks, LocalTransport, Turn } from './types.ts'
 
 export class EngineSession {
   private rpc: EngineRpc
-  private acp: boolean
+  private transport: LocalTransport
   private acceptsImages = false
   private sentImages = false
   private waiting = new Map<string, Pending>()
-  private active?: ActiveTurn
+  private active?: Turn
   private model = ''
   private turnNumber = 0
   private loadingHistory = false
@@ -48,8 +39,8 @@ export class EngineSession {
     this.hooks = hooks
     this.sessionWaitSeconds = sessionWaitSeconds
     this.approvalMode = config.approvalMode ?? 'manual'
-    this.acp = config.provider !== 'codex'
-    this.rpc = connectEngine(config.provider, engineLaunch(config.provider, executable, cwd, excludeEnv),
+    this.transport = localTransports[engineTransports[config.provider]]
+    this.rpc = this.transport.connect(engineLaunch(config.provider, executable, cwd, excludeEnv), engineGuides[config.provider].args,
       (method, params, id) => this.receive(method, params, id), text => hooks.emit('native', 'stderr', { text }),
       id => this.resolveRequest(interactionId(id)))
     void this.rpc.done.then(result => {
@@ -64,26 +55,26 @@ export class EngineSession {
     signal.addEventListener('abort', abort, { once: true })
     try {
       signal.throwIfAborted()
-      const init = await initializeEngine(this.rpc, this.config.provider)
+      const init = await this.transport.initialize(this.rpc, this.config.name)
       const seconds = this.sessionWaitSeconds
-      const requestSession = seconds === undefined ? undefined
+      const request = seconds === undefined ? undefined
         : (method: string, params: JsonObject) => this.requestSession(method, params, seconds, signal)
-      if (this.acp) {
-        this.acceptsImages = object(object(init.agentCapabilities).promptCapabilities).image === true
+      if (this.transport.id === 'acp') {
+        this.acceptsImages = this.transport.acceptsImages(init)
         if (forkTurnId) throw new Error('当前引擎尚未接入指定轮次的分支')
         this.loadingHistory = !!resumeId
-        this.sessionId = await openAcpSession(this.rpc, this.config, this.cwd, init, resumeId, requestSession)
+        this.sessionId = (await this.transport.open(this.rpc, this.config, this.cwd, init, { resumeId, request })).id
         this.loadingHistory = false
       } else {
         const account = await this.rpc.call('account/read', { refreshToken: false })
         if (codexAuth(account) === 'required') throw new Error('当前 Codex CLI 会话尚未登录。请在「引擎」核对路径和登录方式。')
-        const session = await openCodexThread(this.rpc, this.config, this.cwd, resumeId, false, forkTurnId, requestSession)
+        const session = await this.transport.open(this.rpc, this.config, this.cwd, init, { resumeId, forkTurnId, request })
         this.sessionId = session.id
-        this.model = session.model
+        this.model = session.model ?? ''
       }
       signal.throwIfAborted()
     } catch (error) {
-      if (this.acp && acpAuthRequired(error)) throw this.authenticationError()
+      if (this.transport.id === 'acp' && acpAuthRequired(error)) throw this.authenticationError()
       throw error
     } finally { this.loadingHistory = false; signal.removeEventListener('abort', abort) }
   }
@@ -115,51 +106,35 @@ export class EngineSession {
 
   async prompt(text: string, images: GoalImageContent[] = []) {
     if (this.closed || this.active) throw new Error('Agent 会话当前无法启动对话')
-    if (images.length && this.acp && !this.acceptsImages) throw new Error(`${this.config.name} 不支持图片输入，请选择支持图片的执行器`)
+    if (images.length && this.transport.id === 'acp' && !this.acceptsImages) throw new Error(`${this.config.name} 不支持图片输入，请选择支持图片的执行器`)
     if (images.length) this.sentImages = true
-    const turn: ActiveTurn = { key: `turn-${++this.turnNumber}`, id: '', output: '', partial: '', final: false, done: Promise.withResolvers<string>() }
+    const turn: Turn = { key: `turn-${++this.turnNumber}`, id: '', output: '', partial: '', final: false, done: Promise.withResolvers<string>() }
     this.active = turn
     this.lastNativeTurnId = undefined
     void turn.done.promise.catch(() => {})
-    const input = [{ type: 'text', text }, ...images.map(({ data, mimeType }) => this.acp
+    const input = [{ type: 'text', text }, ...images.map(({ data, mimeType }) => this.transport.id === 'acp'
       ? { type: 'image', data, mimeType } : { type: 'image', url: `data:${mimeType};base64,${data}` })]
     try {
-      if (this.acp) {
-        const result = await this.rpc.call('session/prompt', { sessionId: this.sessionId, prompt: input }, 0)
-        this.hooks.emit('native', 'session/prompt:result', result)
-        if (result.stopReason !== 'end_turn') throw new Error(`${this.config.name} 停止 · ${string(result.stopReason) || '未知原因'}`)
-        const output = (turn.partial || turn.output).trim()
-        if (this.config.provider === 'cursor' && isCursorExecutionError(output)) {
-          throw new Error(output)
-        }
-        return output
-      }
-      turn.started = this.rpc.call('turn/start', {
-        threadId: this.sessionId, input,
-        ...(this.config.mode === 'plan' && this.model ? { collaborationMode: { mode: 'plan', settings: {
-          model: this.model, reasoning_effort: null, developer_instructions: null,
-        } } } : {}),
-      })
-      const result = await turn.started
-      turn.id ||= string(object(result.turn).id)
-      return await turn.done.promise
+      return await this.transport.submit(this.rpc, {
+        provider: this.config.provider, name: this.config.name, sessionId: this.sessionId,
+        model: this.model, mode: this.config.mode, turn, emit: this.hooks.emit,
+      }, input)
     } catch (error) {
-      if (this.acp && acpAuthRequired(error)) throw this.authenticationError()
+      if (this.transport.id === 'acp' && acpAuthRequired(error)) throw this.authenticationError()
       throw error
     } finally {
-      if (!this.acp) this.lastNativeTurnId = turn.id || undefined
+      if (this.transport.id !== 'acp') this.lastNativeTurnId = turn.id || undefined
       this.active = undefined
       this.clearRequests()
     }
   }
 
-  get canSteer() { return !this.acp && !!this.active?.id }
+  get canSteer() { return this.transport.capabilities.steer && !!this.active?.id }
   async steer(text: string) {
     if (!this.canSteer) return false
     const turn = this.active!
     try {
-      const result = await this.rpc.call('turn/steer', { threadId: this.sessionId, expectedTurnId: turn.id, input: [{ type: 'text', text }] })
-      return result.turnId === turn.id
+      return await this.transport.steer(this.rpc, this.sessionId, turn, text)
     } catch (error) {
       if (this.active !== turn) return false
       throw error
@@ -170,14 +145,12 @@ export class EngineSession {
     if (this.closed) return
     for (const request of this.waiting.values()) this.rpc.reply(request.wireId, request.cancel)
     this.clearRequests()
-    if (this.acp) {
-      await this.rpc.notify('session/cancel', { sessionId: this.sessionId })
+    if (this.transport.id === 'acp') {
+      await this.transport.interrupt(this.rpc, this.sessionId)
       return
     }
     const turn = this.active
-    if (!turn) return
-    const turnId = turn.id || string(object((await turn.started)?.turn).id)
-    if (this.active === turn && turnId) await this.rpc.call('turn/interrupt', { threadId: this.sessionId, turnId }, 2000)
+    if (turn) await this.transport.interrupt(this.rpc, this.sessionId, turn, () => this.active === turn)
   }
 
   close() { return this.rpc.close() }
@@ -245,7 +218,7 @@ export class EngineSession {
     this.hooks.emit('native', method, params)
     if (wireId !== undefined) {
       const id = interactionId(wireId)
-      const request = toInteraction(this.config.provider, method, params, id)
+      const request = toInteraction(engineGuides[this.config.provider].name, method, params, id)
       if (!request) { this.rpc.unsupported(wireId); return }
       const pending = { ...request, wireId }
       this.waiting.set(id, pending)
@@ -255,60 +228,6 @@ export class EngineSession {
     if (method === 'serverRequest/resolved' && (typeof params.requestId === 'number' || typeof params.requestId === 'string')) {
       this.resolveRequest(interactionId(params.requestId))
     }
-    if (this.acp) this.receiveAcp(method, params)
-    else this.receiveCodex(method, params)
-  }
-
-  private receiveAcp(method: string, params: JsonObject) {
-    const turn = this.active
-    if (method === 'session/update') {
-      const update = object(params.update)
-      const type = string(update.sessionUpdate)
-      if (type === 'agent_message_chunk' && turn) {
-        const text = string(object(update.content).text)
-        turn.partial += text
-        if (text) this.hooks.emit('agent_text', type, { id: turn.key, text })
-      } else {
-        if (type === 'tool_call' && turn?.partial.trim()) { turn.output = turn.partial; turn.partial = '' }
-        this.hooks.emit('agent_item', type || method, update)
-      }
-    } else if (['cursor/update_todos', 'cursor/task', 'cursor/generate_image'].includes(method)) {
-      this.hooks.emit('agent_item', method, params)
-    }
-  }
-
-  private receiveCodex(method: string, params: JsonObject) {
-    const turn = this.active
-    if (params.threadId && params.threadId !== this.sessionId) return
-    if (turn && (method === 'turn/started' || method === 'turn/completed')) {
-      const data = object(params.turn)
-      const id = string(data.id)
-      if (turn.id && id !== turn.id) return
-      turn.id ||= id
-      if (method === 'turn/completed') {
-        if (data.status === 'completed') turn.done.resolve((turn.output || turn.partial).trim())
-        else turn.done.reject(new Error(string(object(data.error).message) || `Codex 停止 · ${string(data.status)}`))
-      }
-    }
-    if (method === 'item/agentMessage/delta' && turn) {
-      const text = string(params.delta)
-      turn.partial += text
-      this.hooks.emit('agent_text', method, { id: params.itemId ?? turn.key, text })
-    }
-    if (method === 'item/completed' || method === 'item/started') {
-      const item = object(params.item)
-      if (item.type === 'agentMessage' && method === 'item/completed') {
-        if (turn && (!turn.final || item.phase === 'final_answer')) {
-          turn.output = string(item.text)
-          turn.final = item.phase === 'final_answer'
-        }
-        this.hooks.emit('agent_text', method, { id: item.id, text: item.text, replace: true })
-      } else if (item.type !== 'agentMessage' && item.type !== 'userMessage') {
-        this.hooks.emit('agent_item', method, item)
-      }
-    }
-    if (['item/commandExecution/outputDelta', 'item/fileChange/outputDelta', 'turn/diff/updated', 'turn/plan/updated', 'error'].includes(method)) {
-      this.hooks.emit('agent_item', method, params)
-    }
+    this.transport.receive(this.active, this.sessionId, method, params, this.hooks.emit)
   }
 }

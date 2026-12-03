@@ -4,7 +4,7 @@ import type { ContextDifference, ContextSnapshot, Dispatch, Engine, Project, Run
 import { taskElements, taskTypeLabel } from '../../shared/context.ts'
 import { sessionFrom } from '../../shared/continuations.ts'
 import type { Preferences } from '../../shared/preferences.ts'
-import { checkEngine } from '../engine/connections.ts'
+import { checkEngine } from '../executors/local/connections.ts'
 import { HttpError } from '../errors.ts'
 import type { Store } from '../storage/index.ts'
 
