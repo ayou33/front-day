@@ -20,6 +20,24 @@ test('流式片段按消息合并，最终消息替换同 id 的片段', () => {
   assert.equal(frames[3].text, '报名表单已完成')
 })
 
+test('自动授权记录保留在时间线中，同一条 Agent 正文保持连续', () => {
+  const frames = timeline([
+    event(1, 'agent_text', { id: 'turn-1', text: 'F' }, 'agent_message_chunk'),
+    event(2, 'system', { text: 'Cursor 权限请求' }, '自动允许授权'),
+    event(3, 'agent_text', { id: 'turn-1', text: 'igma' }, 'agent_message_chunk'),
+    event(4, 'system', { text: 'Cursor 权限请求' }, '自动拒绝授权'),
+    event(5, 'agent_text', { id: 'turn-1', text: ' MCP 已确认可用。' }, 'agent_message_chunk'),
+    event(6, 'agent_item', { toolCallId: 't1' }, 'tool_call'),
+    event(7, 'agent_text', { id: 'turn-1', text: '工具调用后的输出' }, 'agent_message_chunk'),
+    event(8, 'turn', {}, 'started'),
+    event(9, 'agent_text', { id: 'turn-1', text: '新一轮输出' }, 'agent_message_chunk'),
+  ])
+  assert.deepEqual(frames.map(frame => frame.id), [1, 2, 4, 6, 7, 9])
+  assert.equal(frames[0].text, 'Figma MCP 已确认可用。')
+  assert.equal(frames[1].title, '自动允许授权')
+  assert.equal(frames[2].title, '自动拒绝授权')
+})
+
 test('连续的思考分片会合并为一条思考摘要，跨工具调用时保持时序分段', () => {
   const frames = timeline([
     event(1, 'agent_item', { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '先查看' } }, 'agent_thought_chunk'),

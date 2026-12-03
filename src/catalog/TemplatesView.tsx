@@ -28,7 +28,7 @@ export function TemplatesView({ catalog, refresh }: Props) {
           <ItemActions name={template.name} onEdit={() => setEdit(template)} onDelete={() => remove('templates', template.id, refresh)} /></div>
         <div className="template-flow">{template.stages.map((stage, index) => <div className="template-step" key={index}>
           <div className="list-icon">{stage.kind === 'test' ? <FlaskConical size={16} /> : <Braces size={16} />}</div>
-          <div><strong>{stage.name}</strong><small>{stage.kind === 'test' ? '测试命令' : 'Agent'} · {stage.advance === 'manual' && index < template.stages.length - 1 ? '人工放行' : '自动'}</small></div>
+          <div><strong>{stage.name}</strong><small>{stage.kind === 'test' ? '测试命令' : stage.mode ? modes[stage.mode] : '沿用引擎模式'}{index < template.stages.length - 1 && (stage.advance === 'manual' ? ' · 人工放行' : ' · 自动继续')}</small></div>
           {index < template.stages.length - 1 && <ArrowRight size={16} className="flow-arrow" />}
         </div>)}</div>
       </section>)}
@@ -36,7 +36,7 @@ export function TemplatesView({ catalog, refresh }: Props) {
     </div>
     {edit && <Editor kind="templates" value={edit} close={() => setEdit(null)} refresh={refresh} title={edit.id ? '编辑流水线模板' : '新建流水线模板'} wide
       prepare={() => ({ ...edit, stages: edit.stages.map(stage => ({ ...stage, testCommand: stage.kind === 'test' || stage.acceptance === 'test' ? commandOrNull(stage.testCommand) : null,
-        acceptance: stage.kind === 'agent' ? stage.acceptance : undefined })) })}>
+        acceptance: stage.kind === 'agent' ? stage.acceptance : undefined, delegate: stage.kind === 'agent' ? stage.delegate : undefined })) })}>
       <Field label="模板名称"><input required value={edit.name} onChange={event => setEdit({ ...edit, name: event.target.value })} /></Field>
       <Field label="模板说明"><input value={edit.description} onChange={event => setEdit({ ...edit, description: event.target.value })} /></Field>
       {edit.stages.map((stage, index) => <fieldset className="stage-editor" key={index}>
@@ -62,6 +62,9 @@ export function TemplatesView({ catalog, refresh }: Props) {
           </select></Field>{stage.kind === 'agent' && <Field label="运行模式"><select value={stage.mode} onChange={event => changeStage(index, { mode: event.target.value as Stage['mode'] })}>
             <option value="">沿用引擎设置</option>{Object.entries(modes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></Field>}</div>
+          {stage.kind === 'agent' && <Check checked={stage.delegate === true} onChange={checked => changeStage(index, { delegate: checked ? true : undefined })}>
+            本机引擎支持时，按需委派子 Agent
+          </Check>}
           <Field label="阶段提示词"><textarea rows={3} value={stage.prompt} onChange={event => changeStage(index, { prompt: event.target.value })} /></Field>
           <Check checked={stage.allResources} onChange={allResources => changeStage(index, { allResources })}>使用任务所属项目和迭代的全部要素</Check>
           {!stage.allResources && <div className="resource-options">{catalog.resources.length ? catalog.resources.map(resource => <Check key={resource.id} checked={stage.resourceIds.includes(resource.id)} onChange={checked =>

@@ -183,8 +183,8 @@ export class EngineSession {
     if (!this.canSteer) return false
     const turn = this.active!
     try {
-      await this.rpc.call('turn/steer', { threadId: this.sessionId, expectedTurnId: turn.id, input: [{ type: 'text', text }] })
-      return true
+      const result = await this.rpc.call('turn/steer', { threadId: this.sessionId, expectedTurnId: turn.id, input: [{ type: 'text', text }] })
+      return result.turnId === turn.id
     } catch (error) {
       if (this.active !== turn) return false
       throw error

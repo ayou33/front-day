@@ -4,12 +4,29 @@ import { goalImageTypes, maxGoalImageBytes, maxGoalImages } from './goal-images.
 import { approvalModes, engineProviders } from './engines.ts'
 import { continuationModes } from './continuations.ts'
 import { planMarkLabelMax, planMarkStyles, planStatuses } from './plans.ts'
+import { runFollowupMaxLength } from './contracts.ts'
+import { agentGuideModes, agentGuideTextLimit } from './agent-guides.ts'
 const modes = ['agent', 'plan', 'ask'] as const
 const name = z.string().trim().min(1, '请输入名称').max(150)
 export const runTitleSchema = z.object({ title: name })
+export const runFollowupSchema = z.object({
+  text: z.string().trim().min(1, '请输入引导指令').max(runFollowupMaxLength),
+  delivery: z.enum(['current', 'next']).optional(),
+  target: z.object({ stageIndex: z.number().int().nonnegative(), attempt: z.number().int().positive(),
+    turn: z.number().int().positive().optional() }).optional(),
+})
 const id = z.string().min(1).max(100)
 const path = z.string().trim().min(1).max(1000).refine(value => !value.includes('\0'))
 const notes = z.string().max(100_000)
+const agentGuideOptions = {
+  mode: z.enum(agentGuideModes),
+  share: z.enum(['local', 'shared']).default('shared'),
+}
+export const agentGuideWriteSchema = z.union([
+  z.object({ ...agentGuideOptions, text: z.string().trim().min(1, '请输入 Agent 指引').max(agentGuideTextLimit), path: z.never().optional() }),
+  z.object({ ...agentGuideOptions, path, text: z.never().optional() }),
+]).nullable()
+const agentGuide = agentGuideWriteSchema.optional()
 const projectContext = z.object({ scope: notes, conventions: notes, constraints: notes, validation: notes }).partial()
 const taskContext = z.object({ scope: notes, requirements: notes, constraints: notes, references: notes, output: notes }).partial()
 export const agentPromptWriteSchema = z.object({
@@ -22,7 +39,7 @@ const planDateFields = z.object({ startDate: planDateSchema, endDate: planDateSc
 export const planDatePatchSchema = planDateFields.partial().refine(dates => dates.startDate || dates.endDate, '请填写要修改的起止日期')
 export const planDatesSchema = planDateFields
   .refine(item => item.startDate <= item.endDate, { path: ['endDate'], message: '结束日期不能早于开始日期' })
-export const iterationWriteSchema = z.object({ projectId: id, name, description: notes.default('') })
+export const iterationWriteSchema = z.object({ projectId: id, name, description: notes.default(''), agentGuide })
 export const iterationActionSchema = z.enum(['activate', 'archive', 'restore'])
 export const projectActionSchema = z.enum(['archive', 'restore'])
 
@@ -33,7 +50,7 @@ export const configSchemas = {
     style: z.enum(planMarkStyles), color: z.string().regex(/^#[0-9a-f]{6}$/i, '请选择有效的标记颜色'), notes: notes.optional(),
   })) }),
   projects: z.object({ name, directory: path, description: notes.default(''), context: projectContext.optional(), apiFiles: z.boolean().optional(),
-    testCommand: testCommand.nullable().default(null), archivedAt: z.iso.datetime().optional() }),
+    testCommand: testCommand.nullable().default(null), archivedAt: z.iso.datetime().optional(), agentGuide }),
   iterations: iterationWriteSchema.extend({ active: z.boolean().optional(), archivedAt: z.iso.datetime().optional() }),
   resources: z.object({
     projectId: id, iterationId: id.optional(), name, category: name, kind: z.enum(['url', 'text', 'file']),
@@ -51,6 +68,7 @@ export const configSchemas = {
   }),
   templates: z.object({ name, description: notes, stages: z.array(z.object({
     name, kind: z.enum(['agent', 'test']), prompt: notes, engineId: z.string(), mode: z.enum(['', ...modes]).default(''),
+    delegate: z.literal(true).optional(),
     resourceIds: z.array(id).max(100), allResources: z.boolean(), advance: z.enum(['auto', 'manual']),
     testCommand: testCommand.nullable(), analyzeTest: z.boolean(), acceptance: z.enum(['changes', 'test']).optional(),
   })).min(1).max(25) }),
@@ -66,8 +84,10 @@ export const dispatchSchema = z.object({
   }).optional() })).max(maxGoalImages).refine(images => new Set(images.map(image => image.id)).size === images.length, '图片重复').optional(),
   taskType: z.string().trim().max(100).optional(), details: taskContext.optional(), brief: notes.default(''),
   templateId: id.optional(), engineId: z.string().optional(), approvalMode: z.enum(approvalModes).optional(),
-  apiFiles: z.boolean().optional(), apiExcluded: z.array(id).max(1000).optional(), acceptance: z.enum(['changes', 'test']).optional(),
-  continuation: z.object({ parentId: id, mode: z.enum(continuationModes).default('auto'), turn: z.number().int().positive().safe().optional() })
-    .refine(value => value.mode === 'fork' ? !!value.turn : !value.turn, { message: '请选择有效的分叉轮次' }).optional(),
+  apiFiles: z.boolean().optional(), apiExcluded: z.array(id).max(1000).optional(), extraResourceIds: z.array(id).max(1000).optional(),
+  acceptance: z.enum(['changes', 'test']).optional(),
+  continuation: z.object({ parentId: id, mode: z.enum(continuationModes).default('auto'), turn: z.number().int().positive().safe().optional(), write: z.literal(true).optional() })
+    .refine(value => value.mode === 'fork' ? !!value.turn : !value.turn, { message: '请选择有效的分叉轮次' })
+    .refine(value => !value.write || value.mode === 'handoff', { message: '切换为写入模式需要开启新会话' }).optional(),
   start: z.boolean().optional(),
 }).refine(input => input.goal || input.title || input.goalImages?.length, { message: '请输入任务目标' })

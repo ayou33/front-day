@@ -14,7 +14,7 @@ import type { ModelApiConfig, ModelApiProfile, ModelApiPurpose, PromptOptimizerP
 import { isCursorExecutionError } from './engine-output.ts'
 import { HttpError } from './errors.ts'
 import { AccountSecrets } from './secrets.ts'
-import { builtinTemplates, seedStages } from './seed.ts'
+import { builtinTemplates, frontendDelivery, isLegacyBuiltinTemplate } from './seed.ts'
 import { taskNotices } from './task-notice-state.ts'
 import type { WorkspaceSettings } from './workspaces.ts'
 
@@ -105,7 +105,8 @@ export class Store {
       this.transaction(() => {
         this.saveConfig('engines', { name: 'Cursor', provider: 'cursor', executable: '', model: '', mode: 'agent' }, 'cursor-default')
         this.saveConfig('engines', { name: 'Codex', provider: 'codex', executable: '', model: '', mode: 'agent' }, 'codex-default')
-        this.saveConfig('templates', { name: '前端交付', description: '串联需求分析、实现和测试验证。', stages: seedStages }, 'frontend-delivery')
+        const { id, ...template } = frontendDelivery
+        this.saveConfig('templates', template, id)
         this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('seed-v1', 'true')
       })
     }
@@ -215,14 +216,19 @@ export class Store {
   }
 
   private seedBuiltinTemplates() {
-    const version = 'builtin-templates-v1'
-    if (this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
+    const legacyVersion = 'builtin-templates-v1'
+    const version = 'builtin-templates-v2'
+    const hasSetting = this.db.prepare('SELECT 1 FROM settings WHERE key = ?')
+    if (hasSetting.get(version)) return
     this.transaction(() => {
-      for (const template of builtinTemplates) {
-        if (!this.getConfig('templates', template.id)) {
-          this.saveConfig('templates', { name: template.name, description: template.description, stages: template.stages }, template.id)
+      const seeded = hasSetting.get(legacyVersion)
+      for (const { id, ...template } of [frontendDelivery, ...builtinTemplates]) {
+        const current = this.getConfig('templates', id)
+        if (current ? isLegacyBuiltinTemplate(current) : !seeded && id !== frontendDelivery.id) {
+          this.saveConfig('templates', template, id)
         }
       }
+      this.db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(legacyVersion, 'true')
       this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
     })
   }
@@ -240,8 +246,8 @@ export class Store {
           if (!exists) this.saveConfig('resources', { ...element, projectId: iteration.projectId, iterationId: iteration.id,
             kind: 'text', prompt: '', fetch: false, accountId: '' })
         }
-        const { id, projectId, name, description, active, archivedAt } = iteration
-        this.saveConfig('iterations', { projectId, name, description: description ?? '', active, archivedAt }, id)
+        const { id, projectId, name, description, active, archivedAt, agentGuide } = iteration
+        this.saveConfig('iterations', { projectId, name, description: description ?? '', active, archivedAt, agentGuide }, id)
       }
       this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
     })
@@ -339,7 +345,19 @@ export class Store {
     return row && parse<Iteration>(row)
   }
 
-  saveIteration(input: Pick<Iteration, 'projectId' | 'name' | 'description'>, id?: string) {
+  saveAgentGuide(kind: 'projects' | 'iterations', id: string, guide: NonNullable<Config<'projects'>['agentGuide']> | null) {
+    if (kind === 'iterations') {
+      const iteration = this.getConfig(kind, id)
+      if (!iteration) throw new HttpError(404, '迭代已删除')
+      return this.saveIteration({ ...iteration, agentGuide: guide }, id)
+    }
+    const project = this.getConfig(kind, id)
+    if (!project) throw new HttpError(404, '项目已删除')
+    if (project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
+    return this.saveConfig(kind, { ...project, agentGuide: guide }, id)
+  }
+
+  saveIteration(input: Pick<Iteration, 'projectId' | 'name' | 'description' | 'agentGuide'>, id?: string) {
     const { projectId, name, description } = input
     return this.transaction(() => {
       const project = this.getConfig('projects', projectId)
@@ -350,9 +368,10 @@ export class Store {
         if (!current) throw new HttpError(404, '找不到迭代')
         if (current.projectId !== projectId) throw new HttpError(409, '迭代所属项目已锁定')
         if (current.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
-        return this.saveConfig('iterations', { ...current, name, description }, id)
+        return this.saveConfig('iterations', { ...current, name, description,
+          agentGuide: input.agentGuide === undefined ? current.agentGuide : input.agentGuide }, id)
       }
-      return this.saveConfig('iterations', { projectId, name, description, active: !this.activeIteration(projectId) })
+      return this.saveConfig('iterations', { ...input, active: !this.activeIteration(projectId) })
     })
   }
 
@@ -735,8 +754,8 @@ export class Store {
       state.context = { project, iteration, resources, stages, accounts, savedContext }
     }
     if (taskChanged) {
-      const { title, goal, goalImages, brief, details, taskType, apiFiles, apiExcluded, workspaceDirectory } = run
-      state.task = { title, goal, goalImages, brief, details, taskType, apiFiles, apiExcluded, workspaceDirectory }
+      const { title, goal, goalImages, brief, details, taskType, apiFiles, apiExcluded, extraResourceIds, workspaceDirectory } = run
+      state.task = { title, goal, goalImages, brief, details, taskType, apiFiles, apiExcluded, extraResourceIds, workspaceDirectory }
     }
     this.db.prepare('INSERT INTO runs VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json')
       .run(run.id, run.createdAt, JSON.stringify(run))

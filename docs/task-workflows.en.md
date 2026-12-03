@@ -8,24 +8,28 @@ For steps to run your first task, see [Quick Start](../README.en.md). For UI wor
 
 Projects store long-term background, shared resources, and test commands. Iterations store current-scope notes and resources; creating a task from an iteration page includes both layers of context. Resources support text, URLs, local files, and folders—paths inside the project are stored as relative paths, while external resources use local absolute paths. You can also add parsing notes for each resource.
 
+Projects and iterations can each maintain an Agent Guide as Markdown text or as a file reference. A file reference stores a workspace-relative path. Local Agents read the file from the task workspace, provider APIs read shared files through the context tool, and MCP returns the relative path for shared guides. **Guide + resources** uses the guide alongside the usual resources at that level. **Guide first** makes other resources at that level available on demand. Tasks and pipeline stages can explicitly add originals. The two levels work independently, and project background, iteration notes, and test commands remain part of the task context.
+
+A guide can be limited to local Front Day executors. Guide-first summaries honor resource sharing controls for provider APIs and shared workspaces. When a guide is restricted, the channel falls back to the ordinary resources it can access.
+
 When creating a task, the task type can be left blank so the Agent infers it from the goal. Clicking **Save** lets you preview and edit per-stage prompts in **Task Context**. Unstarted tasks display context differences and, when started, use the latest project, iteration, and resource definitions while preserving the initially saved context and manually edited prompts. Once started, you can inspect the exact content sent on the same page.
 
 Prompts for new sessions start with a brief goal, followed by project background and resources, iteration notes and resources, and an index of resources available for on-demand reading. Depending on the stage, Front Day also includes handoff summaries, task references, previous stage outputs, resource fetch warnings, and test logs, concluding with the full goal, task type, execution requirements, and acceptance criteria. Local Agents can fetch indexed entries via the local HTTP API, while provider APIs use a dedicated resource tool. `content`, `prompt`, and `accountUsage` represent resource body content, parsing notes, and resource account instructions respectively. [Prompt Assembly](../server/run-prompt.ts)
 
 ## Pipelines, Approvals, and Retries
 
-**Pipeline Templates** chain Agent stages and test-command stages in sequence, sharing the task working directory across the entire pipeline. Each Agent stage can specify its executor, run mode, stage prompt, and resources. Test stages evaluate results by command exit code, fall back to the project's test command when left blank, and can optionally have an Agent interpret logs in read-only mode.
+**Pipeline Templates** chain Agent stages and test-command stages in sequence, sharing the task working directory across the entire pipeline. Each Agent stage can specify its executor, run mode, stage prompt, and resources. It can also allow delegation where the selected local engine supports subagents. Provider API stages use a single executor. Test stages evaluate results by command exit code, fall back to the project's test command when left blank, and can optionally have an Agent interpret logs in read-only mode.
 
 | Built-in Template | Stages |
 | --- | --- |
-| Frontend Delivery | Requirements Analysis → Frontend Development → Test Verification, manual release after analysis |
-| Requirements Organization | Requirements Refinement → Development Doc |
-| Issue Overview | Read & Extract → Categorize & Prioritize |
-| Issue Fix | Locate & Reproduce → Fix & Self-Test |
-| Problem Analysis | Collect Clues → Root Cause & Solution |
-| Implementation Plan | Scope & Dependencies → Implementation Plan |
+| Frontend Delivery | Scope and Acceptance (Ask) → Manual Release → Implement and Check (Agent) → Run Project Tests |
+| Requirements Organization | Requirements and Evidence (Ask) → Write Agent Development Doc (Agent, saves Markdown in the working directory) |
+| Issue Overview | Collect and Deduplicate → Classify and Prioritize (both Ask) |
+| Issue Fix | Locate and Reproduce (Ask) → Fix and Verify (Agent) |
+| Problem Analysis | Build Evidence → Determine Root Cause and Remedies (both Ask) |
+| Implementation Plan | Inspect Dependencies (Ask) → Plan Implementation and Acceptance (Plan) |
 
-Built-in templates are seeded on initial setup, and a one-time migration backfills missing template IDs for legacy data directories. The migration preserves edited templates, and deleting a template after migration stays deleted. [Template Definitions](../server/seed.ts) · [Storage & Migrations](../server/storage.ts)
+Built-in templates are seeded on initial setup. A one-time migration updates templates that still match the original defaults and preserves user edits and deletions. [Template Definitions](../server/seed.ts) · [Storage & Migrations](../server/storage.ts)
 
 - Each stage can be configured to auto-advance on success or wait for manual release. Direct tasks and pipeline stages also support goal acceptance checks using file changes or command exit codes, with acceptance results displayed separately.
 - Approval modes include **Confirm Manually**, **Auto-Allow This Operation**, and **Auto-Deny**. Auto modes only apply to tool permission requests; questions, plan confirmations, and stage releases still require user action.

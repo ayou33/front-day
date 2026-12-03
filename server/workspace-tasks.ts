@@ -1,10 +1,12 @@
 import { isAbsolute, relative } from 'node:path'
 import type { Attempt, Run, RunSummary } from '../shared/contracts.ts'
+import { hasHiddenGuides } from '../shared/agent-guides.ts'
 import { splitHandoff } from '../shared/continuations.ts'
 import { excerpt } from './continuations.ts'
 import { HttpError } from './errors.ts'
 import type { Store } from './storage.ts'
 import type { workspaceContext } from './workspaces.ts'
+import { workspaceGuideScope } from './workspaces.ts'
 
 type Workspace = Awaited<ReturnType<typeof workspaceContext>>
 
@@ -55,8 +57,8 @@ function objective(run: Run) {
   }
 }
 
-function attemptResult(attempt: Attempt) {
-  const handoff = attempt.handoff ?? (attempt.output ? splitHandoff(attempt.output).handoff : undefined)
+function attemptResult(attempt: Attempt, hideGuideDerivedText: boolean) {
+  const handoff = hideGuideDerivedText ? undefined : attempt.handoff ?? (attempt.output ? splitHandoff(attempt.output).handoff : undefined)
   return {
     attempt: attempt.number,
     status: attempt.status,
@@ -65,20 +67,24 @@ function attemptResult(attempt: Attempt) {
       files: excerpt(handoff.files, 380), verification: excerpt(handoff.verification, 380),
     },
     acceptance: attempt.acceptance && {
-      status: attempt.acceptance.status, message: excerpt(attempt.acceptance.message, 450),
+      status: attempt.acceptance.status, message: hideGuideDerivedText ? undefined : excerpt(attempt.acceptance.message, 450),
     },
     test: attempt.test && { exitCode: attempt.test.code, signal: attempt.test.signal },
     fileChanges: attempt.fileChanges && {
       coverage: attempt.fileChanges.coverage, total: attempt.fileChanges.total, files: attempt.fileChanges.files.slice(0, 25),
     },
-    error: excerpt(attempt.error, 450) || undefined,
+    error: hideGuideDerivedText ? undefined : excerpt(attempt.error, 450) || undefined,
   }
 }
 
-function stageResults(run: Run) {
+function hiddenGuides(run: Run, context: Workspace) {
+  return hasHiddenGuides(run, workspaceGuideScope(run, [...run.resources, ...context.resources], context))
+}
+
+function stageResults(run: Run, hideGuideDerivedText: boolean) {
   return run.stages.map((stage, index) => {
     const attempt = run.attempts[index]?.at(-1)
-    return { name: stage.name, kind: stage.kind, result: attempt ? attemptResult(attempt) : undefined }
+    return { name: stage.name, kind: stage.kind, result: attempt ? attemptResult(attempt, hideGuideDerivedText) : undefined }
   })
 }
 
@@ -109,17 +115,18 @@ export function readWorkspaceTask(store: Store, context: Workspace, id: string) 
 
   const rootId = store.runRootId(run.id)
   const original = rootId && rootId !== run.id ? scopedRun(store, context, rootId) : undefined
+  const hideGuideDerivedText = hiddenGuides(run, context)
   const previousRounds = []
   let parentId = run.continuation?.parentId
   for (let index = 0; parentId && index < 2; index++) {
     const parent = scopedRun(store, context, parentId)
     if (!parent) break
-    previousRounds.push({ id: parent.id, title: parent.title, status: parent.status, stages: stageResults(parent) })
+    previousRounds.push({ id: parent.id, title: parent.title, status: parent.status, stages: stageResults(parent, hiddenGuides(parent, context)) })
     parentId = parent.continuation?.parentId
   }
   return {
     task: objective(run), originalTask: original && objective(original),
-    status: run.status, updatedAt: run.updatedAt, error: excerpt(run.error, 450) || undefined,
-    stages: stageResults(run), previousRounds, nextStep: nextStep(run),
+    status: run.status, updatedAt: run.updatedAt, error: hideGuideDerivedText ? undefined : excerpt(run.error, 450) || undefined,
+    stages: stageResults(run, hideGuideDerivedText), previousRounds, nextStep: nextStep(run),
   }
 }

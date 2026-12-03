@@ -33,7 +33,7 @@ export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, o
     </div>
     {editable && run.stages[stageIndex]?.engine && <AgentPrompt key={run.revision ?? 0} run={run} stageIndex={stageIndex} optimizer={optimizer} onSaved={onSaved}
       contextVersion={difference?.version} />}
-    {!historical && <ContextScope project={project} resources={resources} task={run}
+    {!historical && <ContextScope project={project} iteration={iteration} resources={resources} task={run}
       stages={run.stages.filter(stage => stage.engine).map(stage => ({ ...stage, api: isApiExecutor(stage.engine!) }))} />}
     {difference?.unavailable && <p className="caption">{difference.unavailable}</p>}
     {!!difference?.changes.length && <details className="event-item" open><summary>保存后资料有变化 · {difference.changes.length} 项</summary>
@@ -51,7 +51,8 @@ export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, o
       <p>{run.savedContext.project.name}{run.savedContext.iteration && ` / ${run.savedContext.iteration.name}`}</p>
       <p className="mono path">{run.savedContext.project.directory}</p>
       <pre>{JSON.stringify({ 项目背景: run.savedContext.project.context, 项目说明: run.savedContext.project.description,
-        迭代说明: run.savedContext.iteration?.description, 要素: run.savedContext.resources.map(({ name, value, prompt }) => ({ name, value, prompt })) }, null, 2)}</pre>
+        项目指引: run.savedContext.project.agentGuide, 迭代说明: run.savedContext.iteration?.description,
+        迭代指引: run.savedContext.iteration?.agentGuide, 要素: run.savedContext.resources.map(({ name, value, prompt }) => ({ name, value, prompt })) }, null, 2)}</pre>
     </div></details>}
     {sentPrompt && <details className="event-item" open={historical || undefined}><summary>本次发送给 Agent 的提示词</summary><pre>{sentPrompt}</pre></details>}
     {handoff && <HandoffSummary handoff={handoff} />}

@@ -18,6 +18,7 @@
     "jsonc-parser": "^3.3.1",
     "linkifyjs": "^4.4.0",
     "lucide-react": "^0.468.0",
+    "parse5": "^7.3.0",
     "prosemirror-commands": "^1.7.2",
     "prosemirror-history": "^1.5.2",
     "prosemirror-keymap": "^1.2.3",

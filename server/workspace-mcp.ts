@@ -15,14 +15,14 @@ const workspace = z.string().min(1).max(1000).optional()
 export type WorkspaceToolCall =
   | { name: 'get_workspace_context'; arguments: { workspace?: string } }
   | { name: 'list_workspace_elements'; arguments: { workspace?: string; query?: string } }
-  | { name: 'read_workspace_element'; arguments: { workspace?: string; id: string } }
+  | { name: 'read_workspace_element'; arguments: { workspace?: string; id: string; page?: number } }
   | { name: 'list_workspace_tasks'; arguments: { workspace?: string; query?: string; limit?: number } }
   | { name: 'read_workspace_task'; arguments: { workspace?: string; id: string } }
 
 export function workspaceMcp(call: (request: WorkspaceToolCall, signal: AbortSignal) => Promise<CallToolResult>) {
   const server = new McpServer({ name: 'front-day', version: '0.1.0' }, { instructions: workspaceMcpInstruction })
   server.registerTool('get_workspace_context', {
-    description: '在每轮开发或验证任务开始时读取当前工作区的最新项目背景、迭代和全部要素索引。',
+    description: '在每轮开发或验证任务开始时读取当前工作区的项目与迭代 Agent 指引、背景和要素索引。',
     inputSchema: { workspace }, annotations: readOnly,
   }, (args, { signal }) => call({ name: 'get_workspace_context', arguments: args }, signal))
   server.registerTool('list_workspace_elements', {
@@ -30,8 +30,8 @@ export function workspaceMcp(call: (request: WorkspaceToolCall, signal: AbortSig
     inputSchema: { workspace, query: z.string().max(150).optional() }, annotations: readOnly,
   }, (args, { signal }) => call({ name: 'list_workspace_elements', arguments: args }, signal))
   server.registerTool('read_workspace_element', {
-    description: '按索引 ID 读取一个要素或背景条目全文。文件和受保护在线资料会返回引用。',
-    inputSchema: { workspace, id: z.string().min(1).max(150) }, annotations: readOnly,
+    description: '按索引 ID 读取要素或背景条目。长网页可根据 sections 或 nextPage 指定 page。文件和受保护在线资料会返回引用。',
+    inputSchema: { workspace, id: z.string().min(1).max(150), page: z.number().int().positive().optional() }, annotations: readOnly,
   }, (args, { signal }) => call({ name: 'read_workspace_element', arguments: args }, signal))
   server.registerTool('list_workspace_tasks', {
     description: '查找当前工作区和共享迭代内未归档的任务。query 使用任务标题的关键词，可匹配同一任务的任意轮次。每组返回最新一轮的 ID，多个候选时请用户选择。',
@@ -49,7 +49,7 @@ export async function serveWorkspaceMcp(req: IncomingMessage, res: ServerRespons
   const result = (value: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }], structuredContent: value as Record<string, unknown> })
   const server = workspaceMcp(async (request, signal) => {
     const context = await workspaceContext(store, projectId, pinned ? directory : request.arguments.workspace ?? directory)
-    if (request.name === 'read_workspace_element') return result(await readWorkspaceElement(context, request.arguments.id, signal))
+    if (request.name === 'read_workspace_element') return result(await readWorkspaceElement(context, request.arguments.id, signal, request.arguments.page))
     if (request.name === 'list_workspace_tasks') return result(listWorkspaceTasks(store, context, request.arguments.query, request.arguments.limit ?? 10))
     if (request.name === 'read_workspace_task') return result(readWorkspaceTask(store, context, request.arguments.id))
     const overview = workspaceOverview(context)

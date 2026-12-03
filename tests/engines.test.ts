@@ -33,7 +33,11 @@ test('Cursor 和 Codex 的原生审批、提问、补充轮次与中断', async 
       const approval = await waitForRun(app.api, run.id, 'waiting_approval')
       const request = approval.pending[0]
       assert.ok(request.choices?.length)
-      await app.api(`/runs/${run.id}/followup`, 'POST', { text: '补充指令（当前执行中）' })
+      const target = { stageIndex: approval.stageIndex, attempt: approval.attempts[approval.stageIndex].at(-1)!.number }
+      await assert.rejects(app.api(`/runs/${run.id}/followup`, 'POST', { text: '来自旧阶段的指令', target: { ...target, attempt: target.attempt + 1 } }), /409.*执行阶段或尝试已切换/)
+      await assert.rejects(app.api(`/runs/${run.id}/followup`, 'POST', { text: '旧轮次指令', target: { ...target, turn: 1_000_000 }, delivery: 'current' }), /409.*当前轮已结束或已切换/)
+      if (provider === 'cursor') await assert.rejects(app.api(`/runs/${run.id}/followup`, 'POST', { text: '本轮指令', target, delivery: 'current' }), /409.*暂不支持追加/)
+      await app.api(`/runs/${run.id}/followup`, 'POST', { text: '补充指令（当前执行中）', target, delivery: provider === 'cursor' ? 'next' : 'current' })
       await app.api(`/runs/${run.id}/interactions/${encodeURIComponent(request.id)}`, 'POST', { choice: request.choices[0].id })
       const question = (await waitForRun(app.api, run.id, 'waiting_input')).pending[0]
       const option = question.questions![0].choices[0].id
@@ -41,7 +45,7 @@ test('Cursor 和 Codex 的原生审批、提问、补充轮次与中断', async 
       const gate = await waitForRun(app.api, run.id, 'waiting_stage')
       assert.match(gate.attempts[0][0].output ?? '', /已补充/)
       if (provider === 'cursor') assert.match(gate.attempts[0][0].output ?? '', /· Auto/)
-      await app.api(`/runs/${run.id}/followup`, 'POST', { text: '补充指令' })
+      await app.api(`/runs/${run.id}/followup`, 'POST', { text: '补充指令', delivery: 'next' })
       const renewed = await waitForRun(app.api, run.id, 'waiting_stage', run => !!run.attempts[0][0].output?.includes('已补充'))
       assert.match(renewed.attempts[0][0].output ?? '', /已补充/)
       await app.api(`/runs/${run.id}/advance`, 'POST', {})

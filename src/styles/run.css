@@ -105,6 +105,10 @@
 :root[data-theme='dark'] .event-panel[data-execution-state='succeeded'] { border-color: #46e685; }
 
 .event-panel > :not(.output-viewport) { flex-shrink: 0; }
+.run-guidance { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.run-guidance select { flex: none; width: auto; max-width: 45%; }
+.run-guidance input { flex: 1; width: 0; min-width: 0; }
+.run-guidance .button { flex: none; width: 36px; min-height: 36px; padding: 0; }
 .event-panel .panel-header {
   flex-wrap: wrap;
   gap: 8px 12px;

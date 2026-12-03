@@ -11,29 +11,33 @@ import { request } from './api.ts'
 import { ContextScope } from './ContextScope.tsx'
 import { RichTextInput } from './RichTextInput.tsx'
 import { taskGoalPayload, taskGoalValue } from './task-goal.ts'
-import { ApprovalOptions, Dialog, EditForm, ErrorLine, ExecutorOptions, Field, hasExecutor, message, TaskTypeOptions } from './ui.tsx'
+import { ApprovalOptions, Check, Dialog, EditForm, ErrorLine, ExecutorOptions, Field, hasExecutor, message, TaskTypeOptions } from './ui.tsx'
 
 export function ContinueTaskDialog({ parent, close, onStart }: { parent: Run; close: () => void; onStart: (run: Run) => void }) {
   const [goal, setGoal] = useState(() => taskGoalValue())
-  const [requestIds] = useState(() => ({ resume: crypto.randomUUID(), handoff: crypto.randomUUID() }))
+  const [write, setWrite] = useState(false)
+  const [requestIds] = useState(() => ({ resume: crypto.randomUUID(), handoff: crypto.randomUUID(), write: crypto.randomUUID() }))
   const source = sessionFrom(parent)
-  const canResume = parent.status === 'succeeded' && !!source && !isApiExecutor(source.engine)
+  const sourceEngine = source?.engine ?? parent.stages[parent.stageIndex]?.engine
+  const readOnly = !!sourceEngine && sourceEngine.mode !== 'agent'
+  const canResume = !write && parent.status === 'succeeded' && !!source && !isApiExecutor(source.engine)
   const empty = !goal.text.trim() && !goal.images.length
 
   async function start(mode: 'resume' | 'handoff') {
     onStart(await request<Run>('/runs', 'POST', {
-      requestId: requestIds[mode], projectId: parent.project.id, iterationId: parent.iteration?.id, ...await taskGoalPayload(goal), brief: '',
-      taskType: parent.taskType ?? '', approvalMode: parent.approvalMode, continuation: { parentId: parent.id, mode },
+      requestId: requestIds[write ? 'write' : mode], projectId: parent.project.id, iterationId: parent.iteration?.id, ...await taskGoalPayload(goal), brief: '',
+      taskType: parent.taskType ?? '', approvalMode: parent.approvalMode, continuation: { parentId: parent.id, mode, write: write || undefined },
     } satisfies Dispatch))
   }
 
   return <Dialog title="继续修改" onClose={close}>
-    <EditForm onClose={close} submitLabel={continuationLabels[canResume ? 'resume' : 'handoff']} submitDisabled={empty}
+    <EditForm onClose={close} submitLabel={write ? '开启写入会话' : continuationLabels[canResume ? 'resume' : 'handoff']} submitDisabled={empty}
       onSubmit={() => start(canResume ? 'resume' : 'handoff')}
       onSave={canResume ? () => start('handoff') : undefined} saveLabel={continuationLabels.handoff} saveDisabled={empty}>
       <RichTextInput autoFocus label="任务目标" value={goal} placeholder="说明这次要修改什么" onChange={setGoal} />
-      <p className="caption">{canResume ? '续接会在当前 Agent 会话追加一轮。选用交接摘要会创建独立会话。'
-        : '将使用交接摘要和最新项目资料开启新会话。'}</p>
+      {readOnly && <Check checked={write} onChange={setWrite} detail="使用已保存的只读产出，在新会话中按本次目标写入工作区。">允许写入工作区</Check>}
+      {!write && <p className="caption">{canResume ? '续接会在当前 Agent 会话追加一轮。选用交接摘要会创建独立会话。'
+        : '将使用交接摘要和最新项目资料开启新会话。'}</p>}
     </EditForm>
   </Dialog>
 }
@@ -49,7 +53,7 @@ export function TaskDialog({ project, iteration, workspaceDirectory, run, catalo
   const [form, setForm] = useState<Dispatch>(() => ({ requestId: run?.id ?? crypto.randomUUID(), projectId: project.id, iterationId: iteration?.id, brief: run?.brief ?? '',
     workspaceDirectory, title: run?.title,
     details: run?.details, approvalMode: run?.approvalMode, engineId: hasExecutor(catalog, preferredEngine) ? preferredEngine : '',
-    apiFiles: run?.apiFiles, apiExcluded: run?.apiExcluded, acceptance: run?.stages[0]?.acceptance,
+    apiFiles: run?.apiFiles, apiExcluded: run?.apiExcluded, extraResourceIds: run?.extraResourceIds, acceptance: run?.stages[0]?.acceptance,
     templateId: run?.templateId ?? catalog.templates.find(template => template.name === run?.templateName)?.id }))
   const [type, setType] = useState<string>(run ? knownType || (run.taskType ? 'custom' : '') : preferences.defaultTaskType)
   const [customType, setCustomType] = useState(run?.taskType && !knownType ? run.taskType : '')
@@ -65,7 +69,8 @@ export function TaskDialog({ project, iteration, workspaceDirectory, run, catalo
     : [{ name: '任务执行', allResources: true, resourceIds: [], api: defaultId.startsWith('api:') }]
   const hasProjectNotes = !!project.description.trim() || projectFields.some(({ key }) => project.context?.[key]?.trim())
   const scope = iteration ? '项目和迭代' : '项目'
-  const contextNote = hasProjectNotes || iteration?.description || elements
+  const hasGuide = !!(project.agentGuide || iteration?.agentGuide)
+  const contextNote = hasProjectNotes || iteration?.description || hasGuide || elements
     ? `自动使用${scope}上下文。${form.templateId ? '要素由模板各阶段选择。' : `已关联 ${elements} 个要素。`}`
     : 'Agent 会从工作目录探索相关背景。'
 
@@ -139,7 +144,8 @@ export function TaskDialog({ project, iteration, workspaceDirectory, run, catalo
           <option value="">手动验收</option><option value="changes">验证文件改动</option><option value="test">运行项目测试</option>
         </select></Field>}
       </div></details>
-      {stages.some(stage => stage.api) && <ContextScope project={project} resources={resources} stages={stages} task={form}
+      {(hasGuide || stages.some(stage => stage.api) || (!!template && !!resources.length)) &&
+        <ContextScope project={project} iteration={iteration} resources={resources} stages={stages} task={form}
         edit={value => setForm(current => ({ ...current, ...value }))} />}
       <p className="caption">{contextNote}</p>
     </EditForm>

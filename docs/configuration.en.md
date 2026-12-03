@@ -54,7 +54,7 @@ To use a profile for tasks or pipelines, choose a usage that includes task execu
 
 **Resource Accounts** are used to read protected HTTP or HTTPS resources. Choose Basic, Bearer, or Custom Header authentication. Basic can store an encrypted password or read it from an environment variable; Bearer and Custom Header read from environment variables. The account's protocol, host, and port must match the resource URL. The account **Description** is passed to the Agent as `accountUsage` alongside the bound resource.
 
-When **Read content at task start** is enabled on a URL resource, Front Day can fetch `text/*`, `application/json`, and `+json` responses. Each response is capped at 96 KB with a 15-second timeout, and redirects abort the fetch. Any configured credentials found in fetched content are replaced with `[REDACTED]`, and environment variables declared as resource credentials are stripped from Agent and test child processes. [Resource Fetch Implementation](../server/resources.ts)
+When **Read content at task start** is enabled on a URL resource, Front Day can fetch `text/*`, XHTML, and JSON responses. Each response is capped at 1 MB (1,000,000 bytes) with a 15-second timeout. Redirects abort the fetch. Front Day extracts static text from HTML and provides excerpts and paginated access for long resources. If the response exceeds the cap or has no static text, Front Day gives the reason and retains the original link. Configured credentials in fetched content are replaced with `[REDACTED]`, and environment variables declared as resource credentials are stripped from Agent and test child processes. [Resource Fetch Implementation](../server/resources.ts)
 
 ## Data & Preferences
 

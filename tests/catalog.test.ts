@@ -233,11 +233,12 @@ test('内置流水线模板覆盖需求、Issue 与排查场景，重启不会�
   for (const name of ['前端交付', '需求整理', 'Issue 概览', 'Issue 修复', '问题分析', '实施计划']) assert.ok(names.includes(name), name)
   assert.equal(new Set(templates.map(template => template.id)).size, templates.length)
   const brief = templates.find(template => template.name === '需求整理')!
-  assert.equal(brief.stages.length, 2)
-  assert.ok(brief.stages.every(stage => stage.kind === 'agent' && stage.mode === 'ask' && stage.advance === 'auto'))
+  assert.deepEqual(brief.stages.map(stage => stage.mode), ['ask', 'agent'])
+  assert.equal(brief.stages[0].delegate, true)
   const fix = templates.find(template => template.name === 'Issue 修复')!
-  assert.deepEqual(fix.stages.map(stage => stage.name), ['定位与复现', '修复与自测'])
-  assert.equal(fix.stages[1].mode, '')
+  assert.deepEqual(fix.stages.map(stage => stage.mode), ['ask', 'agent'])
+  const plan = templates.find(template => template.name === '实施计划')!
+  assert.deepEqual(plan.stages.map(stage => stage.mode), ['ask', 'plan'])
   await app.stop()
   app = await serve(h.dir)
   assert.equal((await app.api<Catalog>('/catalog')).templates.length, templates.length)

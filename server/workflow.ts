@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../shared/contracts.ts'
-import type { Attempt, AttemptFileChanges, ContextDifference, ContextSnapshot, Dispatch, Engine, Executor, Project, Run, RunStatus, Stage, StageSnapshot, Template } from '../shared/contracts.ts'
+import type { Attempt, AttemptFileChanges, ContextDifference, ContextSnapshot, Dispatch, Engine, Executor, Project, Run, RunFollowupDelivery, RunStatus, Stage, StageSnapshot, Template } from '../shared/contracts.ts'
 import { taskElements, taskTypeLabel } from '../shared/context.ts'
 import { handoffRetrySource, sessionFrom } from '../shared/continuations.ts'
 import { applyApiRestrictions, sharing, usesProjectFiles } from '../shared/task-context.ts'
@@ -10,8 +10,10 @@ import { approvalLabels } from '../shared/engines.ts'
 import type { ApprovalMode } from '../shared/engines.ts'
 import type { Preferences } from '../shared/preferences.ts'
 import { checkEngine, findExecutable } from './engine-connections.ts'
-import { compatibleSession, excerpt, projectEntries, resumeHistoryLimit, saveHandoff, stamp } from './continuations.ts'
-import { buildPrompts, originalContext } from './run-prompt.ts'
+import { compatibleSession, excerpt, projectEntries, readOnlyOutputs, resumeHistoryLimit, saveHandoff, stamp } from './continuations.ts'
+import { agentGuideEntries, buildPrompts, originalContext } from './run-prompt.ts'
+import { agentGuides, apiGuideSourceRestricted, hasHiddenGuides, resourceUse, sharedGuideScope, stageResourceIds } from '../shared/agent-guides.ts'
+import { resolveGuideScope } from './agent-guide-files.ts'
 import type { ContextSource } from './run-prompt.ts'
 import type { ContextEntry } from './continuations.ts'
 import { forkSource } from './conversations.ts'
@@ -24,12 +26,14 @@ import { ModelApiSession } from './model-api-session.ts'
 import type { ReadLocalContext } from './model-api-session.ts'
 import { CommandProcess } from './processes.ts'
 import { projectDirectory, resolveResource, withinDirectory } from './resources.ts'
+import { paginateUrlDocument, urlDocumentPage } from './url-document.ts'
 import type { JsonObject } from './rpc.ts'
 import { Store } from './storage.ts'
 import { resolveWorkspace, workspaceIteration } from './workspaces.ts'
 
 type Followup = { text: string; seq: number; delivered: Promise<boolean> }
 type Control = {
+  steering?: Set<Promise<void>>
   run: Run; abort: AbortController; followups: Followup[]; agent?: EngineSession | ModelApiSession; command?: CommandProcess
   gate?: ReturnType<typeof Promise.withResolvers<'next' | 'followup'>>; done?: Promise<void>; stopTimer?: NodeJS.Timeout; turn?: number
 }
@@ -114,6 +118,7 @@ export class Workflow {
     if (project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
     if (input.templateId && !template) throw new HttpError(404, '所选流水线模板已删除')
     const parent = input.continuation && this.requireUnarchivedRun(input.continuation.parentId)
+    if (input.continuation?.write && template) throw new HttpError(400, '切换为写入模式需要直接执行')
     const selectedWorkspace = input.workspaceDirectory ?? parent?.workspaceDirectory
     project.directory = selectedWorkspace ? await resolveWorkspace(project, selectedWorkspace) : await projectDirectory(project.directory)
     const iterationId = input.iterationId ?? (selectedWorkspace && !parent ? workspaceIteration(this.store, project.id, project.directory) : undefined)
@@ -141,6 +146,7 @@ export class Workflow {
       iteration: this.taskIteration(project.id, iterationId), templateName: template?.name ?? '', templateId: template?.id, stages, resources,
       workspaceDirectory: selectedWorkspace ? project.directory : undefined,
       apiFiles: input.apiFiles ?? parent?.apiFiles, apiExcluded: input.apiExcluded ?? parent?.apiExcluded,
+      extraResourceIds: input.extraResourceIds ?? parent?.extraResourceIds,
       continuation: parent && input.continuation ? { ...input.continuation, parentTitle: parent.title } : undefined,
       accounts: catalog.accounts.filter(account => resources.some(resource => resource.accountId === account.id)),
       started: input.start !== false,
@@ -165,7 +171,7 @@ export class Workflow {
     const configured = this.store.getExecutor(input.engineId || previousExecutor?.id || preferences.defaultEngineId)
     const directStage: Stage = {
       name: taskType ? taskTypeLabel(taskType) : '任务执行', kind: 'agent', prompt: '', engineId: '',
-      mode: reuseMode && previousExecutor ? previousExecutor.mode : taskType === 'requirements' ? 'ask' : '',
+      mode: input.continuation?.write ? 'agent' : reuseMode && previousExecutor ? previousExecutor.mode : taskType === 'requirements' ? 'ask' : '',
       resourceIds: [], allResources: true,
       advance: 'auto', testCommand: null, analyzeTest: false, acceptance: input.acceptance,
     }
@@ -200,7 +206,9 @@ export class Workflow {
     }
     const selectedWorkspace = input.workspaceDirectory ?? (project.id === run.project.id ? run.workspaceDirectory : undefined)
     project.directory = selectedWorkspace ? await resolveWorkspace(project, selectedWorkspace) : await projectDirectory(project.directory)
-    const { catalog, resources, taskType, stages } = await this.plan(input, project, template)
+    if (run.continuation?.write && template) throw new HttpError(400, '切换为写入模式需要直接执行')
+    const parent = run.continuation?.write ? this.requireUnarchivedRun(run.continuation.parentId) : undefined
+    const { catalog, resources, taskType, stages } = await this.plan({ ...input, continuation: parent ? run.continuation : undefined }, project, template, parent)
     if (this.requireEditableRun(id).revision !== run.revision) throw new HttpError(409, '任务状态已变更')
     const sameTemplate = run.templateId ? run.templateId === template?.id : run.templateName === (template?.name ?? '')
     if (sameTemplate) for (const [index, stage] of stages.entries()) {
@@ -210,7 +218,8 @@ export class Workflow {
     const updated: Run = {
       ...run, title: taskTitle(input), brief: input.brief, goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode,
       goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })) ?? run.goalImages,
-      apiFiles: input.apiFiles, apiExcluded: input.apiExcluded, savedContext: run.savedContext ?? this.contextSnapshot(run),
+      apiFiles: input.apiFiles, apiExcluded: input.apiExcluded, extraResourceIds: input.extraResourceIds ?? run.extraResourceIds,
+      savedContext: run.savedContext ?? this.contextSnapshot(run),
       project, iteration: this.taskIteration(project.id, input.iterationId), templateName: template?.name ?? '', templateId: template?.id,
       workspaceDirectory: selectedWorkspace ? project.directory : undefined,
       stages, resources, pending: [], error: undefined,
@@ -536,29 +545,60 @@ export class Workflow {
     return JSON.stringify({ command, result, recentLogs: tail }, null, 2)
   }
 
-  async readContext(id: string, stageIndex: number, entryId?: string, signal = AbortSignal.timeout(15_000), readLocal?: ReadLocalContext) {
+  async readContext(id: string, stageIndex: number, entryId?: string, signal = AbortSignal.timeout(15_000), readLocal?: ReadLocalContext, page?: number) {
     const saved = this.requireUnarchivedRun(id)
     const snapshot = canEditTask(saved) ? { ...saved, ...this.latestContext(saved) } : saved
     const stage = snapshot.stages[stageIndex]
     if (!stage) throw new HttpError(404, '找不到任务阶段')
-    const run = stage.engine && isApiExecutor(stage.engine) ? this.effectiveApiRun(snapshot) : snapshot
-    const background = projectEntries(run)
-    const resources = run.resources.filter(resource => stage.resourceIds.includes(resource.id)
+    const api = stage.engine && isApiExecutor(stage.engine)
+    const effective = api ? this.effectiveApiRun(snapshot) : snapshot
+    const { scope: run } = await resolveGuideScope(effective, effective.project.directory,
+      api ? effective.resources.filter(resource => sharing(resource, effective, stage) === 'excluded') : [])
+    const background = [...agentGuideEntries(run), ...projectEntries(run)]
+    const ids = new Set(stageResourceIds(stage, run))
+    const resources = run.resources.filter(resource => ids.has(resource.id)
       && (!stage.engine || !isApiExecutor(stage.engine) || sharing(resource, run, stage) !== 'excluded'))
-    if (!entryId) return [...background.map(({ id, label }) => ({ id, label })), ...resources.map(resource => ({ id: `resource:${resource.id}`, label: resource.name }))]
+    const parent = run.continuation && this.store.getRun(run.continuation.parentId)
+    const outputs = (!entryId || entryId.startsWith('output:')) && parent && !hasHiddenGuides(snapshot, run)
+      ? this.continuationOutputs(run, stage, parent) : []
+    if (!entryId) return [...background.map(({ id, label }) => ({ id, label })), ...resources.map(resource => ({ id: `resource:${resource.id}`, label: resource.name })),
+      ...outputs.map(({ id, label }) => ({ id, label }))]
+    const output = outputs.find(item => item.id === entryId)
+    if (output) return output
     const entry = background.find(item => item.id === entryId)
+    const guide = agentGuides(run).find(item => item.id === entryId)
+    if (entry && guide?.path) return { ...entry, ...(readLocal ? { local: await readLocal(guide.path) } : { path: guide.path }) }
     if (entry) return entry
     const resource = resources.find(item => `resource:${item.id}` === entryId)
     if (!resource) throw new HttpError(404, '找不到关联的上下文条目')
     try {
       const resolved = await resolveResource(resource, run.accounts, run.project.directory, signal, account => this.store.readAccountPassword(account))
-      return resource.kind === 'file' && readLocal ? { ...resolved, local: await readLocal(resolved.content) } : resolved
+      if (resource.kind === 'file' && readLocal) return { ...resolved, local: await readLocal(resolved.content) }
+      if (resource.kind === 'url' && resource.fetch && !resolved.readError) return { ...resolved, ...urlDocumentPage(resolved.content, page) }
+      return resolved
     }
-    catch (error) { throw new HttpError(502, errorMessage(error)) }
+    catch (error) { throw error instanceof HttpError ? error : new HttpError(502, errorMessage(error)) }
   }
 
   private effectiveApiRun(run: Run): Run {
-    return applyApiRestrictions(run, this.store.getConfig('projects', run.project.id), this.store.listConfig('resources'))
+    const project = this.store.getConfig('projects', run.project.id)
+    const iteration = run.iteration && this.store.getConfig('iterations', run.iteration.id)
+    const resources = taskElements(this.store.listConfig('resources'), run.project.id, run.iteration?.id)
+    const snapshot = applyApiRestrictions(run, project, resources)
+    return sharedGuideScope(snapshot, [...snapshot.resources, ...resources], resource => apiGuideSourceRestricted(resource, run),
+      { project: project ?? { ...run.project, agentGuide: undefined }, iteration })
+  }
+
+  private continuationOutputs(run: Run, stage: StageSnapshot, parent: Run) {
+    if (!stage.engine || parent.archivedAt || parent.project.id !== run.project.id || parent.iteration?.id !== run.iteration?.id) return []
+    if (!parent.stages.some(item => item.kind === 'agent' && item.engine && item.engine.mode !== 'agent')) return []
+    if (isApiExecutor(stage.engine)) {
+      const source = this.effectiveApiRun(parent)
+      if (!usesProjectFiles(run.project, run) || !usesProjectFiles(source.project, source) || hasHiddenGuides(parent, source)
+        || run.resources.some(resource => sharing(resource, run, stage) === 'excluded')
+        || source.resources.some(resource => sharing(resource, source) === 'excluded')) return []
+    }
+    return readOnlyOutputs(parent, this.store.conversationEvents(parent.id))
   }
 
   private sessionHasNewerTurns(run: Run, parent: Run, provider: Executor['provider'], source: Attempt) {
@@ -580,28 +620,36 @@ export class Workflow {
     const compareContext = !!canResume && (run.continuation?.mode === 'resume' || !!fork ||
       (history <= resumeHistoryLimit && !scopeChanged && run.taskType !== 'migration'))
     const sources: ContextSource[] = []
-    const entries = projectEntries(run)
     const missing: string[] = []
     const apiExecutor = !!stage.engine && isApiExecutor(stage.engine)
+    const snapshot = run
     if (apiExecutor) run = this.effectiveApiRun(run)
-    const restricted = apiExecutor && run.resources.some(resource => sharing(resource, run) === 'excluded')
-    for (const id of stage.resourceIds) {
-      const resource = run.resources.find(candidate => id === candidate.id)
+    const guideFiles = await resolveGuideScope(run, run.project.directory,
+      apiExecutor ? run.resources.filter(resource => sharing(resource, run, stage) === 'excluded') : [])
+    run = guideFiles.scope
+    missing.push(...guideFiles.warnings)
+    if (!preview) for (const warning of guideFiles.warnings) this.store.append(run, 'system', '资料暂不可用', { text: warning })
+    const entries = [...agentGuideEntries(run, guideFiles.versions), ...projectEntries(run)]
+    const hiddenGuides = apiExecutor && hasHiddenGuides(snapshot, run)
+    const restricted = apiExecutor && (hiddenGuides || run.resources.some(resource => sharing(resource, run) === 'excluded'))
+    const parentHasHiddenGuides = apiExecutor && parent && hasHiddenGuides(parent, this.effectiveApiRun(parent))
+    const resources = new Map(run.resources.map(resource => [resource.id, resource]))
+    for (const id of stageResourceIds(stage, run)) {
+      const resource = resources.get(id)
+      if (!resource) continue
+      const use = resourceUse(resource, run, stage, run)
       try {
-        if (!resource) throw new Error(`资源「${id}」已删除`)
         const level = resource.iterationId ? '迭代要素' : '项目要素'
         const entryId = `resource:${resource.id}`
         const detailUrl = `${origin}/api/runs/${encodeURIComponent(run.id)}/context/${encodeURIComponent(entryId)}?stage=${run.stageIndex}`
-        if (apiExecutor) {
-          const mode = sharing(resource, run, stage)
-          if (mode === 'excluded') continue
-          if (mode === 'on-demand') {
-            const source = { id: entryId, level, reference: true, name: resource.name, category: resource.category,
-              source: desktop ? '通过任务资料索引按需读取' : '通过资料工具按需读取', content: desktop ? detailUrl : '', prompt: '' } satisfies ContextSource
-            sources.push(source)
-            entries.push({ id: entryId, label: resource.name, value: '' })
-            continue
-          }
+        const share = apiExecutor ? sharing(resource, run, stage) : 'auto'
+        if (share === 'excluded') continue
+        if (share === 'on-demand' || use === 'on-demand') {
+          const apiTool = apiExecutor && !desktop
+          sources.push({ id: entryId, level, reference: true, name: resource.name, category: resource.category,
+            source: apiTool ? '通过资料工具按需读取' : '通过任务资料索引按需读取', content: apiTool ? '' : detailUrl, prompt: '' })
+          entries.push({ id: entryId, label: resource.name, value: '' })
+          continue
         }
         const deferred = resource.kind === 'url' && resource.fetch && (preview || !!stage.promptOverride || (!!parent && !compareContext))
         const resolved = preview && deferred
@@ -609,9 +657,17 @@ export class Workflow {
               content: apiExecutor && !desktop ? entryId : detailUrl }
           : await resolveResource(deferred ? { ...resource, fetch: false } : resource, run.accounts,
               run.project.directory, signal, account => this.store.readAccountPassword(account))
-        const reference = resource.kind === 'file' || (resource.kind === 'url' && (!resource.fetch || deferred))
+        const readError = 'readError' in resolved ? resolved.readError : undefined
+        if (readError) {
+          missing.push(readError)
+          if (!preview) this.store.append(run, 'system', '资料暂不可用', { text: readError })
+        }
+        const reference = resource.kind === 'file' || (resource.kind === 'url' && (!resource.fetch || deferred || !!readError))
+        const pagination = resource.kind === 'url' && !reference ? paginateUrlDocument(resolved.content) : undefined
+        const document = pagination && pagination.pages.length > 1
+          ? { pageCount: pagination.pages.length, sections: pagination.sections.slice(0, 6) } : undefined
         const file = resource.kind === 'file' ? await stat(resolve(run.project.directory, resolved.content)) : undefined
-        sources.push({ id: entryId, level, reference, ...resolved })
+        sources.push({ id: entryId, level, reference, ...resolved, document })
         entries.push({ id: entryId, label: resource.name, value: JSON.stringify({ level, ...resolved }),
           version: file ? `${file.size}:${file.mtimeMs}:${file.ctimeMs}` : undefined })
       } catch (error) {
@@ -627,11 +683,12 @@ export class Workflow {
     const outgoingLogs = restricted && testLogs ? JSON.stringify({ code: run.attempts[run.stageIndex]?.at(-1)?.test?.code }) : testLogs
     const prompts = buildPrompts({
       run, stage, parent, source, previous, sources, entries, missing,
+      outputs: parent && !hiddenGuides ? this.continuationOutputs(run, stage, parent) : undefined,
       testLogs: outgoingLogs,
       origin, compareContext, preview, desktop,
       original: source?.attempt.contextStamps ?? (parent && source ? originalContext(parent, source.stage) : []),
     })
-    return { ...prompts, parent, source, fork, history, entries, shareHandoff: !restricted }
+    return { ...prompts, parent, source, fork, history, entries, shareHandoff: !restricted && !parentHasHiddenGuides }
   }
 
   private async runAgent(control: Control, stage: StageSnapshot, attempt: Attempt, testLogs?: string) {
@@ -674,7 +731,7 @@ export class Workflow {
     const sessionWaitSeconds = this.preferences().sessionWaitSeconds
     const connect = () => isApiExecutor(engine)
       ? new ModelApiSession(engine, this.store.modelApiKey(engine.id), run.project.directory, hooks,
-          (signal, id, readLocal) => this.readContext(run.id, run.stageIndex, id, signal, readLocal),
+          (signal, id, readLocal, page) => this.readContext(run.id, run.stageIndex, id, signal, readLocal, page),
           { files: usesProjectFiles(apiRun.project, apiRun), excluded: excludedPaths.flatMap(({ path, actual }) => [path, actual]) })
       : new EngineSession(engine, executable!, run.project.directory, this.excludeEnv(run), hooks, sessionWaitSeconds)
     let agent = connect()
@@ -716,7 +773,10 @@ export class Workflow {
         const { mimeType, bytes } = this.store.goalImage(run.id, id)
         return { mimeType, data: bytes.toString('base64') }
       }) : undefined
-      const output = saveHandoff(attempt, await agent!.prompt(prompt, images))
+      const response = await agent!.prompt(prompt, images).finally(() => {
+        if (control.steering?.size) return Promise.allSettled(control.steering)
+      })
+      const output = saveHandoff(attempt, response)
       this.store.append(run, 'turn', 'finished', { turn, text: output, status: 'succeeded',
         nativeId: agent instanceof EngineSession ? agent.lastNativeTurnId : undefined })
       return output
@@ -774,21 +834,42 @@ export class Workflow {
     gate?.resolve(action)
   }
 
-  followup(id: string, text: string) {
+  async followup(id: string, text: string, target?: { stageIndex: number; attempt: number; turn?: number }, delivery?: RunFollowupDelivery) {
     const control = this.active.get(id)
-    if (!control?.agent?.sessionId || !runningStatuses.has(control.run.status) || (control.run.status === 'waiting_stage' && !control.gate)) {
-      throw new HttpError(409, '当前没有可继续的 Agent 会话')
+    if (!control?.agent?.sessionId || !runningStatuses.has(control.run.status) || (!control.turn && !control.gate)) {
+      throw new HttpError(409, delivery === 'current' ? '当前轮已结束，无法追加' : '当前没有可继续的 Agent 会话')
     }
     const agent = control.agent
     const attempt = control.run.attempts[control.run.stageIndex].at(-1)!
-    attempt.historyChars = (attempt.historyChars ?? 0) + text.length
-    const seq = this.store.append(control.run, 'input', '补充消息', { text }).seq
+    if (target && (target.stageIndex !== control.run.stageIndex || target.attempt !== attempt.number)) {
+      throw new HttpError(409, '执行阶段或尝试已切换，请核对后重新发送')
+    }
     const turn = control.turn
-    const delivered = agent.canSteer ? agent.steer(text).then(sent => {
-      if (sent) {
-        this.store.append(control.run, 'system', '已发送补充消息', { text: '追加到当前轮次' })
-        this.store.append(control.run, 'turn', 'supplement', { turn, followup: seq, text })
-      }
+    const recordInput = () => {
+      attempt.historyChars = (attempt.historyChars ?? 0) + text.length
+      return this.store.append(control.run, 'input', '补充消息', { text }).seq
+    }
+    const recordSteer = (seq: number) => {
+      this.store.append(control.run, 'system', '已发送补充消息', { text: '追加到当前轮次' })
+      this.store.append(control.run, 'turn', 'supplement', { turn, followup: seq, text })
+    }
+    if (delivery === 'current') {
+      if (!turn || (target?.turn !== undefined && target.turn !== turn)) throw new HttpError(409, '当前轮已结束或已切换，无法追加')
+      if (!agent.canSteer) throw new HttpError(409, '当前执行器或轮次暂不支持追加')
+      const steering = control.steering ??= new Set()
+      const pending = agent.steer(text).catch(error => {
+        throw new HttpError(409, `未能确认当前轮已收到指令 · ${errorMessage(error)}`)
+      }).then(sent => {
+        if (!sent) throw new HttpError(409, '当前轮已结束或无法接收追加指令')
+        recordSteer(recordInput())
+      })
+      steering.add(pending)
+      try { await pending } finally { steering.delete(pending) }
+      return
+    }
+    const seq = recordInput()
+    const delivered = delivery === undefined && agent.canSteer ? agent.steer(text).then(sent => {
+      if (sent) recordSteer(seq)
       return sent
     }).catch(() => false) : Promise.resolve(false)
     control.followups.push({ text, seq, delivered })

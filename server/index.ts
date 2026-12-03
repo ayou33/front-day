@@ -9,13 +9,14 @@ import { randomUUID } from 'node:crypto'
 import { archivedRun, isApiExecutor, statusLabels } from '../shared/contracts.ts'
 import type { Config, ConfigKind, Run, RunState } from '../shared/contracts.ts'
 import type { Preferences } from '../shared/preferences.ts'
-import { accountWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, planDatePatchSchema, planDateSchema, planDatesSchema, projectActionSchema, runTitleSchema } from '../shared/schemas.ts'
+import { accountWriteSchema, agentGuideWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, planDatePatchSchema, planDateSchema, planDatesSchema, projectActionSchema, runFollowupSchema, runTitleSchema } from '../shared/schemas.ts'
 import { localPlanDate, pastPlanDateError } from '../shared/plans.ts'
 import { approvalModes } from '../shared/engines.ts'
 import { modelApiId } from '../shared/prompt-optimizer.ts'
 import { browseDirectories } from './directories.ts'
 import { inspectEngine, localEngines } from './engine-connections.ts'
 import { HttpError, errorMessage } from './errors.ts'
+import { normalizeGuideFile } from './agent-guide-files.ts'
 import { generateLocalText } from './local-optimizer.ts'
 import { loadPreferences, preferencesSchema, savePreferences } from './preferences.ts'
 import { agentPromptOptimizerSchema, generateModelText, inspectModelApi, modelApiProviderSchema, modelApiSettingsSchema, optimizeAgentPrompt, optimizePrompt, optimizerInputSchema, optimizerSettingsSchema } from './prompt-optimizer.ts'
@@ -295,6 +296,14 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
     }
     throw new HttpError(404, '找不到请求的接口')
   }
+  if (section === 'config' && (id === 'projects' || id === 'iterations') && action && requestId === 'agent-guide'
+    && parts.length === 5 && req.method === 'PUT') {
+    const guide = agentGuideWriteSchema.parse(await json(req))
+    const owner = id === 'iterations' ? store.getConfig('iterations', action)?.projectId : action
+    const project = owner && store.getConfig('projects', owner)
+    if (!project) throw new HttpError(404, '找不到指引所属的项目')
+    return send(res, store.saveAgentGuide(id, action, (await normalizeGuideFile(guide, project.directory)) ?? null))
+  }
   if (section === 'config' && id && Object.hasOwn(configSchemas, id) && parts.length <= 4) {
     const kind = id as ConfigKind
     if (kind === 'iterations' && req.method === 'PATCH' && action) {
@@ -331,7 +340,12 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
     if ((req.method === 'POST' && !action) || (req.method === 'PUT' && action)) {
       const body = await json(req)
       if (action && !store.getConfig(kind, action)) throw new HttpError(404, '配置已删除')
-      if (kind === 'iterations') return send(res, store.saveIteration(iterationWriteSchema.parse(body), action), action ? 200 : 201)
+      if (kind === 'iterations') {
+        const iteration = iterationWriteSchema.parse(body)
+        const project = store.getConfig('projects', iteration.projectId)
+        if (project && iteration.agentGuide?.path) iteration.agentGuide = await normalizeGuideFile(iteration.agentGuide, project.directory)
+        return send(res, store.saveIteration(iteration, action), action ? 200 : 201)
+      }
       if (kind === 'accounts') {
         const { password, ...account } = accountWriteSchema.parse(body)
         account.origin = accountOrigin(account)
@@ -353,6 +367,8 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
         if (existing?.archivedAt) throw new HttpError(409, '请先恢复归档项目')
         project.archivedAt = undefined
         if (!existing || existing.directory !== project.directory) await projectDirectory(project.directory)
+        if (project.agentGuide?.path) project.agentGuide = await normalizeGuideFile(project.agentGuide, project.directory)
+        if (action && project.agentGuide === undefined) project.agentGuide = store.getConfig('projects', action)?.agentGuide
       }
       if (kind === 'resources') {
         const resource = config as Config<'resources'>
@@ -458,7 +474,8 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
     }
     if (id && req.method === 'GET' && action === 'context') {
       const stage = z.coerce.number().int().min(0).parse(url.searchParams.get('stage') ?? 0)
-      return send(res, await workflow.readContext(id, stage, requestId))
+      const page = z.coerce.number().int().min(1).parse(url.searchParams.get('page') ?? 1)
+      return send(res, await workflow.readContext(id, stage, requestId, undefined, undefined, page))
     }
     if (id && req.method === 'GET' && !action) return send(res, publicRun(workflow.requireRun(id)))
     if (id && req.method === 'POST' && action) {
@@ -471,7 +488,10 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: s
       else if (action === 'rename') workflow.rename(id, runTitleSchema.parse(body).title)
       else if (action === 'archive' || action === 'unarchive') workflow.setArchived(id, action === 'archive')
       else if (action === 'approval') workflow.updateApproval(id, z.enum(approvalModes).optional().parse(body.mode))
-      else if (action === 'followup') workflow.followup(id, z.string().trim().min(1).max(100_000).parse(body.text))
+      else if (action === 'followup') {
+        const { text, target, delivery } = runFollowupSchema.parse(body)
+        await workflow.followup(id, text, target, delivery)
+      }
       else if (action === 'interactions' && requestId) workflow.answer(id, requestId, body)
       else throw new HttpError(404, '找不到操作')
       return send(res, publicRun(workflow.requireRun(id)))

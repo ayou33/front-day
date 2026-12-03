@@ -10,6 +10,7 @@ import { Check, CommandFields, Empty, ErrorLine, ExternalLink, Field, SectionHea
 import { Editor, ItemActions, blankProject, commandOrNull, filePickerStart, projectNameFromDirectory, remove } from './common.tsx'
 import type { Props } from './common.tsx'
 import { WorkspaceSharingButton } from './WorkspaceSharing.tsx'
+import { AgentGuidePanel } from './AgentGuidePanel.tsx'
 
 const resourceKinds = { url: 'URL', file: '本地路径', text: '文本' }
 const builtInCategories = new Set(elementTypeGroups.flatMap(group => group.types))
@@ -143,6 +144,7 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
           </section>}
           {projectError && <ErrorLine text={projectError} />}
           {iterationError && iterationError.id === iteration?.id && <ErrorLine text={iterationError.text} />}
+          <AgentGuidePanel key={iteration?.id ?? project.id} project={project} iteration={iteration} frozen={frozen} refresh={refresh} />
           <section ref={elementsPanel} className="panel elements-panel"><div className="panel-header"><div><h2>{iteration ? '迭代要素' : '项目要素'}</h2>
             <p>{iteration ? '补充本次迭代特有的需求、设计和其他信息。' : '集中管理活动或项目的需求、设计、接口和交付信息。'}</p></div>
             {!frozen && <button className="button" onClick={() => openElement({ id: '', projectId: project.id, iterationId: iteration?.id, name: '', category: '需求', kind: 'text', value: '', prompt: '', fetch: false, accountId: '' })}><Plus size={16} />添加要素</button>}
@@ -156,7 +158,7 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
               {!frozen && <ItemActions name={item.name} onEdit={() => openElement(item)} onDelete={() => remove('resources', item.id, refresh)} />}
             </div>) : <div className="panel-note">支持文本、链接或项目内文件。</div>}
           </section>
-          {iteration && <ContextScope project={project} resources={taskElements(catalog.resources, project.id, iteration.id)}
+          {iteration && <ContextScope project={project} iteration={iteration} resources={taskElements(catalog.resources, project.id, iteration.id)}
             stages={[{ name: '迭代任务默认继承', api: false, allResources: true, resourceIds: [] }]} task={{}} />}
           {!iteration && <section className="panel"><div className="panel-header"><h2>项目迭代</h2>
             {!projectArchived && <button className="button" onClick={() => setIterationEdit({ id: '', projectId: project.id, name: '', description: '' })}><Plus size={16} />新建迭代</button>}</div>
@@ -182,7 +184,7 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
       onSaved={project => select(project.id)}
       prepare={() => {
         if (!projectEdit.directory) throw new Error('请选择本地项目目录')
-        return { ...projectEdit, testCommand: commandOrNull(projectEdit.testCommand) }
+        return { ...projectEdit, agentGuide: undefined, testCommand: commandOrNull(projectEdit.testCommand) }
       }}>
       <div className="field"><label className="directory-label" htmlFor="project-directory">本地项目目录</label>
         <div className="directory-address"><input id="project-directory" className="mono" readOnly placeholder="请选择文件夹" value={projectEdit.directory} />
@@ -202,13 +204,14 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
       })
       setPickingDirectory(false)
     }} />}
-    {contextEdit && <Editor kind="projects" value={contextEdit} close={() => setContextEdit(null)} refresh={refresh} title="编辑项目背景">
+    {contextEdit && <Editor kind="projects" value={contextEdit} close={() => setContextEdit(null)} refresh={refresh} title="编辑项目背景"
+      prepare={() => ({ ...contextEdit, agentGuide: undefined })}>
       <Field label="项目说明"><textarea rows={3} placeholder="项目做什么，主要使用者是谁" value={contextEdit.description} onChange={event => setContextEdit({ ...contextEdit, description: event.target.value })} /></Field>
       {projectFields.map(({ key, label, hint }) => <Field key={key} label={label}><textarea rows={2} placeholder={hint} value={contextEdit.context?.[key] ?? ''}
         onChange={event => setContextEdit({ ...contextEdit, context: { ...contextEdit.context, [key]: event.target.value } })} /></Field>)}
     </Editor>}
     {iterationEdit && <Editor kind="iterations" value={iterationEdit} close={() => setIterationEdit(null)} refresh={refresh} title={iterationEdit.id ? '编辑迭代' : '新建迭代'}
-      onSaved={item => select(item.projectId, item.id)}>
+      onSaved={item => select(item.projectId, item.id)} prepare={() => ({ ...iterationEdit, agentGuide: undefined })}>
       <Field label="迭代名称"><input required value={iterationEdit.name} onChange={event => setIterationEdit({ ...iterationEdit, name: event.target.value })} /></Field>
       <Field label="说明"><textarea rows={3} value={iterationEdit.description} onChange={event => setIterationEdit({ ...iterationEdit, description: event.target.value })} /></Field>
     </Editor>}
@@ -238,7 +241,8 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
         {resourceEdit.kind === 'text' ? <textarea required rows={4} value={resourceEdit.value} onChange={event => setResourceEdit({ ...resourceEdit, value: event.target.value })} /> :
           <input required className="mono" type="url" placeholder="https://…" value={resourceEdit.value} onChange={event => setResourceEdit({ ...resourceEdit, value: event.target.value })} />}
       </Field>}
-      {resourceEdit.kind === 'url' && <Check checked={resourceEdit.fetch} onChange={fetch => setResourceEdit({ ...resourceEdit, fetch })}>任务开始时读取内容</Check>}
+      {resourceEdit.kind === 'url' && <Check checked={resourceEdit.fetch} onChange={fetch => setResourceEdit({ ...resourceEdit, fetch })}
+        detail="默认提供链接。勾选后，Front Day 会在准备任务资料时尝试读取网页文本。使用厂商 API 时，还会遵循下方的传送方式。">任务开始时读取内容</Check>}
       {resourceEdit.fetch && <>
         <Field label="HTTP 账户"><select value={resourceEdit.accountId} onChange={event => setResourceEdit({ ...resourceEdit, accountId: event.target.value })}>
           <option value="">无需账户</option>{catalog.accounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.origin}</option>)}

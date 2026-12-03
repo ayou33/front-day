@@ -14,9 +14,9 @@ export function applyApiRestrictions<T extends { project: Project; resources: Re
   }) }
 }
 
-export function sharing(resource: Resource, task: Pick<Dispatch, 'apiExcluded'>, stage?: Pick<Stage, 'resourceIds' | 'allResources'>) {
+export function sharing(resource: Resource, task: Pick<Dispatch, 'apiExcluded' | 'extraResourceIds'>, stage?: Pick<Stage, 'resourceIds' | 'allResources'>) {
   if (resource.apiShare === 'excluded' || task.apiExcluded?.includes(resource.id)
-    || (stage && !stage.allResources && !stage.resourceIds.includes(resource.id))) return 'excluded'
+    || (stage && !stage.allResources && !stage.resourceIds.includes(resource.id) && !task.extraResourceIds?.includes(resource.id))) return 'excluded'
   if (resource.apiShare === 'on-demand' || resource.kind === 'file') return 'on-demand'
   return 'auto'
 }

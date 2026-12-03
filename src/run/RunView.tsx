@@ -11,6 +11,7 @@ import { ApprovalOptions, Check, dateTime, Empty, ErrorLine, formatDuration, mes
 import { InteractionCard } from './InteractionCard.tsx'
 import { FileChanges } from './FileChanges.tsx'
 import { branchPath, ExecutionRecords } from './Conversation.tsx'
+import { GuidanceComposer } from './GuidanceComposer.tsx'
 import { DesktopHandoff } from './DesktopHandoff.tsx'
 import { HandoffExportButton } from './HandoffExport.tsx'
 import { OutputReader } from './OutputReader.tsx'
@@ -186,6 +187,13 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const activeTab = visibleTabs.some(([key]) => key === preferredTab) ? preferredTab : 'timeline'
   const liveStage = run.stages[run.stageIndex]
   const liveAttempt = status === 'queued' ? undefined : run.attempts[run.stageIndex]?.at(-1)
+  const guidanceTarget = liveAttempt?.sessionId && !focusTurn && stageIndex === run.stageIndex && attempt === liveAttempt.number
+    ? { stageIndex, attempt } : undefined
+  const latestTurn = guidanceTarget && stageEvents.findLast(event => event.kind === 'turn' && (event.name === 'started' || event.name === 'finished'))
+  const activeTurn = actionable && latestTurn?.name === 'started' ? latestTurn.seq : undefined
+  const nextGuidanceAvailable = actionable && (status === 'waiting_stage' || activeTurn !== undefined)
+  const currentGuidanceUnavailable = !activeTurn ? '当前没有执行中的轮次。'
+    : liveStage.engine?.provider !== 'codex' ? '当前执行器不支持追加到本轮。可切换为「下一轮处理」。' : undefined
   const executionState = acceptanceFailed ? 'failed' : status
   const processing = status === 'running' || status === 'stopping'
   const waiting = ['waiting_approval', 'waiting_input', 'waiting_stage', 'queued'].includes(status)
@@ -362,6 +370,11 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
             </div> : <Empty icon={FlaskConical} title="暂无测试结果">测试命令结束后会在这里记录结果。</Empty>)}
             {activeTab === 'native' && <RawEvents events={filtered.filter(event => event.kind === 'native')} />}
           </OutputReader>
+          {guidanceTarget && <GuidanceComposer key={`${stageIndex}:${attempt}`} currentUnavailable={currentGuidanceUnavailable}
+            nextAvailable={nextGuidanceAvailable} waitingForGate={status === 'waiting_stage'} available={actionable} disabled={busy || !actionable}
+            submitting={busyAction === 'followup'} onSend={async (text, delivery, onError) => !!await action('followup', {
+              text, delivery, target: { ...guidanceTarget, turn: delivery === 'current' ? activeTurn : undefined },
+            }, onError)} />}
         </section>
       </div>
     </div>

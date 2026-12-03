@@ -13,6 +13,7 @@ const ignoredAcpUpdates = new Set([
 ])
 
 const planEventNames = new Set(['plan', 'turn/plan/updated', 'cursor/update_todos'])
+const automaticApprovalNames = new Set(['自动允许授权', '自动拒绝授权'])
 
 function chunkText(data: RecordData) {
   return textOf(details(data.content).text) || textOf(data.text) || textOf(data.delta)
@@ -37,11 +38,18 @@ export function timeline(events: RunEvent[]) {
   const messages = new Map<unknown, Frame>()
   const tools = new Map<unknown, Frame>()
   const snapshots = new Map<string, Frame>()
+  let lastTurnSeq = -Infinity
   for (const event of events) {
+    if (event.kind === 'turn') {
+      if (event.name === 'started' || event.name === 'finished') lastTurnSeq = event.seq
+      continue
+    }
     const data = details(event.data)
     const last = frames.at(-1)
     if (event.kind === 'agent_text') {
-      const previous = data.replace ? messages.get(data.id) : last?.kind === 'agent_text' && last.data.id === data.id ? last : undefined
+      const adjacent = frames.findLast(frame => frame.kind !== 'system' || !automaticApprovalNames.has(frame.title))
+      const sameMessage = adjacent?.kind === 'agent_text' && adjacent.id > lastTurnSeq && adjacent.data.id === data.id
+      const previous = data.replace ? messages.get(data.id) : sameMessage ? adjacent : undefined
       if (previous && data.replace) Object.assign(previous, { text: textOf(data.text), data })
       else if (previous) previous.text = (previous.text ?? '') + textOf(data.text)
       else {
@@ -102,7 +110,7 @@ export function timeline(events: RunEvent[]) {
       }
     } else if (event.kind === 'test_output' && last?.kind === 'test_output' && last.title === event.name) {
       last.text = (last.text ?? '') + textOf(data.text)
-    } else if (!['native', 'state', 'turn'].includes(event.kind)) {
+    } else if (!['native', 'state'].includes(event.kind)) {
       frames.push({ id: event.seq, kind: event.kind, title: event.name, data, text: textOf(data.text) })
     }
   }

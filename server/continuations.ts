@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { isApiExecutor } from '../shared/contracts.ts'
-import type { Attempt, Executor, Run, StageSnapshot } from '../shared/contracts.ts'
+import type { Attempt, Executor, Run, RunEvent, StageSnapshot } from '../shared/contracts.ts'
 import { sessionFrom, splitHandoff } from '../shared/continuations.ts'
 import type { ContextStamp, Handoff } from '../shared/continuations.ts'
 import { legacyIterationElements, projectFields } from '../shared/context.ts'
@@ -59,6 +59,26 @@ export function handoffText(parent: Run) {
     `相关文件：${summary.files || '根据本次目标定位'}`,
     `验证结果：${[summary.verification, excerpt(tests, 300)].filter(Boolean).join('；') || '原任务未记录验证结论，执行时请核实'}`,
   ].join('\n')
+}
+
+export function readOnlyOutputs(parent: Run, events: RunEvent[]) {
+  return parent.stages.flatMap((stage, index) => {
+    if (stage.kind !== 'agent' || !stage.engine || stage.engine.mode === 'agent') return []
+    for (const attempt of [...(parent.attempts[index] ?? [])].reverse()) {
+      const label = `只读产出 · ${stage.name} · 第 ${attempt.number} 次尝试`
+      const id = `output:${index}:${attempt.number}`
+      const turns = events.flatMap(event => {
+        if (event.stageIndex !== index || event.attempt !== attempt.number || event.kind !== 'turn' || event.name !== 'finished') return []
+        const data = event.data as { status?: string; text?: string; turn?: number } | undefined
+        const value = data?.status === 'succeeded' && typeof data.text === 'string' ? splitHandoff(data.text).text : ''
+        return value.trim() ? [{ id: `${id}:${data?.turn ?? event.seq}`, label, value }] : []
+      })
+      if (turns.length) return turns.map((turn, i) => turns.length === 1 ? turn : { ...turn, label: `${label} · 第 ${i + 1} 份输出` })
+      const value = splitHandoff(attempt.output ?? '').text
+      if (value.trim()) return [{ id, label, value }]
+    }
+    return []
+  })
 }
 
 export type ContextEntry = { id: string; label: string; value: string; version?: string }

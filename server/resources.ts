@@ -2,9 +2,11 @@ import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Account, Resource } from '../shared/contracts.ts'
 import { HttpError, errorMessage } from './errors.ts'
+import { extractHtmlDocument } from './url-document.ts'
 
-const maxBytes = 96_000
+const maxBytes = 1_000_000
 const allowedHeader = /^(authorization|cookie|api-key|x-[a-z0-9-]+)$/i
+class UnavailableUrlBody extends Error {}
 
 export async function projectDirectory(path: string) {
   if (!isAbsolute(path)) throw new HttpError(400, '项目目录须使用绝对路径')
@@ -55,27 +57,33 @@ async function fetchText(url: URL, account: Account | undefined, signal: AbortSi
     await response.body?.cancel()
     throw new Error(`HTTP ${response.status}`)
   }
-  const type = response.headers.get('Content-Type')?.split(';')[0].toLowerCase() ?? ''
-  if (!(type.startsWith('text/') || type === 'application/json' || type.endsWith('+json'))) {
+  const type = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() ?? ''
+  const html = type === 'text/html' || type === 'application/xhtml+xml'
+  if (!(html || type.startsWith('text/') || type === 'application/json' || type.endsWith('+json'))) {
     await response.body?.cancel()
     throw new Error(`当前响应格式无法作为文本读取${type ? `（${type}）` : ''}`)
   }
   const reader = response.body?.getReader()
-  if (!reader) return ''
   let size = 0
   let text = ''
   const decoder = new TextDecoder()
   try {
-    while (true) {
+    while (reader) {
       const { done, value } = await reader.read()
       if (done) break
       size += value.length
-      if (size > maxBytes) throw new Error(`响应超过 ${maxBytes / 1000} KB`)
+      if (size > maxBytes) throw new UnavailableUrlBody('响应超过 1 MB，请使用文档的正文地址或导出文件')
       text += decoder.decode(value, { stream: true })
     }
     text += decoder.decode()
-  } finally { await reader.cancel().catch(() => {}) }
-  for (const secret of [...new Set(redact)].sort((a, b) => b.length - a.length)) text = text.replaceAll(secret, '[REDACTED]')
+  } finally { await reader?.cancel().catch(() => {}) }
+  const secrets = [...new Set(redact)].sort((a, b) => b.length - a.length)
+  for (const secret of secrets) text = text.replaceAll(secret, '[REDACTED]')
+  if (html) {
+    text = extractHtmlDocument(text)
+    if (!text) throw new UnavailableUrlBody('网页响应中没有可读取的正文，请使用文档的正文地址或导出文件')
+    for (const secret of secrets) text = text.replaceAll(secret, '[REDACTED]')
+  }
   return text
 }
 
@@ -100,6 +108,7 @@ export async function resolveResource(resource: Resource, accounts: Account[], d
     let content = resource.value
     let source = '文本'
     let accountUsage = ''
+    let readError: string | undefined
     if (resource.kind === 'file') {
       const local = await localPath(resource.value, directory)
       content = local.path
@@ -113,13 +122,18 @@ export async function resolveResource(resource: Resource, accounts: Account[], d
       if (resource.fetch) {
         const account = accounts.find(candidate => candidate.id === resource.accountId)
         if (resource.accountId && !account) throw new Error('所选 HTTP 账户已删除')
-        content = await fetchText(url, account, signal, readPassword)
-        accountUsage = account?.usage?.trim() ?? ''
-        source = `从 ${url.origin}${url.pathname} 读取的原始资料`
+        try {
+          content = await fetchText(url, account, signal, readPassword)
+          accountUsage = account?.usage?.trim() ?? ''
+          source = `从 ${url.origin}${url.pathname} 读取的原始资料`
+        } catch (error) {
+          if (!(error instanceof UnavailableUrlBody)) throw error
+          readError = `资源「${resource.name}」读取失败 · ${error.message}`
+        }
       }
     }
     return { name: resource.name, category: resource.category, source, content, prompt: resource.prompt,
-      ...(accountUsage ? { accountUsage } : {}) }
+      ...(accountUsage ? { accountUsage } : {}), ...(readError ? { readError } : {}) }
   } catch (error) {
     throw new Error(`资源「${resource.name}」读取失败 · ${errorMessage(error)}`)
   }
