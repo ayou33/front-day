@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { conversation } from '../server/run/conversation-branches.ts'
 import { preferencesSchema } from '../server/preferences.ts'
 import { Store } from '../server/storage/index.ts'
 import { Workflow } from '../server/run/workflow.ts'
 import { handoffRetrySource } from '../shared/continuations.ts'
-import type { Dispatch, RunState } from '../shared/contracts.ts'
+import type { Dispatch, RunState, SessionWait } from '../shared/contracts.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
 import { harness } from './support.ts'
 
@@ -40,6 +41,7 @@ test('显式续接失败后可在同一任务中用交接摘要开启新会话',
   const next = await execute('先续接原会话', { continuation })
   assert.equal(next.status, 'succeeded', next.error)
   assert.equal(next.attempts[0][0].sessionId, firstSession)
+  assert.equal(next.sessionWait, null)
 
   const goal = '执行待处理修改 FIXTURE_GOAL_IMAGE'
   const image = { id: randomUUID(), offset: goal.length, content: { mimeType: 'image/png',
@@ -75,12 +77,16 @@ test('显式续接失败后可在同一任务中用交接摘要开启新会话',
   const state = events.findLast(event => event.kind === 'state')?.data as RunState
   assert.equal(state.continuation?.mode, 'handoff')
   assert.equal(conversation(store, failed.id)?.branches.find(branch => branch.id === failed.id)?.source?.kind, 'handoff')
-  const recovered = store.history(next.id, 0).find(event => event.name === 'Agent 会话请求已响应')?.data
-  assert.match(JSON.stringify(recovered), /"method":"session\/load"/)
-  assert.match(JSON.stringify(recovered), /"historyUpdates":1/)
+  const recovered = store.history(next.id, 0).find(event => event.name === 'Agent 会话请求已响应')?.data as Record<string, unknown> | undefined
+  assert.equal(recovered?.method, 'session/load')
+  assert.equal(recovered?.historyUpdates, 1)
+  assert.equal(typeof recovered?.dispatchedMs, 'number')
+  assert.equal(typeof recovered?.firstStdoutMs, 'number')
+  assert.equal(recovered?.firstUpdateMs, recovered?.lastUpdateMs)
+  assert.match(String(recovered?.text), /^session\/load · [\d.]+ 秒 · 历史回放 1 条更新 · 最后一条在第 [\d.]+ 秒$/)
 })
 
-test('本机会话使用保存的等待时间并记录超时前的回放进度', async t => {
+test('本机会话重置后按新截止时间超时，并记录回放进度', { timeout: 15_000 }, async t => {
   const h = await harness()
   const store = new Store(':memory:')
   const { sessionWaitSeconds: defaultSeconds, ...legacyPreferences } = defaultPreferences
@@ -106,15 +112,39 @@ test('本机会话使用保存的等待时间并记录超时前的回放进度',
   assert.equal(workflow.requireRun(parent.id).status, 'succeeded')
 
   preferences.sessionWaitSeconds = 1
-  const child = await workflow.dispatch({ ...input, requestId: randomUUID(), continuation: { parentId: parent.id, mode: 'resume' } })
+  const childId = randomUUID()
+  const waiting = Promise.withResolvers<SessionWait>()
+  const unsubscribe = store.subscribe(childId, event => {
+    if (event.kind !== 'state') return
+    const wait = (event.data as RunState).sessionWait
+    if (wait) waiting.resolve(wait)
+  })
+  t.after(unsubscribe)
+  const child = await workflow.dispatch({ ...input, requestId: childId, continuation: { parentId: parent.id, mode: 'resume' } })
+  const initial = await waiting.promise
+  assert.deepEqual(workflow.requireRun(child.id).sessionWait, initial)
+  assert.throws(() => workflow.resetSessionWait(child.id, randomUUID()), /会话请求已结束或等待已过期/)
+  await delay(250)
+  const resetAt = Date.now()
+  workflow.resetSessionWait(child.id, initial.requestId)
+  const reset = workflow.requireRun(child.id).sessionWait
+  assert.equal(reset?.requestId, initial.requestId)
+  assert.ok(reset.deadlineAt > initial.deadlineAt && reset.deadlineAt >= resetAt + 1000)
   await workflow.waitForCleanup()
   assert.equal(workflow.requireRun(child.id).error, 'Agent 请求超时 · session/load')
+  assert.equal(workflow.requireRun(child.id).sessionWait, null)
+  assert.throws(() => workflow.resetSessionWait(child.id, initial.requestId), /会话请求已结束或等待已过期/)
   const events = store.history(child.id, 0)
+  assert.equal(events.filter(event => event.name === '等待 Agent 会话响应').length, 1)
   assert.ok(events.some(event => event.name === '收到 Agent 历史回放'))
   const timeout = events.find(event => event.name === 'Agent 会话请求超时')?.data as Record<string, unknown> | undefined
   assert.equal(timeout?.method, 'session/load')
   assert.equal(timeout?.timeoutMs, 1000)
   assert.equal(timeout?.historyUpdates, 1)
-  assert.equal(typeof timeout?.lastUpdateMs, 'number')
+  const { dispatchedMs, stdinWrittenMs, firstStdoutMs, firstUpdateMs, lastUpdateMs, elapsedMs } = timeout ?? {}
+  assert.ok(typeof dispatchedMs === 'number' && typeof stdinWrittenMs === 'number' && dispatchedMs <= stdinWrittenMs)
+  assert.ok(typeof firstStdoutMs === 'number' && typeof firstUpdateMs === 'number' && dispatchedMs <= firstStdoutMs && firstStdoutMs <= firstUpdateMs)
+  assert.equal(lastUpdateMs, firstUpdateMs)
+  assert.ok(typeof elapsedMs === 'number' && elapsedMs >= 1200 && firstUpdateMs <= elapsedMs)
   assert.ok(!events.some(event => event.kind === 'input' || JSON.stringify(event.data).includes('旧会话回放标记')))
 })

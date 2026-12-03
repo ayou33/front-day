@@ -4,7 +4,7 @@ import type { TestResult } from '../shared/contracts.ts'
 import { CommandProcess } from './processes.ts'
 import type { Launch } from './processes.ts'
 import { object, RpcError, RpcTimeoutError } from './rpc.ts'
-import type { EngineRpc, JsonObject, Receiver, RpcId } from './rpc.ts'
+import type { EngineRpc, JsonObject, Receiver, RpcId, RpcTiming } from './rpc.ts'
 
 type InboundRequest = ReturnType<typeof Promise.withResolvers<JsonObject>> & { method: string }
 const maxMessageBytes = 16_000_000
@@ -13,6 +13,7 @@ export class AcpRpc implements EngineRpc {
   private child: CommandProcess
   private connection: ClientConnection
   private pending = new Map<RpcId, InboundRequest>()
+  private timedRequest?: { method: string; timing: RpcTiming }
   readonly done: Promise<TestResult>
 
   constructor(launch: Launch, receive: Receiver, log: (text: string) => void, cancelled: (id: RpcId) => void) {
@@ -25,10 +26,24 @@ export class AcpRpc implements EngineRpc {
     const decoder = new TextDecoder()
     this.child = new CommandProcess(launch, (stream, text) => {
       if (stream === 'stderr') log(text)
-      else controller?.enqueue(encoder.encode(text))
+      else {
+        const timing = this.timedRequest?.timing
+        if (timing?.dispatchedMs !== undefined) timing.firstStdoutMs ??= Math.round(performance.now() - timing.startedAt)
+        controller?.enqueue(encoder.encode(text))
+      }
     })
     const output = new WritableStream<Uint8Array>({
-      write: bytes => this.child.write(decoder.decode(bytes)),
+      write: bytes => {
+        const text = decoder.decode(bytes)
+        const request = this.timedRequest
+        if (!request || request.timing.dispatchedMs !== undefined || object(JSON.parse(text)).method !== request.method) {
+          this.child.write(text)
+          return
+        }
+        const { timing } = request
+        timing.dispatchedMs = Math.round(performance.now() - timing.startedAt)
+        this.child.write(text, () => { timing.stdinWrittenMs = Math.round(performance.now() - timing.startedAt) })
+      },
     })
     this.connection = client({ name: 'front-day' })
       .onRequest('*', ctx => this.request(ctx, receive, cancelled))
@@ -63,13 +78,16 @@ export class AcpRpc implements EngineRpc {
     }
   }
 
-  async call(method: string, params: JsonObject = {}, deadline = 15_000) {
-    const signal = deadline ? AbortSignal.timeout(deadline) : undefined
+  async call(method: string, params: JsonObject = {}, deadline: number | AbortSignal = 15_000, timing?: RpcTiming) {
+    const signal = typeof deadline === 'number' ? (deadline ? AbortSignal.timeout(deadline) : undefined) : deadline
+    if (timing) this.timedRequest = { method, timing }
     try { return object(await this.connection.agent.request(method, params, { cancellationSignal: signal, stopWaitingOnCancel: true })) }
     catch (error) {
       if (signal?.aborted) throw new RpcTimeoutError(method)
       if (error instanceof RequestError) throw new RpcError(error.message, error.code)
       throw error
+    } finally {
+      if (timing && this.timedRequest?.timing === timing) this.timedRequest = undefined
     }
   }
 

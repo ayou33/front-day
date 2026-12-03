@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import type { Engine } from '../../../shared/contracts.ts'
 import type { GoalImageContent } from '../../../shared/goal-images.ts'
 import type { ApprovalMode } from '../../../shared/engines.ts'
 import { engineGuides, engineTransports } from '../../../shared/engines.ts'
 import { HttpError } from '../../errors.ts'
 import { array, object, RpcTimeoutError, string } from '../../rpc.ts'
-import type { EngineRpc, JsonObject, RpcId } from '../../rpc.ts'
+import type { EngineRpc, JsonObject, RpcId, RpcTiming } from '../../rpc.ts'
 import { engineLaunch } from './discovery.ts'
 import { interactionId, toInteraction } from './interactions.ts'
 import type { Pending } from './interactions.ts'
@@ -23,13 +24,14 @@ export class EngineSession {
   private model = ''
   private turnNumber = 0
   private loadingHistory = false
-  private replay?: { startedAt: number; updates: number; lastUpdateMs?: number }
+  private replay?: { timing: RpcTiming; updates: number; firstUpdateMs?: number; lastUpdateMs?: number }
   private closed = false
   private config: Engine
   private cwd: string
   private hooks: EngineHooks
   private approvalMode: ApprovalMode
   private sessionWaitSeconds?: number
+  private sessionWait?: { requestId: string; reset: () => boolean }
   sessionId = ''
   lastNativeTurnId?: string
 
@@ -81,23 +83,52 @@ export class EngineSession {
 
   private async requestSession(method: string, params: JsonObject, seconds: number, signal: AbortSignal) {
     const startedAt = performance.now()
-    const replay: EngineSession['replay'] = method === 'session/load' ? { startedAt, updates: 0 } : undefined
+    const replay: EngineSession['replay'] = method === 'session/load' ? { timing: { startedAt }, updates: 0 } : undefined
     this.replay = replay
     const meta = { provider: this.config.provider, method, timeoutMs: seconds * 1000 }
-    this.hooks.emit('system', '等待 Agent 会话响应', { ...meta, text: `${this.config.provider} · ${method} · 上限 ${seconds} 秒` })
+    const requestId = randomUUID()
+    const timeout = new AbortController()
+    let expiresAt: number
+    let timer: NodeJS.Timeout | undefined
+    const arm = () => {
+      clearTimeout(timer)
+      expiresAt = performance.now() + meta.timeoutMs
+      const deadlineAt = Date.now() + meta.timeoutMs
+      timer = setTimeout(() => timeout.abort(), meta.timeoutMs)
+      this.hooks.sessionWait?.({ requestId, deadlineAt })
+    }
+    this.sessionWait = { requestId, reset: () => {
+      if (signal.aborted || performance.now() >= expiresAt) return false
+      arm()
+      return true
+    } }
     let outcome = '已响应'
     try {
-      return await this.rpc.call(method, params, meta.timeoutMs)
+      arm()
+      this.hooks.emit('system', '等待 Agent 会话响应', { ...meta, text: `${this.config.provider} · ${method} · 上限 ${seconds} 秒` })
+      return await this.rpc.call(method, params, timeout.signal, replay?.timing)
     } catch (error) {
       outcome = signal.aborted ? '已取消' : error instanceof RpcTimeoutError ? '超时' : '失败'
       throw error
     } finally {
+      clearTimeout(timer)
+      this.sessionWait = undefined
       this.replay = undefined
+      this.hooks.sessionWait?.(null)
       const elapsedMs = Math.round(performance.now() - startedAt)
-      const replayNote = replay ? ` · 历史回放 ${replay.updates} 条更新${replay.lastUpdateMs === undefined ? '' : ` · 最后一条在第 ${(replay.lastUpdateMs / 1000).toFixed(2)} 秒`}` : ''
-      this.hooks.emit('system', `Agent 会话请求${outcome}`, { ...meta, elapsedMs, historyUpdates: replay?.updates, lastUpdateMs: replay?.lastUpdateMs,
+      const { dispatchedMs, stdinWrittenMs, firstStdoutMs } = replay?.timing ?? {}
+      const firstUpdateMs = replay?.firstUpdateMs
+      const lastUpdateMs = replay?.lastUpdateMs
+      const replayNote = replay ? ` · 历史回放 ${replay.updates} 条更新${lastUpdateMs === undefined ? '' : ` · 最后一条在第 ${(lastUpdateMs / 1000).toFixed(2)} 秒`}` : ''
+      this.hooks.emit('system', `Agent 会话请求${outcome}`, { ...meta, elapsedMs, dispatchedMs, stdinWrittenMs, firstStdoutMs,
+        historyUpdates: replay?.updates, firstUpdateMs, lastUpdateMs,
         text: `${method} · ${(elapsedMs / 1000).toFixed(2)} 秒${replayNote}` })
     }
+  }
+
+  resetSessionWait(requestId: string) {
+    const wait = this.sessionWait
+    return wait?.requestId === requestId && wait.reset()
   }
 
   private authenticationError() {
@@ -193,8 +224,9 @@ export class EngineSession {
     if (this.loadingHistory && wireId === undefined) {
       const replay = this.replay
       if (replay && method === 'session/update') {
-        replay.lastUpdateMs = Math.round(performance.now() - replay.startedAt)
+        replay.lastUpdateMs = Math.round(performance.now() - replay.timing.startedAt)
         if (++replay.updates === 1) {
+          replay.firstUpdateMs = replay.lastUpdateMs
           this.hooks.emit('system', '收到 Agent 历史回放', { method: 'session/load', elapsedMs: replay.lastUpdateMs,
             text: `首条更新在第 ${(replay.lastUpdateMs / 1000).toFixed(2)} 秒到达` })
         }

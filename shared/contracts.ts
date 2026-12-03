@@ -80,6 +80,7 @@ export type ContextDifference = {
   version?: string
   unavailable?: string
 }
+export type SessionWait = { requestId: string; deadlineAt: number }
 export type Run = {
   goalImages?: InlineImage[]
   id: string; title: string; brief: string; goal?: string; taskType?: string; details?: Dispatch['details']; project: Project; templateName: string; templateId?: string
@@ -89,6 +90,7 @@ export type Run = {
   continuation?: NonNullable<Dispatch['continuation']> & { parentTitle: string }
   status: RunStatus; stageIndex: number; attempts: Attempt[][]; pending: Interaction[]
   started?: boolean
+  sessionWait?: SessionWait | null
   apiFiles?: boolean; apiExcluded?: string[]; extraResourceIds?: string[]; savedContext?: ContextSnapshot
   createdAt: string; updatedAt: string; archivedAt?: string; error?: string; revision?: number; approvalMode?: ApprovalMode; durationMs?: number
 }
@@ -157,7 +159,7 @@ export const statusLabels: Record<RunStatus, string> = {
   stopped: '已停止', interrupted: '已中断',
 }
 
-export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs' | 'continuation'> & {
+export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs' | 'continuation' | 'sessionWait'> & {
   error?: string | null; archivedAt?: string | null; context?: ContextSnapshot & Pick<Run, 'savedContext'>
   task?: Pick<Run, 'title' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded' | 'extraResourceIds' | 'workspaceDirectory'>
 }

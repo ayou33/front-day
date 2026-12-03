@@ -7,12 +7,15 @@ import { errorMessage } from './errors.ts'
 export type Output = (stream: 'stdout' | 'stderr', text: string) => void
 export type Launch = { program: string; args: string[]; cwd: string; excludeEnv?: string[]; env?: Record<string, string> }
 type WorkerMessage = { type: 'output'; stream: 'stdout' | 'stderr'; text: string }
+  | { type: 'stdin-written'; id: number }
   | { type: 'exit'; code: number | null; signal: string | null; error?: string }
 
 export class CommandProcess {
   readonly done: Promise<TestResult>
   private child
   private events = new EventEmitter()
+  private writeId = 0
+  private writes = new Map<number, () => void>()
 
   constructor(launch: Launch, onOutput: Output) {
     const started = performance.now()
@@ -23,6 +26,11 @@ export class CommandProcess {
       let result: Omit<TestResult, 'ms'> | undefined
       this.child.on('message', (message: WorkerMessage) => {
         if (message.type === 'output') onOutput(message.stream, message.text)
+        if (message.type === 'stdin-written') {
+          const written = this.writes.get(message.id)
+          this.writes.delete(message.id)
+          written?.()
+        }
         if (message.type === 'exit') result = { code: message.code, signal: message.signal, error: message.error }
       })
       this.child.once('error', error => {
@@ -32,7 +40,10 @@ export class CommandProcess {
         resolve({ ...(result ?? { code, signal, error: '进程管理器意外退出' }), ms: Math.round(performance.now() - started) })
       })
     })
-    void this.done.then(result => this.events.emit('exit', result))
+    void this.done.then(result => {
+      this.writes.clear()
+      this.events.emit('exit', result)
+    })
     this.send({ type: 'launch', launch })
   }
 
@@ -40,7 +51,11 @@ export class CommandProcess {
     if (this.child.connected) this.child.send(message, () => {})
   }
 
-  write(text: string) { this.send({ type: 'stdin', text }) }
+  write(text: string, written?: () => void) {
+    const id = written ? ++this.writeId : undefined
+    if (id !== undefined && written) this.writes.set(id, written)
+    this.send({ type: 'stdin', text, id })
+  }
   stop() { this.send({ type: 'stop' }) }
   onExit(listener: (result: TestResult) => void) { this.events.once('exit', listener) }
 }

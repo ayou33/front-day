@@ -308,6 +308,7 @@ export class Workflow {
     run.durationMs = this.runDuration(run)
     run.error = error
     run.pending = []
+    if (run.sessionWait) run.sessionWait = null
     const attempt = run.attempts[run.stageIndex]?.at(-1)
     if (attempt?.status === 'running') Object.assign(attempt, { status, endedAt: time(), error })
     this.save(run, status)
@@ -389,7 +390,6 @@ export class Workflow {
 
   private async collectFileChanges(attempt: Attempt, directory: string, before: Awaited<ReturnType<typeof workspaceContents>>, agent: Control['agent'], signal: AbortSignal) {
     const after = before ? await workspaceContents(directory, signal) : undefined
-    if (before && after) {
     const previews = new Map<string, FileChangePreview>()
     let remaining = maxAttemptPreviewBytes
     const record = (file: FileChange, oldText?: string, newText?: string) => {
@@ -404,6 +404,7 @@ export class Workflow {
       }
       return file
     }
+    if (before && after) {
       const files = changedWorkspaceFiles(before, after)
       attempt.fileChanges = { coverage: 'workspace', total: files.length, files: files.slice(0, maxRecordedFiles).map(file =>
         record(file, file.kind === 'added' ? '' : before.get(file.path)?.text, file.kind === 'deleted' ? '' : after.get(file.path)?.text)) }
@@ -495,6 +496,11 @@ export class Workflow {
         if (!run.pending.some(request => request.id === id)) return
         run.pending = run.pending.filter(request => request.id !== id)
         this.syncWaiting(run)
+      },
+      sessionWait: wait => {
+        if (run.sessionWait === wait) return
+        run.sessionWait = wait
+        this.save(run)
       },
     }
     const apiRun = isApiExecutor(engine) ? effectiveApiRun(this.store, run) : run
@@ -668,6 +674,13 @@ export class Workflow {
     this.store.append(control.run, 'system', '已回复 Agent', { text: '回复已提交给原会话' })
   }
 
+  resetSessionWait(id: string, requestId: string) {
+    const control = this.active.get(id)
+    if (!(control?.agent instanceof EngineSession) || control.abort.signal.aborted || !control.agent.resetSessionWait(requestId)) {
+      throw new HttpError(409, '会话请求已结束或等待已过期')
+    }
+  }
+
   stop(id: string) {
     const run = this.requireRun(id)
     const control = this.active.get(id)
@@ -678,6 +691,7 @@ export class Workflow {
 
   private stopControl(control: Control) {
     if (control.abort.signal.aborted || terminalStatuses.has(control.run.status)) return
+    if (control.run.sessionWait) control.run.sessionWait = null
     this.save(control.run, 'stopping')
     control.abort.abort()
     control.command?.stop()

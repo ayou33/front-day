@@ -29,9 +29,15 @@ function stop() {
 }
 
 process.on('disconnect', stop)
-process.on('message', (message: { type: 'launch'; launch: Launch } | { type: 'stop' } | { type: 'stdin'; text: string }) => {
+process.on('message', (message: { type: 'launch'; launch: Launch } | { type: 'stop' } | { type: 'stdin'; text: string; id?: number }) => {
   if (message.type === 'stop') return stop()
-  if (message.type === 'stdin') { child?.stdin?.write(message.text); return }
+  if (message.type === 'stdin') {
+    if (message.id === undefined) child?.stdin?.write(message.text)
+    else child?.stdin?.write(message.text, error => {
+      if (!error && process.connected) process.send?.({ type: 'stdin-written', id: message.id }, () => {})
+    })
+    return
+  }
   if (child) return
   const { program, args, cwd, excludeEnv = [], env: overrides } = message.launch
   const env = { ...process.env, ...overrides }

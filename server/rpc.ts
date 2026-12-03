@@ -11,10 +11,16 @@ export function array(value: unknown): unknown[] { return Array.isArray(value) ?
 export function string(value: unknown): string { return typeof value === 'string' ? value : '' }
 
 export type Receiver = (method: string, params: JsonObject, id?: RpcId) => void
+export type RpcTiming = {
+  startedAt: number
+  dispatchedMs?: number
+  stdinWrittenMs?: number
+  firstStdoutMs?: number
+}
 
 export interface EngineRpc {
   readonly done: Promise<TestResult>
-  call(method: string, params?: JsonObject, deadline?: number): Promise<JsonObject>
+  call(method: string, params?: JsonObject, deadline?: number | AbortSignal, timing?: RpcTiming): Promise<JsonObject>
   notify(method: string, params?: JsonObject): void | Promise<void>
   reply(id: RpcId, result: JsonObject): void
   unsupported(id: RpcId): void
@@ -96,16 +102,24 @@ export class StdioRpc implements EngineRpc {
     this.child.write(`${JSON.stringify(message)}\n`)
   }
 
-  async call(method: string, params: JsonObject = {}, deadline = 15_000): Promise<JsonObject> {
+  async call(method: string, params: JsonObject = {}, deadline: number | AbortSignal = 15_000): Promise<JsonObject> {
     const id = this.nextId++
     let timer: NodeJS.Timeout | undefined
+    const signal = typeof deadline === 'number' ? undefined : deadline
+    let onAbort: (() => void) | undefined
     try {
       return await new Promise<JsonObject>((resolve, reject) => {
+        const expire = () => reject(new RpcTimeoutError(method))
+        if (signal?.aborted) { expire(); return }
         this.pending.set(id, { resolve, reject })
-        if (deadline) timer = setTimeout(() => reject(new RpcTimeoutError(method)), deadline)
+        if (signal) {
+          onAbort = expire
+          signal.addEventListener('abort', onAbort, { once: true })
+        } else if (typeof deadline === 'number' && deadline) timer = setTimeout(expire, deadline)
         this.send({ id, method, params })
       })
     } finally {
+      if (onAbort) signal?.removeEventListener('abort', onAbort)
       if (timer) clearTimeout(timer)
       this.pending.delete(id)
     }

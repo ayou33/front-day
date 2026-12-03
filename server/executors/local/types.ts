@@ -1,4 +1,4 @@
-import type { Engine, EventKind, Interaction } from '../../../shared/contracts.ts'
+import type { Engine, EventKind, Interaction, SessionWait } from '../../../shared/contracts.ts'
 import type { Launch } from '../../processes.ts'
 import type { EngineRpc, JsonObject, Receiver, RpcId } from '../../rpc.ts'
 
@@ -6,6 +6,7 @@ export type EngineHooks = {
   emit: (kind: EventKind, name: string, data: unknown) => void
   request: (interaction: Interaction) => void
   resolved: (id: string) => void
+  sessionWait?: (wait: SessionWait | null) => void
 }
 export type Turn = {
   key: string; id: string; output: string; partial: string; final: boolean

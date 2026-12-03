@@ -561,8 +561,8 @@ export class Store {
 
   writeRun(run: Run, contextChanged = false, taskChanged = false, images?: Dispatch['goalImages']) {
     run.revision = (run.revision ?? 0) + 1
-    const { status, stageIndex, attempts, pending, started, updatedAt, archivedAt, error, approvalMode, revision, durationMs, continuation } = run
-    const state: RunState = { status, stageIndex, attempts, pending, started, updatedAt, archivedAt: archivedAt ?? null, error: error ?? null, approvalMode, revision, durationMs, continuation }
+    const { status, stageIndex, attempts, pending, started, updatedAt, archivedAt, error, approvalMode, revision, durationMs, continuation, sessionWait } = run
+    const state: RunState = { status, stageIndex, attempts, pending, started, updatedAt, archivedAt: archivedAt ?? null, error: error ?? null, approvalMode, revision, durationMs, continuation, sessionWait }
     if (contextChanged) {
       const { project, iteration, resources, stages, accounts, savedContext } = run
       state.context = { project, iteration, resources, stages, accounts, savedContext }

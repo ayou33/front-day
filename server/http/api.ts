@@ -352,6 +352,7 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       if (action === 'advance') workflow.advance(id)
       else if (action === 'start') await workflow.start(id, z.number().int().nonnegative().optional().parse(body.revision))
       else if (action === 'stop') workflow.stop(id)
+      else if (action === 'reset-session-wait') workflow.resetSessionWait(id, z.uuid().parse(body.requestId))
       else if (action === 'retry') await workflow.retry(id, body.refreshResources !== false, z.literal('handoff').optional().parse(body.mode))
       else if (action === 'rename') workflow.rename(id, runTitleSchema.parse(body).title)
       else if (action === 'archive' || action === 'unarchive') workflow.setArchived(id, action === 'archive')
