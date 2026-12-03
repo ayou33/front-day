@@ -3,42 +3,26 @@ import { EventEmitter } from 'node:events'
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { GoalImageContent } from '../shared/goal-images.ts'
-import type { Dispatch } from '../shared/contracts.ts'
-import type { Account, ApiExecutor, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, IterationSnapshot, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunSummary } from '../shared/contracts.ts'
-import { legacyIterationElements, taskTypeLabel } from '../shared/context.ts'
-import type { TaskNotification } from '../shared/task-notifications.ts'
-import { engineGuides, engineProviders } from '../shared/engines.ts'
-import { defaultPromptOptimizer, modelApiId, modelApiName, optimizerProviderOptions, promptOptimizerProviders, supportsApiPurpose } from '../shared/prompt-optimizer.ts'
-import type { ModelApiConfig, ModelApiProfile, ModelApiPurpose, PromptOptimizerProvider, PromptOptimizerSelection, PromptOptimizerSettings } from '../shared/prompt-optimizer.ts'
-import { isCursorExecutionError } from './engine-output.ts'
-import { HttpError } from './errors.ts'
-import { AccountSecrets } from './secrets.ts'
-import { builtinTemplates, frontendDelivery, isLegacyBuiltinTemplate } from './seed.ts'
-import { taskNotices } from './task-notice-state.ts'
-import type { WorkspaceSettings } from './workspaces.ts'
-
-function parse<T>(row: { json?: unknown }): T {
-  return JSON.parse(String(row.json)) as T
-}
+import type { GoalImageContent } from '../../shared/goal-images.ts'
+import type { Dispatch } from '../../shared/contracts.ts'
+import type { Account, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunSummary } from '../../shared/contracts.ts'
+import { taskTypeLabel } from '../../shared/context.ts'
+import type { TaskNotification } from '../../shared/task-notifications.ts'
+import type { ModelApiConfig, ModelApiPurpose, PromptOptimizerSelection, PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
+import { HttpError } from '../errors.ts'
+import { AccountSecrets } from '../secrets.ts'
+import { taskNotices } from '../run/notice-state.ts'
+import type { WorkspaceSettings } from '../workspace/sharing.ts'
+import { initializeStorage } from './migrations.ts'
+import { ModelApiSettings } from './model-apis.ts'
+import { parse } from './parse.ts'
 
 function accountBinding(account: Account) {
   return JSON.stringify([account.id, account.origin, account.username])
 }
 
-const optimizerKey = 'prompt-optimizer'
-const executorSettingsKey = 'executor-settings-v1'
-type StoredProfiles = Partial<Record<PromptOptimizerProvider, { model: string; sealed?: string }>>
-type StoredApi = ModelApiConfig & { name?: string; purpose?: ModelApiPurpose; sealed?: string }
-type StoredExecutors = { optimizer: PromptOptimizerSelection; profiles: StoredProfiles; custom?: Record<string, StoredApi> }
-type LegacyOptimizer = { enabled: boolean; provider: PromptOptimizerProvider } & ({ profiles: StoredProfiles } | { model: string; sealed?: string })
 type HistoryFilters = { archived: boolean; limit: number; projectId?: string; iterationId?: string; status?: string; query?: string; cursor?: string }
 const taskNoticeEvent = Symbol('task-notifications')
-
-function optimizerBinding(provider: PromptOptimizerProvider) {
-  // Keep the original binding for previously saved DeepSeek keys.
-  return provider === 'deepseek' ? optimizerKey : `${optimizerKey}:${provider}`
-}
 
 function lockDatabase(file: string) {
   const lock = new DatabaseSync(`${file}.lock`)
@@ -51,11 +35,12 @@ function lockDatabase(file: string) {
 }
 
 export class Store {
-  private db: DatabaseSync
+  readonly db: DatabaseSync
   private runnerLock?: DatabaseSync
   private secrets: AccountSecrets
   private filename: string
   private events = new EventEmitter().setMaxListeners(0)
+  private modelApiSettings: ModelApiSettings
 
   constructor(file: string, lock?: DatabaseSync) {
     this.filename = file
@@ -65,210 +50,9 @@ export class Store {
       this.runnerLock = lock ?? lockDatabase(file)
     }
     this.db = new DatabaseSync(file, { open: false })
-    try { this.db.open(); this.initialize() }
+    this.modelApiSettings = new ModelApiSettings(this.db, this.secrets, id => this.getConfig('engines', id), run => this.transaction(run))
+    try { this.db.open(); initializeStorage(this) }
     catch (error) { this.close(); throw error }
-  }
-
-  private initialize() {
-    this.db.exec(`
-      PRAGMA journal_mode = WAL;
-      PRAGMA foreign_keys = ON;
-      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS configs (kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (kind, id));
-      CREATE UNIQUE INDEX IF NOT EXISTS active_iteration_per_project ON configs(json_extract(json, '$.projectId'))
-        WHERE kind = 'iterations' AND json_extract(json, '$.active') = 1 AND json_extract(json, '$.archivedAt') IS NULL;
-      CREATE TABLE IF NOT EXISTS account_secrets (account_id TEXT PRIMARY KEY, sealed TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, json TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS goal_images (run_id TEXT NOT NULL REFERENCES runs(id), id TEXT NOT NULL, mime TEXT NOT NULL,
-        bytes BLOB NOT NULL, PRIMARY KEY (run_id, id));
-      CREATE TABLE IF NOT EXISTS run_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id), json TEXT NOT NULL);
-      CREATE INDEX IF NOT EXISTS run_events_order ON run_events(run_id, seq);
-      CREATE TABLE IF NOT EXISTS task_notices (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id),
-        notice_key TEXT NOT NULL, actionable INTEGER NOT NULL, json TEXT NOT NULL, UNIQUE(run_id, notice_key)
-      );
-      CREATE INDEX IF NOT EXISTS task_notice_actionable ON task_notices(actionable, id);
-      CREATE TABLE IF NOT EXISTS run_summaries (
-        id TEXT PRIMARY KEY REFERENCES runs(id), root_id TEXT NOT NULL, project_id TEXT NOT NULL, project_name TEXT NOT NULL,
-        iteration_id TEXT NOT NULL, iteration_name TEXT NOT NULL, archived INTEGER NOT NULL, status TEXT NOT NULL,
-        updated_at TEXT NOT NULL, created_at TEXT NOT NULL, search TEXT NOT NULL, json TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS summary_by_archive ON run_summaries(archived, updated_at DESC, id DESC);
-      CREATE INDEX IF NOT EXISTS summary_by_project ON run_summaries(archived, project_id, updated_at DESC, id DESC);
-      CREATE INDEX IF NOT EXISTS summary_by_iteration ON run_summaries(archived, project_id, iteration_id, updated_at DESC, id DESC);
-      CREATE INDEX IF NOT EXISTS summary_by_iteration_only ON run_summaries(archived, iteration_id, updated_at DESC, id DESC);
-      CREATE INDEX IF NOT EXISTS summary_scopes ON run_summaries(project_id, iteration_id, project_name, iteration_name);
-      CREATE INDEX IF NOT EXISTS summary_by_root ON run_summaries(root_id, updated_at DESC, id DESC);
-      CREATE INDEX IF NOT EXISTS summary_by_status ON run_summaries(status);
-    `)
-    if (!this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get('seed-v1')) {
-      this.transaction(() => {
-        this.saveConfig('engines', { name: 'Cursor', provider: 'cursor', executable: '', model: '', mode: 'agent' }, 'cursor-default')
-        this.saveConfig('engines', { name: 'Codex', provider: 'codex', executable: '', model: '', mode: 'agent' }, 'codex-default')
-        const { id, ...template } = frontendDelivery
-        this.saveConfig('templates', template, id)
-        this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('seed-v1', 'true')
-      })
-    }
-    this.migrateIterationElements()
-    this.migrateIterationActivation()
-    const enginesVersion = 'additional-engines-v1'
-    if (!this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(enginesVersion)) this.transaction(() => {
-      const configured = this.listConfig('engines')
-      for (const provider of engineProviders.slice(2)) {
-        if (!configured.some(engine => engine.provider === provider)) {
-          this.saveConfig('engines', { name: engineGuides[provider].name, provider, executable: '', model: '', mode: 'agent' }, `${provider}-default`)
-        }
-      }
-      this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(enginesVersion, 'true')
-    })
-    this.seedBuiltinTemplates()
-    this.migrateFolderResources()
-    this.migrateRunStart()
-    this.migrateRunSummaries()
-    this.migrateCursorExecutionErrors()
-  }
-
-  private migrateCursorExecutionErrors() {
-    const version = 'cursor-execution-errors-v1'
-    if (this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
-    this.transaction(() => {
-      const candidates = this.db.prepare(`SELECT runs.json FROM run_summaries JOIN runs USING (id)
-        WHERE run_summaries.status = 'succeeded' AND instr(runs.json, 'Error: RetriableError: [') > 0`).all()
-      const lastTurn = this.db.prepare(`SELECT seq, json FROM run_events WHERE run_id = ?
-        AND json_extract(json, '$.stageIndex') = ? AND json_extract(json, '$.attempt') = ?
-        AND json_extract(json, '$.kind') = 'turn' AND json_extract(json, '$.name') = 'finished'
-        ORDER BY seq DESC LIMIT 1`)
-      const repairTurn = this.db.prepare(`UPDATE run_events SET json = json_remove(json_set(json, '$.data.status', 'failed'), '$.data.text')
-        WHERE seq = ?`)
-      for (const candidate of candidates) {
-        const run = parse<Run>(candidate)
-        const stage = run.stages[run.stageIndex]
-        const attempt = run.attempts[run.stageIndex]?.at(-1)
-        if (run.status !== 'succeeded' || stage?.kind !== 'agent' || stage.engine?.provider !== 'cursor'
-          || attempt?.status !== 'succeeded' || !isCursorExecutionError(attempt.output)) continue
-        const error = attempt.output
-        const turn = lastTurn.get(run.id, run.stageIndex, attempt.number)
-        if (turn) {
-          const { data } = parse<RunEvent>(turn)
-          const finished = data as { status?: string; text?: string } | undefined
-          if (finished?.status !== 'succeeded' || finished.text !== error) continue
-          repairTurn.run(Number(turn.seq))
-        }
-        Object.assign(attempt, { status: 'failed', error, output: undefined, acceptance: undefined })
-        Object.assign(run, { status: 'failed', error })
-        this.writeRun(run)
-        this.insertEvent(run, 'system', '执行说明', { text: error })
-      }
-      this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
-    })
-  }
-
-  private migrateRunSummaries() {
-    const version = 'run-summaries-v1'
-    if (this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
-    this.transaction(() => {
-      const runs = this.listRuns().reverse()
-      const byId = new Map(runs.map(run => [run.id, run]))
-      for (const run of runs) {
-        let root = run
-        const visited = new Set([run.id])
-        while (root.continuation) {
-          const parent = byId.get(root.continuation.parentId)
-          if (!parent || visited.has(parent.id)) break
-          root = parent
-          visited.add(root.id)
-        }
-        this.saveSummary(run, root.id)
-      }
-      this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
-    })
-  }
-
-  private migrateRunStart() {
-    const version = 'run-started-v1'
-    if (this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
-    this.transaction(() => {
-      // A stopped task may have left the queue before it recorded an attempt.
-      this.db.exec(`
-        UPDATE runs SET json = json_set(json, '$.started', json(CASE
-          WHEN json_extract(runs.json, '$.status') NOT IN ('saved', 'stopped')
-            OR EXISTS (SELECT 1 FROM json_each(runs.json, '$.attempts') WHERE json_array_length(value) > 0)
-            OR EXISTS (SELECT 1 FROM run_events WHERE run_id = runs.id
-              AND json_extract(run_events.json, '$.kind') = 'state'
-              AND json_extract(run_events.json, '$.data.status') = 'queued')
-          THEN 'true' ELSE 'false' END))
-        WHERE json_type(json, '$.started') IS NULL
-      `)
-      this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
-    })
-  }
-
-  private migrateFolderResources() {
-    const version = 'folder-resources-v1'
-    if (this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
-    this.transaction(() => {
-      for (const resource of this.listConfig('resources')) {
-        if ((resource as { kind: string }).kind === 'folder') this.saveConfig('resources', { ...resource, kind: 'file' }, resource.id)
-      }
-      this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
-    })
-  }
-
-  private seedBuiltinTemplates() {
-    const legacyVersion = 'builtin-templates-v1'
-    const version = 'builtin-templates-v2'
-    const hasSetting = this.db.prepare('SELECT 1 FROM settings WHERE key = ?')
-    if (hasSetting.get(version)) return
-    this.transaction(() => {
-      const seeded = hasSetting.get(legacyVersion)
-      for (const { id, ...template } of [frontendDelivery, ...builtinTemplates]) {
-        const current = this.getConfig('templates', id)
-        if (current ? isLegacyBuiltinTemplate(current) : !seeded && id !== frontendDelivery.id) {
-          this.saveConfig('templates', template, id)
-        }
-      }
-      this.db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(legacyVersion, 'true')
-      this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
-    })
-  }
-
-  private migrateIterationElements() {
-    const version = 'iteration-elements-v1'
-    if (this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
-    this.transaction(() => {
-      const resources = this.listConfig('resources')
-      for (const iteration of this.listConfig('iterations') as IterationSnapshot[]) {
-        if (iteration.scope === undefined && iteration.context === undefined) continue
-        for (const element of legacyIterationElements(iteration)) {
-          const exists = resources.some(resource => resource.projectId === iteration.projectId && resource.iterationId === iteration.id && resource.kind === 'text'
-            && resource.name === element.name && resource.category === element.category && resource.value === element.value)
-          if (!exists) this.saveConfig('resources', { ...element, projectId: iteration.projectId, iterationId: iteration.id,
-            kind: 'text', prompt: '', fetch: false, accountId: '' })
-        }
-        const { id, projectId, name, description, active, archivedAt, agentGuide } = iteration
-        this.saveConfig('iterations', { projectId, name, description: description ?? '', active, archivedAt, agentGuide }, id)
-      }
-      this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
-    })
-  }
-
-  private migrateIterationActivation() {
-    const version = 'iteration-activation-v1'
-    if (this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
-    this.transaction(() => {
-      const iterations = new Map<string, Iteration[]>()
-      for (const iteration of this.listConfig('iterations')) {
-        if (iteration.archivedAt) continue
-        const project = iterations.get(iteration.projectId)
-        if (project) project.push(iteration)
-        else iterations.set(iteration.projectId, [iteration])
-      }
-      for (const [iteration, ...others] of iterations.values()) {
-        if (!others.length && iteration.active === undefined) this.saveConfig('iterations', { ...iteration, active: true }, iteration.id)
-      }
-      this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
-    })
   }
 
   copyTo(filename: string, commit: () => void) {
@@ -293,7 +77,7 @@ export class Store {
         const keyDestination = openSync(keyFile, 'wx', 0o600)
         ownsKey = true
         try { writeFileSync(keyDestination, key) } finally { closeSync(keyDestination) }
-      } else if (this.hasSecrets()) {
+      } else if (this.modelApiSettings.hasSecrets()) {
         throw new HttpError(409, '当前数据目录缺少凭据密钥')
       }
       target = new Store(filename, lock)
@@ -312,7 +96,7 @@ export class Store {
     return !!this.db.prepare("SELECT 1 FROM runs WHERE json_extract(json, '$.status') = 'queued' LIMIT 1").get()
   }
 
-  private transaction<T>(run: () => T): T {
+  transaction<T>(run: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const result = run()
@@ -423,7 +207,7 @@ export class Store {
       const account = this.saveConfig('accounts', config, id)
       if (account.credentialSource === 'saved') {
         if (password !== undefined) {
-          const sealed = this.secrets.seal(password, accountBinding(account), !this.hasSecrets())
+          const sealed = this.secrets.seal(password, accountBinding(account), !this.modelApiSettings.hasSecrets())
           this.db.prepare('INSERT INTO account_secrets VALUES (?, ?) ON CONFLICT(account_id) DO UPDATE SET sealed = excluded.sealed').run(id, sealed)
         } else if (previous?.credentialSource !== 'saved' || accountBinding(previous) !== accountBinding(account) || !this.sealedPassword(id)) {
           throw new HttpError(400, '请输入要保存的密码')
@@ -437,106 +221,23 @@ export class Store {
     return this.db.prepare('SELECT sealed FROM account_secrets WHERE account_id = ?').get(id)?.sealed
   }
 
-  private storedExecutors(): StoredExecutors {
-    const current = this.db.prepare('SELECT value AS json FROM settings WHERE key = ?').get(executorSettingsKey)
-    if (current) return parse<StoredExecutors>(current)
-    const row = this.db.prepare('SELECT value AS json FROM settings WHERE key = ?').get(optimizerKey)
-    if (!row) return { optimizer: defaultPromptOptimizer, profiles: {} }
-    const saved = parse<LegacyOptimizer>(row)
-    const { enabled, provider } = saved
-    const profiles = 'profiles' in saved ? saved.profiles : { [provider]: { model: saved.model, sealed: saved.sealed } }
-    return { optimizer: { enabled, executorId: modelApiId(provider) }, profiles }
-  }
-
-  private saveExecutorSettings(settings: StoredExecutors) {
-    this.db.prepare('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-      .run(executorSettingsKey, JSON.stringify(settings))
-    this.db.prepare('DELETE FROM settings WHERE key = ?').run(optimizerKey)
-  }
-
-  private hasSecrets() {
-    const settings = this.storedExecutors()
-    return !!this.db.prepare('SELECT 1 FROM account_secrets LIMIT 1').get()
-      || [...Object.values(settings.profiles), ...Object.values(settings.custom ?? {})].some(profile => !!profile.sealed)
-  }
-
-  private apiEntries(settings: StoredExecutors): [string, StoredApi][] {
-    const defaults = promptOptimizerProviders.flatMap(provider => {
-      const profile = settings.profiles[provider]
-      return profile ? [[modelApiId(provider), { ...profile, provider }] as [string, StoredApi]] : []
-    })
-    return [...defaults, ...Object.entries(settings.custom ?? {})]
-  }
-
-  modelApis(): ModelApiProfile[] {
-    return this.apiEntries(this.storedExecutors()).map(([id, { sealed, name, ...api }]) =>
-      ({ ...api, id, name: name || modelApiName(api), hasApiKey: !!sealed }))
-  }
+  modelApis() { return this.modelApiSettings.modelApis() }
 
   getExecutor(id: string, purpose: 'execution' | 'optimization' = 'execution'): Executor | undefined {
-    if (!id.startsWith('api:')) return this.getConfig('engines', id)
-    const profile = this.modelApis().find(api => api.id === id && api.hasApiKey && supportsApiPurpose(api, purpose))
-    if (!profile) return undefined
-    const { provider, model, name } = profile
-    return { id, provider, model, name, kind: 'api', mode: 'agent' } satisfies ApiExecutor
+    return this.modelApiSettings.getExecutor(id, purpose)
   }
 
-  promptOptimizer(): PromptOptimizerSettings {
-    const { optimizer } = this.storedExecutors()
-    const executor = this.getExecutor(optimizer.executorId, 'optimization')
-    return { ...optimizer, enabled: optimizer.enabled && !!executor, executorName: executor?.name }
+  promptOptimizer(): PromptOptimizerSettings { return this.modelApiSettings.promptOptimizer() }
+
+  savePromptOptimizer(optimizer: PromptOptimizerSelection) { return this.modelApiSettings.savePromptOptimizer(optimizer) }
+
+  saveModelApi(config: ModelApiConfig & { name?: string; purpose?: ModelApiPurpose }, apiKey: string | null | undefined, id?: string) {
+    return this.modelApiSettings.saveModelApi(config, apiKey, id)
   }
 
-  savePromptOptimizer(optimizer: PromptOptimizerSelection) {
-    return this.transaction(() => {
-      if (optimizer.enabled && !this.getExecutor(optimizer.executorId, 'optimization')) throw new HttpError(400, '请选择已配置的本地引擎或厂商 API')
-      this.saveExecutorSettings({ ...this.storedExecutors(), optimizer })
-      return this.promptOptimizer()
-    })
-  }
+  deleteModelApi(id: string) { return this.modelApiSettings.deleteModelApi(id) }
 
-  saveModelApi(config: ModelApiConfig & { name?: string; purpose?: ModelApiPurpose }, apiKey: string | null | undefined, id = modelApiId(config.provider)) {
-    return this.transaction(() => {
-      const settings = this.storedExecutors()
-      const previous = this.apiEntries(settings).find(([key]) => key === id)?.[1]
-      if (previous && previous.provider !== config.provider) throw new HttpError(400, '已有配置的厂商不可更改，请新建配置')
-      const { provider, ...fields } = config
-      const legacy = id === modelApiId(provider)
-      const sealed = apiKey === null ? undefined : apiKey === undefined ? previous?.sealed
-        : this.secrets.seal(apiKey, legacy ? optimizerBinding(provider) : id, !this.hasSecrets())
-      const stored = { ...previous, ...fields, provider, sealed }
-      if (legacy) settings.profiles[provider] = stored
-      else (settings.custom ??= {})[id] = stored
-      if (settings.optimizer.executorId === id && (!sealed || !supportsApiPurpose(stored, 'optimization'))) settings.optimizer.enabled = false
-      this.saveExecutorSettings(settings)
-      return this.modelApis().find(api => api.id === id)!
-    })
-  }
-
-  deleteModelApi(id: string) {
-    this.transaction(() => {
-      const settings = this.storedExecutors()
-      const entry = this.apiEntries(settings).find(([key]) => key === id)
-      if (!entry) throw new HttpError(404, '找不到厂商配置')
-      const [, profile] = entry
-      if (id === modelApiId(profile.provider)) delete settings.profiles[profile.provider]
-      else if (settings.custom) delete settings.custom[id]
-      if (settings.optimizer.executorId === id) settings.optimizer = { ...defaultPromptOptimizer }
-      this.saveExecutorSettings(settings)
-    })
-    return { ok: true }
-  }
-
-  modelApiKey(profileId: string) {
-    const id = profileId.startsWith('api:') ? profileId : modelApiId(profileId as PromptOptimizerProvider)
-    const profile = this.apiEntries(this.storedExecutors()).find(([key]) => id === key)?.[1]
-    const sealed = profile?.sealed
-    const label = profile ? optimizerProviderOptions[profile.provider].label : '所选厂商'
-    if (!sealed) throw new HttpError(400, `请先保存 ${label} API Key`)
-    const binding = id === modelApiId(profile!.provider) ? optimizerBinding(profile!.provider) : id
-    try { return this.secrets.open(sealed, binding) }
-    catch { throw new HttpError(409, `无法读取保存的 ${label} API Key，请在「引擎与 API」中重新保存`) }
-  }
+  modelApiKey(profileId: string) { return this.modelApiSettings.modelApiKey(profileId) }
 
   readAccountPassword(account: Account) {
     const current = this.getConfig('accounts', account.id)
@@ -558,8 +259,7 @@ export class Store {
       } else if (kind === 'accounts') {
         this.db.prepare('DELETE FROM account_secrets WHERE account_id = ?').run(id)
       } else if (kind === 'engines') {
-        const settings = this.storedExecutors()
-        if (settings.optimizer.executorId === id) this.saveExecutorSettings({ ...settings, optimizer: defaultPromptOptimizer })
+        this.modelApiSettings.clearOptimizerIf(id)
       }
       this.db.prepare('DELETE FROM configs WHERE kind = ? AND id = ?').run(kind, id)
     })
@@ -581,7 +281,7 @@ export class Store {
     return this.db.prepare('SELECT json FROM run_summaries ORDER BY created_at DESC, rowid DESC').all().map(parse<RunSummary>)
   }
 
-  private saveSummary({ id, title, taskType, status, stageIndex, started, createdAt, updatedAt, durationMs, archivedAt,
+  saveSummary({ id, title, taskType, status, stageIndex, started, createdAt, updatedAt, durationMs, archivedAt,
     project, iteration, templateName, stages, continuation, attempts }: Run, rootId?: string) {
     const root = rootId ?? (continuation && this.db.prepare('SELECT root_id FROM run_summaries WHERE id = ?').get(continuation.parentId)?.root_id) ?? id
     const summary: RunSummary = {
@@ -745,7 +445,7 @@ export class Store {
     return () => this.events.off(taskNoticeEvent, callback)
   }
 
-  private writeRun(run: Run, contextChanged = false, taskChanged = false, images?: Dispatch['goalImages']) {
+  writeRun(run: Run, contextChanged = false, taskChanged = false, images?: Dispatch['goalImages']) {
     run.revision = (run.revision ?? 0) + 1
     const { status, stageIndex, attempts, pending, started, updatedAt, archivedAt, error, approvalMode, revision, durationMs, continuation } = run
     const state: RunState = { status, stageIndex, attempts, pending, started, updatedAt, archivedAt: archivedAt ?? null, error: error ?? null, approvalMode, revision, durationMs, continuation }
@@ -764,7 +464,7 @@ export class Store {
     return this.insertEvent(run, 'state', '执行状态', state)
   }
 
-  private insertEvent(run: Run, kind: EventKind, name: string, data: unknown): RunEvent {
+  insertEvent(run: Run, kind: EventKind, name: string, data: unknown): RunEvent {
     const event = { stageIndex: run.stageIndex, attempt: run.attempts[run.stageIndex]?.length ?? 0,
       at: new Date().toISOString(), kind, name, data }
     const result = this.db.prepare('INSERT INTO run_events (run_id, json) VALUES (?, ?)').run(run.id, JSON.stringify(event))

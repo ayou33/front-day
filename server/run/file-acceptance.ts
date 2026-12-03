@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { FileChange } from '../shared/contracts.ts'
+import type { FileChange } from '../../shared/contracts.ts'
 
 const ignored = new Set(['.git', '.front-day', '.cache', 'node_modules', 'dist', 'coverage', '.next'])
 const maxFiles = 4000

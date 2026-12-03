@@ -1,6 +1,6 @@
 import { defaultTreeAdapter, parse } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
-import { HttpError } from './errors.ts'
+import { HttpError } from '../errors.ts'
 
 type Node = DefaultTreeAdapterMap['node']
 const omittedTags = new Set(['head', 'script', 'style', 'template', 'noscript', 'svg', 'canvas', 'nav', 'footer', 'aside', 'form'])

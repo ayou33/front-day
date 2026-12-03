@@ -38,7 +38,7 @@ Manage local CLIs in **Engines & APIs**. Front Day discovers CLIs from `PATH` an
 | GitHub Copilot | ACP-capable CLI via `copilot --acp --stdio` | `copilot login` |
 | OpenCode | `opencode acp` | `opencode auth login`, and configure available models in OpenCode |
 
-Entry points, installation guides, and status check commands are defined by the engine configuration. Codex uses the native App Server, while the other engines connect via the ACP SDK. [Engine Guide Configuration](../shared/engines.ts) · [Connection Implementation](../server/engine-connections.ts)
+Entry points, installation guides, and status check commands are defined by the engine configuration. Codex uses the native App Server, while the other engines connect via the ACP SDK. [Engine Guide Configuration](../shared/engines.ts) · [Connection Implementation](../server/engine/connections.ts)
 
 - If you are signed in via terminal but the health check fails, verify the OS user account, CLI path, and terminal launch environment. Codex uses `CODEX_HOME` from the launch environment; on Windows, when unset, it attempts to use `~/.codex` for the current user if present.
 - Leaving the model blank uses the CLI's default selection. Cursor also supports `Auto` and custom model IDs. Connection checks verify session startup and configuration handling; you can verify actual generation with a small task.
@@ -54,7 +54,7 @@ To use a profile for tasks or pipelines, choose a usage that includes task execu
 
 **Resource Accounts** are used to read protected HTTP or HTTPS resources. Choose Basic, Bearer, or Custom Header authentication. Basic can store an encrypted password or read it from an environment variable; Bearer and Custom Header read from environment variables. The account's protocol, host, and port must match the resource URL. The account **Description** is passed to the Agent as `accountUsage` alongside the bound resource.
 
-When **Read content at task start** is enabled on a URL resource, Front Day can fetch `text/*`, XHTML, and JSON responses. Each response is capped at 1 MB (1,000,000 bytes) with a 15-second timeout. Redirects abort the fetch. Front Day extracts static text from HTML and provides excerpts and paginated access for long resources. If the response exceeds the cap or has no static text, Front Day gives the reason and retains the original link. Configured credentials in fetched content are replaced with `[REDACTED]`, and environment variables declared as resource credentials are stripped from Agent and test child processes. [Resource Fetch Implementation](../server/resources.ts)
+When **Read content at task start** is enabled on a URL resource, Front Day can fetch `text/*`, XHTML, and JSON responses. Each response is capped at 1 MB (1,000,000 bytes) with a 15-second timeout. Redirects abort the fetch. Front Day extracts static text from HTML and provides excerpts and paginated access for long resources. If the response exceeds the cap or has no static text, Front Day gives the reason and retains the original link. Configured credentials in fetched content are replaced with `[REDACTED]`, and environment variables declared as resource credentials are stripped from Agent and test child processes. [Resource Fetch Implementation](../server/resources/index.ts)
 
 ## Data & Preferences
 

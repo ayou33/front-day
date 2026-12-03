@@ -62,7 +62,7 @@ export function ExecutionRecords({ conversation, branch, turns, focus }: {
           <section><h4>目标</h4>{turn.goalImages?.length
             ? <RichTextContent value={taskGoalValue({ id: turn.runId, goal: turn.input, goalImages: turn.goalImages })} />
             : <MessageText text={turn.input} />}</section>
-          {turn.reply && <section><h4>结果</h4><AgentResult text={turn.reply} /></section>}
+          {turn.reply && <section><h4>结果</h4><AgentResult text={turn.reply} handoff={turn.handoff} /></section>}
         </>
         return <article key={turn.id} id={`conversation-turn-${turn.id}`} className={`conversation-turn${focused === turn.id ? ' focused' : ''}`}>
           <header className="conversation-turn-header">

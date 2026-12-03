@@ -3,10 +3,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { workspaceMcpInstruction } from '../shared/workspaces.ts'
-import type { Store } from './storage.ts'
-import { readWorkspaceElement, workspaceContext, workspaceOverview } from './workspaces.ts'
-import { listWorkspaceTasks, readWorkspaceTask } from './workspace-tasks.ts'
+import { workspaceMcpInstruction } from '../../shared/workspaces.ts'
+import type { Store } from '../storage/index.ts'
+import { readWorkspaceElement, workspaceContext, workspaceOverview } from './context.ts'
+import { listWorkspaceTasks, readWorkspaceTask } from './tasks.ts'
 
 const readOnly = { readOnlyHint: true, idempotentHint: true, destructiveHint: false }
 const workspace = z.string().min(1).max(1000).optional()

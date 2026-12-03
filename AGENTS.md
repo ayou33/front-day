@@ -14,12 +14,12 @@
 
 | 功能 | 首先查看 |
 | --- | --- |
-| 页面入口和请求 | [App.tsx](src/App.tsx) 管理路由和全局数据，[api.ts](src/api.ts) 封装前端请求，[server/index.ts](server/index.ts) 提供 HTTP 路由和 SSE。[contracts.ts](shared/contracts.ts) 和 [schemas.ts](shared/schemas.ts) 定义数据契约和入参约束。 |
-| 项目、迭代和要素 | [ProjectsView.tsx](src/catalog/ProjectsView.tsx) 负责界面，[storage.ts](server/storage.ts) 负责持久化、迁移和生命周期，[context.ts](shared/context.ts) 定义资料选取规则。 |
-| 创建和执行任务 | [TaskDialog.tsx](src/TaskDialog.tsx) 收集目标和执行设置，[workflow.ts](server/workflow.ts) 编排阶段、审批、提问与重试，[run-prompt.ts](server/run-prompt.ts) 组装提示词。 |
-| Agent、API 和凭据 | [engine-connections.ts](server/engine-connections.ts) 检查本机引擎，[engines.ts](server/engines.ts) 处理 Codex App Server 和 ACP 会话，[model-api-session.ts](server/model-api-session.ts) 处理厂商 API 执行，[resources.ts](server/resources.ts) 处理要素读取和账户鉴权。 |
-| 任务详情、续改和记录 | [RunView.tsx](src/run/RunView.tsx) 组织详情，[useRun.ts](src/run/useRun.ts) 合并初始快照与 SSE 更新，[conversations.ts](server/conversations.ts) 组织会话与分支，[TaskHistory.tsx](src/TaskHistory.tsx) 展示按会话归并的任务记录。 |
-| 跨 GUI 共享 | [WorkspaceSharing.tsx](src/catalog/WorkspaceSharing.tsx) 负责设置，[workspaces.ts](server/workspaces.ts) 解析目录和迭代，[workspace-mcp.ts](server/workspace-mcp.ts) 注册工具，[workspace-tasks.ts](server/workspace-tasks.ts) 限定任务读取范围，[workspace-mcp-setup.ts](server/workspace-mcp-setup.ts) 合并客户端配置。 |
+| 页面入口和请求 | [App.tsx](src/App.tsx) 管理路由和全局数据，[api.ts](src/api.ts) 封装前端请求，[server/http/api.ts](server/http/api.ts) 负责路由，[server/http/respond.ts](server/http/respond.ts) 提供 HTTP 与 SSE。[contracts.ts](shared/contracts.ts) 和 [schemas.ts](shared/schemas.ts) 定义数据契约和入参约束。 |
+| 项目、迭代和要素 | [ProjectsView.tsx](src/catalog/ProjectsView.tsx) 负责界面，[storage/index.ts](server/storage/index.ts) 负责持久化、迁移和生命周期，[context.ts](shared/context.ts) 定义资料选取规则。 |
+| 创建和执行任务 | [TaskDialog.tsx](src/TaskDialog.tsx) 收集目标和执行设置，[run/workflow.ts](server/run/workflow.ts) 编排阶段、审批、提问与重试，[run/prompt.ts](server/run/prompt.ts) 组装提示词。 |
+| Agent、API 和凭据 | [engine/connections.ts](server/engine/connections.ts) 检查本机引擎，[engine/session.ts](server/engine/session.ts) 处理 Codex App Server 和 ACP 会话，[model-api-session.ts](server/model-api-session.ts) 处理厂商 API 执行，[resources/index.ts](server/resources/index.ts) 处理要素读取和账户鉴权。 |
+| 任务详情、续改和记录 | [RunView.tsx](src/run/RunView.tsx) 组织详情，[useRun.ts](src/run/useRun.ts) 合并初始快照与 SSE 更新，[run/conversation-branches.ts](server/run/conversation-branches.ts) 组织会话与分支，[TaskHistory.tsx](src/TaskHistory.tsx) 展示按会话归并的任务记录。 |
+| 跨 GUI 共享 | [WorkspaceSharing.tsx](src/catalog/WorkspaceSharing.tsx) 负责设置，[workspace/sharing.ts](server/workspace/sharing.ts) 解析目录和迭代，[workspace/mcp.ts](server/workspace/mcp.ts) 注册工具，[workspace/tasks.ts](server/workspace/tasks.ts) 限定任务读取范围，[workspace/mcp-setup.ts](server/workspace/mcp-setup.ts) 合并客户端配置。 |
 | 月历计划 | [PlansView.tsx](src/PlansView.tsx) 管理页面与操作，[plans.ts](shared/plans.ts) 定义日期和状态规则，[plan-calendar.ts](src/plan-calendar.ts) 负责排版和日期移动。 |
 | 样式与帮助 | [styles.css](src/styles.css) 汇总全局样式，各模块复用 `src/styles/` 的设计变量和组件样式。功能说明见 [HelpView.tsx](src/HelpView.tsx)，部署说明见[运行与配置](docs/configuration.md)，接口概览见[开发与 HTTP 接口](docs/development.md)。 |
 

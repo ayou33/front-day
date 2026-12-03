@@ -1,6 +1,6 @@
-import type { Engine } from '../shared/contracts.ts'
-import { array, object, RpcError, string } from './rpc.ts'
-import type { EngineRpc, JsonObject } from './rpc.ts'
+import type { Engine } from '../../shared/contracts.ts'
+import { array, object, RpcError, string } from '../rpc.ts'
+import type { EngineRpc, JsonObject } from '../rpc.ts'
 
 const sessionSetupTimeout = 20_000
 type SessionRequest = (method: string, params: JsonObject) => Promise<JsonObject>

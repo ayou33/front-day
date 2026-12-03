@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process'
 import { isAbsolute } from 'node:path'
 import { promisify } from 'node:util'
-import { statusLabels } from '../shared/contracts.ts'
-import type { ContextSnapshot, HandoffExport, Resource, Run } from '../shared/contracts.ts'
-import { taskFields, taskTypeLabel } from '../shared/context.ts'
-import { splitHandoff } from '../shared/continuations.ts'
-import { applyApiRestrictions, sharing } from '../shared/task-context.ts'
-import { projectEntries } from './continuations.ts'
-import { webUrl } from './resources.ts'
+import { statusLabels } from '../../shared/contracts.ts'
+import type { ContextSnapshot, HandoffExport, Resource, Run } from '../../shared/contracts.ts'
+import { taskFields, taskTypeLabel } from '../../shared/context.ts'
+import { splitHandoff } from '../../shared/continuations.ts'
+import { applyApiRestrictions, sharing } from '../../shared/task-context.ts'
+import { projectEntries } from './continuation-context.ts'
+import { webUrl } from '../resources/index.ts'
 
 const git = promisify(execFile)
 const attemptLabels = { running: '运行中', succeeded: '已完成', failed: '失败', stopped: '已停止', interrupted: '已中断' }

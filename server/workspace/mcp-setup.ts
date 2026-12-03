@@ -1,20 +1,20 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, relative } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyEdits, modify, parse } from 'jsonc-parser'
 import type { JSONPath, ParseError } from 'jsonc-parser'
-import type { WorkspaceMcpSetup } from '../shared/workspaces.ts'
-import { errorMessage, HttpError } from './errors.ts'
-import { localMcpAuthorized } from './local-workspace-mcp.ts'
-import { projectDirectory, withinDirectory } from './resources.ts'
-import type { Store } from './storage.ts'
-import { workspaceDirectories } from './workspaces.ts'
+import type { WorkspaceMcpSetup } from '../../shared/workspaces.ts'
+import { errorMessage, HttpError } from '../errors.ts'
+import { localMcpAuthorized } from '../local-workspace-mcp.ts'
+import { projectDirectory, withinDirectory } from '../resources/index.ts'
+import type { Store } from '../storage/index.ts'
+import { workspaceDirectories } from './directories.ts'
+import { samePath } from './util.ts'
 
-const stdio = fileURLToPath(new URL('./workspace-stdio.ts', import.meta.url))
-const hook = fileURLToPath(new URL('./cursor-workspace-hook.ts', import.meta.url))
+const stdio = fileURLToPath(new URL('../workspace-stdio.ts', import.meta.url))
+const hook = fileURLToPath(new URL('../cursor-workspace-hook.ts', import.meta.url))
 const marker = '--front-day-managed'
-const samePath = (left: string, right: string) => relative(left, right) === ''
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
 function atomicWrite(path: string, text: string, mode = 0o600) {

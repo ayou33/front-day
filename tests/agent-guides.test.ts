@@ -7,10 +7,10 @@ import { test } from 'node:test'
 import type { Dispatch } from '../shared/contracts.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
 import { agentGuideWriteSchema } from '../shared/schemas.ts'
-import { normalizeGuideFile } from '../server/agent-guide-files.ts'
-import { Store } from '../server/storage.ts'
-import { Workflow } from '../server/workflow.ts'
-import { readWorkspaceElement, workspaceContext, workspaceOverview } from '../server/workspaces.ts'
+import { normalizeGuideFile } from '../server/resources/guide-files.ts'
+import { Store } from '../server/storage/index.ts'
+import { Workflow } from '../server/run/workflow.ts'
+import { readWorkspaceElement, workspaceContext, workspaceOverview } from '../server/workspace/context.ts'
 
 function fixture(directory = process.cwd()) {
   const store = new Store(':memory:')

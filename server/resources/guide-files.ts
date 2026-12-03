@@ -1,10 +1,10 @@
 import { realpath, stat } from 'node:fs/promises'
 import { extname, relative, resolve } from 'node:path'
-import { agentGuides } from '../shared/agent-guides.ts'
-import type { GuideScope } from '../shared/agent-guides.ts'
-import type { Project, Resource } from '../shared/contracts.ts'
-import { HttpError } from './errors.ts'
-import { projectDirectory, withinDirectory } from './resources.ts'
+import { agentGuides } from '../../shared/agent-guides.ts'
+import type { GuideScope } from '../../shared/agent-guides.ts'
+import type { Project, Resource } from '../../shared/contracts.ts'
+import { HttpError } from '../errors.ts'
+import { projectDirectory, withinDirectory } from './index.ts'
 
 export async function resolveGuideFile(directory: string, path: string) {
   const root = await projectDirectory(directory)

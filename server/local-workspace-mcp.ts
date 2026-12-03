@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import type { WorkspaceToolCall } from './workspace-mcp.ts'
+import type { WorkspaceToolCall } from './workspace/mcp.ts'
 
 export type LocalMcpConnection = { origin: string; secret: string }
 

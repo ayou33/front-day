@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { callLocalWorkspaceTool } from './local-workspace-mcp.ts'
-import { workspaceMcp } from './workspace-mcp.ts'
+import { workspaceMcp } from './workspace/mcp.ts'
 
 const [file, directory] = process.argv.slice(2)
 if (!file || !directory || !isAbsolute(file) || !isAbsolute(directory)) throw new Error('缺少 Front Day 本机连接或工作区')

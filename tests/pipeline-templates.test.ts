@@ -6,9 +6,9 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { defaultPreferences } from '../shared/preferences.ts'
-import { buildPrompts } from '../server/run-prompt.ts'
-import { Store } from '../server/storage.ts'
-import { Workflow } from '../server/workflow.ts'
+import { buildPrompts } from '../server/run/prompt.ts'
+import { Store } from '../server/storage/index.ts'
+import { Workflow } from '../server/run/workflow.ts'
 
 test('内置模板升级只更新旧默认配置，保留用户修改和删除', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'front-day-templates-'))

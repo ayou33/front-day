@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
-import { isApiExecutor } from '../shared/contracts.ts'
-import type { Attempt, Executor, Run, RunEvent, StageSnapshot } from '../shared/contracts.ts'
-import { sessionFrom, splitHandoff } from '../shared/continuations.ts'
-import type { ContextStamp, Handoff } from '../shared/continuations.ts'
-import { legacyIterationElements, projectFields } from '../shared/context.ts'
+import { isApiExecutor } from '../../shared/contracts.ts'
+import type { Attempt, Executor, Run, RunEvent, StageSnapshot } from '../../shared/contracts.ts'
+import { sessionFrom, splitHandoff } from '../../shared/continuations.ts'
+import type { ContextStamp, Handoff } from '../../shared/continuations.ts'
+import { legacyIterationElements, projectFields } from '../../shared/context.ts'
 
 export const resumeHistoryLimit = 24_000
 export const resumeDeltaLimit = 6_000

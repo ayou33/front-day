@@ -7,7 +7,7 @@ import { parse } from 'jsonc-parser'
 import type { ParseError } from 'jsonc-parser'
 import { workspaceMcpInstruction } from '../shared/workspaces.ts'
 import { callLocalWorkspaceTool } from './local-workspace-mcp.ts'
-import { withinDirectory } from './resources.ts'
+import { withinDirectory } from './resources/index.ts'
 
 type HookInput = { workspace_roots?: unknown; cwd?: unknown; is_background_agent?: boolean }
 

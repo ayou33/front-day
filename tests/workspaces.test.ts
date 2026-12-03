@@ -12,8 +12,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { parse } from 'jsonc-parser'
 import type { Iteration, Project, Resource, Run } from '../shared/contracts.ts'
 import type { WorkspaceSharing } from '../shared/workspaces.ts'
-import type { listWorkspaceTasks, readWorkspaceTask } from '../server/workspace-tasks.ts'
-import type { workspaceOverview } from '../server/workspaces.ts'
+import type { listWorkspaceTasks, readWorkspaceTask } from '../server/workspace/tasks.ts'
+import type { workspaceOverview } from '../server/workspace/context.ts'
 import { harness, root, serve, waitForRun } from './support.ts'
 
 type Connection = { config: { mcpServers: Record<string, { url: string; headers: Record<string, string> }> } }

@@ -1,12 +1,12 @@
 import { isAbsolute, relative } from 'node:path'
-import type { Attempt, Run, RunSummary } from '../shared/contracts.ts'
-import { hasHiddenGuides } from '../shared/agent-guides.ts'
-import { splitHandoff } from '../shared/continuations.ts'
-import { excerpt } from './continuations.ts'
-import { HttpError } from './errors.ts'
-import type { Store } from './storage.ts'
-import type { workspaceContext } from './workspaces.ts'
-import { workspaceGuideScope } from './workspaces.ts'
+import type { Attempt, Run, RunSummary } from '../../shared/contracts.ts'
+import { hasHiddenGuides } from '../../shared/agent-guides.ts'
+import { splitHandoff } from '../../shared/continuations.ts'
+import { excerpt } from '../run/continuation-context.ts'
+import { HttpError } from '../errors.ts'
+import type { Store } from '../storage/index.ts'
+import { workspaceGuideScope } from './context.ts'
+import type { workspaceContext } from './context.ts'
 
 type Workspace = Awaited<ReturnType<typeof workspaceContext>>
 

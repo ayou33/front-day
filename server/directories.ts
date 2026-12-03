@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, parse, resolve } from 'node:path'
 import type { DirectoryBrowser, DirectoryEntry } from '../shared/contracts.ts'
 import { HttpError } from './errors.ts'
-import { projectDirectory } from './resources.ts'
+import { projectDirectory } from './resources/index.ts'
 
 async function isDirectory(path: string) {
   return (await stat(path).catch(() => undefined))?.isDirectory() ?? false

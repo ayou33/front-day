@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { Store } from '../server/storage.ts'
+import { Store } from '../server/storage/index.ts'
 import type { PlanItem, Project } from '../shared/contracts.ts'
 import { isPlanOverdue, localPlanDate, planCompleteBlockedReason, planStartBlockedReason } from '../shared/plans.ts'
 import { harness, serve } from './support.ts'

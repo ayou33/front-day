@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Account, Resource } from '../shared/contracts.ts'
-import { resolveResource } from '../server/resources.ts'
-import { paginateUrlDocument, urlDocumentPage } from '../server/url-document.ts'
+import { resolveResource } from '../server/resources/index.ts'
+import { paginateUrlDocument, urlDocumentPage } from '../server/resources/url-document.ts'
 
 const resource: Resource = {
   id: 'document', projectId: 'project', name: '需求文档', category: '需求', kind: 'url',

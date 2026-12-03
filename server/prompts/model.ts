@@ -1,11 +1,11 @@
 import { z } from 'zod'
-import type { GoalImageContent } from '../shared/goal-images.ts'
-import { taskTypeLabel } from '../shared/context.ts'
-import { maxOptimizationInput, modelApiPurposes, optimizerProviderOptions, promptOptimizerProviders } from '../shared/prompt-optimizer.ts'
-import type { ModelApiConfig, ModelApiHealth, PromptOptimizerProvider } from '../shared/prompt-optimizer.ts'
-import { HttpError } from './errors.ts'
-import { modelUsage, readModelStream } from './model-stream.ts'
-import type { ModelTelemetry } from './model-stream.ts'
+import type { GoalImageContent } from '../../shared/goal-images.ts'
+import { taskTypeLabel } from '../../shared/context.ts'
+import { maxOptimizationInput, modelApiPurposes, optimizerProviderOptions, promptOptimizerProviders } from '../../shared/prompt-optimizer.ts'
+import type { ModelApiConfig, ModelApiHealth, PromptOptimizerProvider } from '../../shared/prompt-optimizer.ts'
+import { HttpError } from '../errors.ts'
+import { modelUsage, readModelStream } from './stream.ts'
+import type { ModelTelemetry } from './stream.ts'
 
 export const modelApiSettingsSchema = z.object({
   name: z.string().trim().min(1).max(150).optional(),

@@ -1,9 +1,9 @@
-import { isApiExecutor, terminalStatuses } from '../shared/contracts.ts'
-import type { Conversation, ConversationBranch, ConversationTurn, Run, StageSnapshot } from '../shared/contracts.ts'
-import { sessionFrom } from '../shared/continuations.ts'
-import { sameSessionEngine } from './continuations.ts'
-import { object, string } from './rpc.ts'
-import type { Store } from './storage.ts'
+import { isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
+import type { Conversation, ConversationBranch, ConversationTurn, Run, StageSnapshot } from '../../shared/contracts.ts'
+import { sessionFrom, splitHandoff } from '../../shared/continuations.ts'
+import { sameSessionEngine } from './continuation-context.ts'
+import { object, string } from '../rpc.ts'
+import type { Store } from '../storage/index.ts'
 
 export function conversationTurns(store: Store, run: Run): ConversationTurn[] {
   const events = store.conversationEvents(run.id)
@@ -21,6 +21,7 @@ export function conversationTurns(store: Store, run: Run): ConversationTurn[] {
         attempt: event.attempt, seq: event.seq, input: string(data.text), at: event.at,
         goalImages: data.followup === undefined ? run.goalImages : undefined,
         status: attempt.status === 'running' && event.stageIndex === run.stageIndex ? run.status : attempt.status,
+        handoff: attempt.handoff,
       })
       continue
     }
@@ -58,7 +59,8 @@ export function conversationTurns(store: Store, run: Run): ConversationTurn[] {
       id: `${run.id}-stage-${stageIndex}`, runId: run.id, stage: stageIndex, stageName: run.templateName ? stage.name : undefined,
       attempt: attempt.number, input: run.goal || run.title, goalImages: run.goalImages, reply: attempt.output,
       at: attempt.startedAt, status: attempt.status === 'running' && stageIndex === run.stageIndex ? run.status : attempt.status,
-      legacy: terminalStatuses.has(run.status), ...evidence, ...(nativeId && { nativeId, canFork: true, seq: legacyEvents[0].seq }),
+      legacy: terminalStatuses.has(run.status), handoff: attempt.handoff ?? splitHandoff(attempt.output ?? '').handoff,
+      ...evidence, ...(nativeId && { nativeId, canFork: true, seq: legacyEvents[0].seq }),
     })
   }
   if (!turns.length) turns.push({

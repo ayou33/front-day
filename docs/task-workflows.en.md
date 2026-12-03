@@ -14,7 +14,7 @@ A guide can be limited to local Front Day executors. Guide-first summaries honor
 
 When creating a task, the task type can be left blank so the Agent infers it from the goal. Clicking **Save** lets you preview and edit per-stage prompts in **Task Context**. Unstarted tasks display context differences and, when started, use the latest project, iteration, and resource definitions while preserving the initially saved context and manually edited prompts. Once started, you can inspect the exact content sent on the same page.
 
-Prompts for new sessions start with a brief goal, followed by project background and resources, iteration notes and resources, and an index of resources available for on-demand reading. Depending on the stage, Front Day also includes handoff summaries, task references, previous stage outputs, resource fetch warnings, and test logs, concluding with the full goal, task type, execution requirements, and acceptance criteria. Local Agents can fetch indexed entries via the local HTTP API, while provider APIs use a dedicated resource tool. `content`, `prompt`, and `accountUsage` represent resource body content, parsing notes, and resource account instructions respectively. [Prompt Assembly](../server/run-prompt.ts)
+Prompts for new sessions start with a brief goal, followed by project background and resources, iteration notes and resources, and an index of resources available for on-demand reading. Depending on the stage, Front Day also includes handoff summaries, task references, previous stage outputs, resource fetch warnings, and test logs, concluding with the full goal, task type, execution requirements, and acceptance criteria. Local Agents can fetch indexed entries via the local HTTP API, while provider APIs use a dedicated resource tool. `content`, `prompt`, and `accountUsage` represent resource body content, parsing notes, and resource account instructions respectively. [Prompt Assembly](../server/run/prompt.ts)
 
 ## Pipelines, Approvals, and Retries
 
@@ -29,7 +29,7 @@ Prompts for new sessions start with a brief goal, followed by project background
 | Problem Analysis | Build Evidence → Determine Root Cause and Remedies (both Ask) |
 | Implementation Plan | Inspect Dependencies (Ask) → Plan Implementation and Acceptance (Plan) |
 
-Built-in templates are seeded on initial setup. A one-time migration updates templates that still match the original defaults and preserves user edits and deletions. [Template Definitions](../server/seed.ts) · [Storage & Migrations](../server/storage.ts)
+Built-in templates are seeded on initial setup. A one-time migration updates templates that still match the original defaults and preserves user edits and deletions. [Template Definitions](../server/seed.ts) · [Storage & Migrations](../server/storage/index.ts)
 
 - Each stage can be configured to auto-advance on success or wait for manual release. Direct tasks and pipeline stages also support goal acceptance checks using file changes or command exit codes, with acceptance results displayed separately.
 - Approval modes include **Confirm Manually**, **Auto-Allow This Operation**, and **Auto-Deny**. Auto modes only apply to tool permission requests; questions, plan confirmations, and stage releases still require user action.
@@ -54,4 +54,4 @@ External clients can use MCP to read Front Day project background, resources, an
 
 - Cursor and Claude Code support automatic setup by default. Front Day merges project-level MCP configuration and session hooks into registered directories and detected Git worktrees while preserving existing entries. Open the workspace in your client and confirm the connection prompt.
 - For Codex and other clients, click **Generate MCP Config** in **Shared Context** to set up manually. Configuration examples and verification steps for Codex are available in the in-app **Help → Shared Context**.
-- File resources are referenced by path, online resources with bound accounts retain their URLs in the shared resource index, and sensitive resources expose only an index entry. You can disable automatic setup or revoke generated manual connections on the sharing page. [MCP Tool Implementation](../server/workspace-mcp.ts) · [Auto-Setup Implementation](../server/workspace-mcp-setup.ts)
+- File resources are referenced by path, online resources with bound accounts retain their URLs in the shared resource index, and sensitive resources expose only an index entry. You can disable automatic setup or revoke generated manual connections on the sharing page. [MCP Tool Implementation](../server/workspace/mcp.ts) · [Auto-Setup Implementation](../server/workspace/mcp-setup.ts)

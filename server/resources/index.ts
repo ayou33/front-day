@@ -1,7 +1,7 @@
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
-import type { Account, Resource } from '../shared/contracts.ts'
-import { HttpError, errorMessage } from './errors.ts'
+import type { Account, Resource } from '../../shared/contracts.ts'
+import { HttpError, errorMessage } from '../errors.ts'
 import { extractHtmlDocument } from './url-document.ts'
 
 const maxBytes = 1_000_000

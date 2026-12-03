@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { defaultPreferences } from '../shared/preferences.ts'
 import { dispatchSchema } from '../shared/schemas.ts'
-import { readOnlyOutputs } from '../server/continuations.ts'
-import { Store } from '../server/storage.ts'
-import { Workflow } from '../server/workflow.ts'
+import { readOnlyOutputs } from '../server/run/continuation-context.ts'
+import { Store } from '../server/storage/index.ts'
+import { Workflow } from '../server/run/workflow.ts'
 
 test('交接旧的只读流水线原稿，保留完整长稿并显式切换写入模式', async t => {
   const store = new Store(':memory:')

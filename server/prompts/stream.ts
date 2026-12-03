@@ -1,5 +1,5 @@
-import { array, object, string } from './rpc.ts'
-import type { PromptOptimizerProvider } from '../shared/prompt-optimizer.ts'
+import { array, object, string } from '../rpc.ts'
+import type { PromptOptimizerProvider } from '../../shared/prompt-optimizer.ts'
 
 export type ModelUsage = { inputTokens?: number; outputTokens?: number; totalTokens?: number }
 export type ModelTelemetry = ModelUsage & { elapsedMs: number }

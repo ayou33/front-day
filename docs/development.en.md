@@ -30,7 +30,7 @@ Server startup/restart and the two integration test commands are intended to be 
 
 ## HTTP API
 
-The UI calls the local server via same-origin `/api`. Common routes are listed below; for complete handlers and request validation, see [Server Routes](../server/index.ts) and [Shared Validation Schemas](../shared/schemas.ts).
+The UI calls the local server via same-origin `/api`. Common routes are listed below; for complete handlers and request validation, see [Server Routes](../server/http/api.ts) and [Shared Validation Schemas](../shared/schemas.ts).
 
 | Method & Path | Purpose |
 | --- | --- |

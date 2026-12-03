@@ -1,12 +1,12 @@
-import { taskFields, taskTypeDefinition, taskTypeLabel } from '../shared/context.ts'
-import { agentGuideModeLabels, agentGuides, resourceUse, stageResourceIds } from '../shared/agent-guides.ts'
-import type { GuideScope } from '../shared/agent-guides.ts'
-import { isApiExecutor } from '../shared/contracts.ts'
-import { goalImageUrl, inlineParts } from '../shared/goal-images.ts'
-import type { Attempt, Run, StageSnapshot } from '../shared/contracts.ts'
-import type { ContextStamp } from '../shared/continuations.ts'
-import { contextChanges, excerpt, handoffInstruction, handoffText, projectEntries, resumeDeltaLimit, stamp } from './continuations.ts'
-import type { ContextEntry } from './continuations.ts'
+import { taskFields, taskTypeDefinition, taskTypeLabel } from '../../shared/context.ts'
+import { agentGuideModeLabels, agentGuides, resourceUse, stageResourceIds } from '../../shared/agent-guides.ts'
+import type { GuideScope } from '../../shared/agent-guides.ts'
+import { isApiExecutor } from '../../shared/contracts.ts'
+import { goalImageUrl, inlineParts } from '../../shared/goal-images.ts'
+import type { Attempt, Run, StageSnapshot } from '../../shared/contracts.ts'
+import type { ContextStamp } from '../../shared/continuations.ts'
+import { contextChanges, excerpt, handoffInstruction, handoffText, projectEntries, resumeDeltaLimit, stamp } from './continuation-context.ts'
+import type { ContextEntry } from './continuation-context.ts'
 
 export type ContextSource = {
   id: string; level: '项目要素' | '迭代要素'; reference: boolean

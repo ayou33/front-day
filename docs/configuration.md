@@ -38,7 +38,7 @@
 | GitHub Copilot | 支持 ACP 的 CLI，使用 `copilot --acp --stdio` | `copilot login` |
 | OpenCode | `opencode acp` | `opencode auth login`，并在 OpenCode 中配置可用模型 |
 
-入口、安装指引和状态检查命令由引擎配置定义。Codex 使用原生 App Server，其余引擎通过 ACP SDK 连接。[引擎指引配置](../shared/engines.ts) · [连接实现](../server/engine-connections.ts)
+入口、安装指引和状态检查命令由引擎配置定义。Codex 使用原生 App Server，其余引擎通过 ACP SDK 连接。[引擎指引配置](../shared/engines.ts) · [连接实现](../server/engine/connections.ts)
 
 - 终端已登录但检查失败时，核对系统账户、CLI 路径和启动终端的环境。Codex 使用启动环境中配置的 `CODEX_HOME`，Windows 上未设置时会尝试使用当前用户已有的 `~/.codex`。
 - 模型留空时沿用 CLI 的选择。Cursor 还支持 Auto 和自定义模型 ID。连接检查可验证会话建立和配置应用，实际生成能力可以用小任务确认。
@@ -54,7 +54,7 @@
 
 「资源账户」用于读取受保护的 HTTP 或 HTTPS 要素。选择 Basic、Bearer 或自定义请求头。Basic 可加密保存密码或从环境变量读取密码，Bearer 和自定义请求头使用环境变量。账户与要素 URL 的协议、主机和端口须一致。账户「说明」作为 `accountUsage` 随绑定资料提供给 Agent。
 
-URL 要素开启「任务开始时读取内容」后，可读取 `text/*`、XHTML 和 JSON 响应。单个响应上限为 1 MB（1,000,000 字节），超时 15 秒，重定向会终止读取。HTML 会提取静态正文，长内容在任务开始时提供节选，并可通过资料索引按页读取。超限或没有静态正文时会保留原链接并说明原因。抓取到的已配置凭据会替换成 `[REDACTED]`，声明为资源凭据的环境变量会从 Agent 和测试子进程的环境中剔除。[资源读取实现](../server/resources.ts)
+URL 要素开启「任务开始时读取内容」后，可读取 `text/*`、XHTML 和 JSON 响应。单个响应上限为 1 MB（1,000,000 字节），超时 15 秒，重定向会终止读取。HTML 会提取静态正文，长内容在任务开始时提供节选，并可通过资料索引按页读取。超限或没有静态正文时会保留原链接并说明原因。抓取到的已配置凭据会替换成 `[REDACTED]`，声明为资源凭据的环境变量会从 Agent 和测试子进程的环境中剔除。[资源读取实现](../server/resources/index.ts)
 
 ## 数据与偏好
 

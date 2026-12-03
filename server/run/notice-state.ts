@@ -1,5 +1,5 @@
-import type { Run } from '../shared/contracts.ts'
-import type { TaskNotification } from '../shared/task-notifications.ts'
+import type { Run } from '../../shared/contracts.ts'
+import type { TaskNotification } from '../../shared/task-notifications.ts'
 
 type TaskNotice = Omit<TaskNotification, 'id'> & { key: string }
 

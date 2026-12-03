@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import type { AgentPromptPreview, ContextDifference, Iteration, Project, Resource, Run, RunGroup, RunPage } from '../shared/contracts.ts'
 import type { ModelApiHealth, ModelApiProfile } from '../shared/prompt-optimizer.ts'
-import { readModelStream } from '../server/model-stream.ts'
+import { readModelStream } from '../server/prompts/stream.ts'
 import { harness, serve, stage, waitForRun } from './support.ts'
 
 const mock = new URL('./fixtures/model-fetch.ts', import.meta.url)
