@@ -16,6 +16,7 @@ import { HandoffExportButton } from './HandoffExport.tsx'
 import { OutputReader } from './OutputReader.tsx'
 import { RawEvents } from './RawEvents.tsx'
 import { RunAlertBanner } from './RunAlert.tsx'
+import { RunBorderRibbon } from './RunBorderRibbon.tsx'
 import { RunContext } from './RunContext.tsx'
 import { RunOverview } from './RunOverview.tsx'
 import { ToolLogs } from './ToolLogs.tsx'
@@ -40,6 +41,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const [stageOverride, setStageOverride] = useState<number | null>(null)
   const [attemptOverride, setAttemptOverride] = useState<number | null>(null)
   const [tab, setTab] = useState<'overview' | 'timeline' | 'context' | 'files' | 'tools' | 'test' | 'native' | null>(null)
+  const executionPanel = useRef<HTMLElement>(null)
   const [actionError, setActionError] = useState('')
   const [busyAction, setBusyAction] = useState('')
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
@@ -149,8 +151,9 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const saved = status === 'saved'
   const actionable = !terminalStatuses.has(status) && status !== 'stopping' && !saved
   const lastAcceptance = run.attempts[run.stageIndex]?.at(-1)?.acceptance
+  const acceptanceFailed = status === 'succeeded' && (lastAcceptance?.status === 'failed' || lastAcceptance?.status === 'blocked')
   const retry = !iterationArchived && !projectArchived && (['failed', 'stopped', 'interrupted'].includes(status)
-    || (status === 'succeeded' && ['failed', 'blocked'].includes(lastAcceptance?.status ?? '')))
+    || acceptanceFailed)
   const retryWithHandoff = retry && !!handoffRetrySource(run)
   const atBranchTip = !branch || branch.latestRunId === id
   const canContinue = !iterationArchived && !projectArchived && atBranchTip && (status === 'succeeded' || status === 'interrupted')
@@ -166,6 +169,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const activeTab = visibleTabs.some(([key]) => key === preferredTab) ? preferredTab : 'timeline'
   const liveStage = run.stages[run.stageIndex]
   const liveAttempt = status === 'queued' ? undefined : run.attempts[run.stageIndex]?.at(-1)
+  const executionState = acceptanceFailed ? 'failed' : status
   const processing = status === 'running' || status === 'stopping'
   const waiting = ['waiting_approval', 'waiting_input', 'waiting_stage', 'queued'].includes(status)
   const StateIcon = processing ? LoaderCircle : saved ? CircleDashed : waiting ? Hourglass : status === 'succeeded' ? CircleCheck : CircleAlert
@@ -296,7 +300,9 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
         })}
       </aside>}
       <div className="run-output-column">
-        <section className="panel event-panel"><div className="panel-header"><div className="run-exec-summary">
+        {executionState === 'running' && <RunBorderRibbon panelRef={executionPanel} />}
+        <section className="panel event-panel" data-execution-state={executionState} ref={executionPanel}>
+          <div className="panel-header"><div className="run-exec-summary">
           <h2>{stageHeading}</h2>
           {metaParts.length > 0 && <span className="run-exec-meta" title={timeTooltip}>{metaParts.join(' · ')}</span>}
           <span className={`status status--${status}`} role="status"><StateIcon className={processing ? 'status-spin' : undefined} size={12} aria-hidden="true" />{statusLabels[status]}</span>

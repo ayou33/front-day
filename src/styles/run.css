@@ -62,7 +62,7 @@
 .run-detail .run-layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
 .run-detail .run-stages { align-self: start; max-height: 100%; overflow: auto; }
 
-.run-output-column { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.run-output-column { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
 .run-stages { padding: 6px; }
 .run-stages .panel-header { padding: 12px 13px; }
 .run-stages .panel-header p {
@@ -95,6 +95,15 @@
 .run-stage i { width: 6px; height: 6px; margin-left: auto; background: var(--brand-500); border-radius: 50%; box-shadow: 0 0 0 3px var(--brand-tint); }
 
 .event-panel { display: flex; flex: 1; flex-direction: column; min-height: 240px; }
+.run-border-ribbon {
+  position: absolute; z-index: 1; inset: auto -5px -5px; display: block;
+  width: calc(100% + 10px); height: 11px; pointer-events: none; filter: blur(.65px);
+}
+.event-panel[data-execution-state='failed'] { border-color: #f04452; }
+.event-panel[data-execution-state='succeeded'] { border-color: #12a756; }
+:root[data-theme='dark'] .event-panel[data-execution-state='failed'] { border-color: #ff6569; }
+:root[data-theme='dark'] .event-panel[data-execution-state='succeeded'] { border-color: #46e685; }
+
 .event-panel > :not(.output-viewport) { flex-shrink: 0; }
 .event-panel .panel-header {
   flex-wrap: wrap;
@@ -109,6 +118,23 @@
   gap: 4px 9px;
   min-width: 0;
   flex: 1;
+}
+.run-exec-summary .status--running {
+  --st-line: #ffffff30;
+  color: var(--on-brand);
+  background: linear-gradient(105deg, #087d9c, #4567dd 50%, #804bd3);
+  font-weight: 650;
+  animation: run-live-badge-pulse 2.4s ease-out infinite;
+}
+
+@keyframes run-live-badge-pulse {
+  0%, 100% { box-shadow: inset 0 0 0 1px var(--st-line), 0 0 0 0 transparent; }
+  25% { box-shadow: inset 0 0 0 1px var(--st-line), 0 0 0 1px color-mix(in srgb, var(--info) 24%, transparent); }
+  75% { box-shadow: inset 0 0 0 1px var(--st-line), 0 0 0 4px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-exec-summary .status--running { animation: none; }
 }
 .event-panel .panel-header h2 { font-size: 15px; white-space: nowrap; }
 .run-exec-meta { min-width: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }

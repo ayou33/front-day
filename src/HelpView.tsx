@@ -246,6 +246,7 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
             </section>
             <section className="help-subsection">
               <h3>任务状态</h3>
+              <p className="help-text">任务执行面板用外框提示状态。运行中时，标题旁显示彩色状态标签，彩带沿底边从左向右滑动，左端渐入，右端淡出后重新开始。成功为亮绿色，失败或验收未通过为亮红色。启用系统的减少动态效果后，彩带和标签会静止显示。</p>
               <div className="help-table-wrap">
                 <table className="help-table">
                   <thead><tr><th scope="col">状态</th><th scope="col">含义</th><th scope="col">需要你做什么</th></tr></thead>
