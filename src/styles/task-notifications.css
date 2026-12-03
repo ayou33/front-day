@@ -1,0 +1,46 @@
+.topbar-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.task-notifications { position: relative; }
+.task-notifications summary {
+  display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 36px; height: 36px;
+  padding: 0 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface);
+  color: var(--ink-3); cursor: pointer; list-style: none;
+}
+.task-notifications summary::-webkit-details-marker { display: none; }
+.task-notifications summary:hover, .task-notifications details[open] summary { color: var(--brand-ink); border-color: var(--line-strong); }
+.task-notifications summary span { color: var(--on-brand); background: var(--brand-fill-700); border-radius: 12px; padding: 1px 5px; font-size: 11px; }
+.task-notice-list {
+  position: absolute; z-index: 2; top: calc(100% + 8px); right: 0; width: min(360px, calc(100vw - 24px));
+  max-height: min(520px, 70dvh); overflow: auto; padding: 8px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--surface); box-shadow: var(--shadow-lg);
+}
+.task-notice-list h2 { margin: 3px 8px 6px; font-size: 14px; }
+.task-notice-list p { margin: 8px; }
+.task-notice {
+  display: flex; align-items: flex-start; gap: 9px; padding: 9px 8px; color: var(--ink-2);
+  text-decoration: none; border-radius: 8px; min-width: 0;
+}
+.task-notice:hover { background: var(--surface-hover); }
+.task-notice > svg { flex: none; margin-top: 2px; color: var(--ok); }
+.task-notice--action > svg { color: var(--warn); }
+.task-notice--failed > svg { color: var(--danger); }
+.task-notice > span { display: grid; min-width: 0; gap: 2px; font-size: 13px; }
+.task-notice > span > span, .task-notice small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-notice small { color: var(--muted); }
+.task-notice time { flex: none; margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.task-notice-toasts {
+  position: absolute; top: calc(100% + 12px); right: 0; display: grid; gap: 8px;
+  width: min(340px, calc(100vw - 24px)); pointer-events: none;
+}
+.task-notice-toast {
+  display: flex; align-items: flex-start; gap: 4px; padding: 4px; border: 1px solid var(--line-strong);
+  border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-md); pointer-events: auto;
+}
+.task-notice-toast .task-notice { flex: 1; }
+.task-notice-toast button { display: grid; place-items: center; padding: 5px; margin: 4px; background: transparent; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer; }
+.task-notice-toast button:hover { background: var(--surface-hover); color: var(--ink); }
+
+@media (max-width: 760px) {
+  .topbar { display: contents; }
+  .topbar .crumbs, .topbar .plan-brief { display: none; }
+  .topbar-actions { position: fixed; z-index: 21; top: 8px; right: 12px; }
+}

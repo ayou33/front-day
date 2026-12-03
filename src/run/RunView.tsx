@@ -28,14 +28,14 @@ import { details, textOf, timeline } from './run-text.ts'
 import type { RecordData } from './run-text.ts'
 import { useRun } from './useRun.ts'
 
-export function RunView({ id, back, followOutput, setArchived, onContinue, onEdit, optimizer, catalog, focusTurn, executionFocus, focusOverview }: {
+export function RunView({ id, back, followOutput, setArchived, onContinue, onEdit, optimizer, catalog, focusTurn, executionFocus, focusOverview, focusInteraction }: {
   id: string; back: (projectId?: string, iterationId?: string) => void; followOutput: boolean
   setArchived: (id: string, archived: boolean) => Promise<RunRecord>
   onContinue: (run: Run) => void
   onEdit: (run: Run) => void
   optimizer?: PromptOptimizerSettings
   catalog: Catalog
-  focusTurn?: string; executionFocus?: string; focusOverview?: boolean
+  focusTurn?: string; executionFocus?: string; focusOverview?: boolean; focusInteraction?: string
 }) {
   const { run, archived, events, connected, error: loadError, accept } = useRun(id)
   const [stageOverride, setStageOverride] = useState<number | null>(null)
@@ -52,6 +52,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const [refreshResources, setRefreshResources] = useState(true)
   const [pendingId, setPendingId] = useState('')
   const pendingCard = useRef<HTMLDivElement>(null)
+  const stageGate = useRef<HTMLElement>(null)
   const [difference, setDifference] = useState<ContextDifference>()
   const [conversation, setConversation] = useState<Conversation>()
   const unarchived = !!run
@@ -75,9 +76,25 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
       setTab(executionFocus === 'files' || executionFocus === 'test' || executionFocus === 'tools' || executionFocus === 'native' ? executionFocus : 'timeline')
     } else if (!executionFocus && (focusTurn || focusOverview)) {
       setTab('overview')
+    } else if (executionFocus && !focusTurn) {
+      setStageOverride(null)
+      setAttemptOverride(null)
+      setTab('timeline')
     }
   }, [focusStage, focusAttempt, focusTurn, executionFocus, focusOverview])
   const liveStatus = run?.status
+  const targetInteraction = run?.pending.find(item => item.id === focusInteraction)?.id
+  useEffect(() => {
+    const atGate = focusInteraction === '' && liveStatus === 'waiting_stage'
+    if (!atGate && !targetInteraction) return
+    if (targetInteraction) setPendingId(targetInteraction)
+    const frame = requestAnimationFrame(() => {
+      const target = atGate ? stageGate.current : pendingCard.current
+      target?.scrollIntoView({ block: 'nearest' })
+      target?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [focusInteraction, targetInteraction, liveStatus])
   const previousStatus = useRef<Run['status'] | undefined>(undefined)
   useEffect(() => {
     if (!liveStatus) return
@@ -271,7 +288,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
       </div>
     </details>}
     {hasInteractions && <div className={`run-interactions${needsReply ? ' run-interactions--reply' : ''}`} aria-label="待处理的交互">
-      {status === 'waiting_stage' && <section className="gate panel"><Hourglass size={21} /><div><h3>等待人工放行</h3><p>
+      {status === 'waiting_stage' && <section className="gate panel" ref={stageGate} tabIndex={-1}><Hourglass size={21} /><div><h3>等待人工放行</h3><p>
         「{liveStage.name}」已完成，请核对验收结果后继续。</p></div><button className="button primary" disabled={busy} onClick={() => { setStageOverride(null); setAttemptOverride(null); setTab('timeline'); void action('advance') }}>放行下一阶段<ArrowRight size={16} /></button></section>}
       {run.pending.length > 1 && <label className="pending-select">待处理请求 <select value={pending?.id} onChange={event => setPendingId(event.target.value)}>
         {run.pending.map((item, index) => <option value={item.id} key={item.id}>{index + 1} / {run.pending.length} · {item.title}</option>)}

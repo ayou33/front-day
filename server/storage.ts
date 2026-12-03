@@ -7,6 +7,7 @@ import type { GoalImageContent } from '../shared/goal-images.ts'
 import type { Dispatch } from '../shared/contracts.ts'
 import type { Account, ApiExecutor, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, IterationSnapshot, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunSummary } from '../shared/contracts.ts'
 import { legacyIterationElements, taskTypeLabel } from '../shared/context.ts'
+import type { TaskNotification } from '../shared/task-notifications.ts'
 import { engineGuides, engineProviders } from '../shared/engines.ts'
 import { defaultPromptOptimizer, modelApiId, modelApiName, optimizerProviderOptions, promptOptimizerProviders, supportsApiPurpose } from '../shared/prompt-optimizer.ts'
 import type { ModelApiConfig, ModelApiProfile, ModelApiPurpose, PromptOptimizerProvider, PromptOptimizerSelection, PromptOptimizerSettings } from '../shared/prompt-optimizer.ts'
@@ -14,6 +15,7 @@ import { isCursorExecutionError } from './engine-output.ts'
 import { HttpError } from './errors.ts'
 import { AccountSecrets } from './secrets.ts'
 import { builtinTemplates, seedStages } from './seed.ts'
+import { taskNotices } from './task-notice-state.ts'
 import type { WorkspaceSettings } from './workspaces.ts'
 
 function parse<T>(row: { json?: unknown }): T {
@@ -31,6 +33,7 @@ type StoredApi = ModelApiConfig & { name?: string; purpose?: ModelApiPurpose; se
 type StoredExecutors = { optimizer: PromptOptimizerSelection; profiles: StoredProfiles; custom?: Record<string, StoredApi> }
 type LegacyOptimizer = { enabled: boolean; provider: PromptOptimizerProvider } & ({ profiles: StoredProfiles } | { model: string; sealed?: string })
 type HistoryFilters = { archived: boolean; limit: number; projectId?: string; iterationId?: string; status?: string; query?: string; cursor?: string }
+const taskNoticeEvent = Symbol('task-notifications')
 
 function optimizerBinding(provider: PromptOptimizerProvider) {
   // Keep the original binding for previously saved DeepSeek keys.
@@ -80,6 +83,11 @@ export class Store {
         bytes BLOB NOT NULL, PRIMARY KEY (run_id, id));
       CREATE TABLE IF NOT EXISTS run_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id), json TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS run_events_order ON run_events(run_id, seq);
+      CREATE TABLE IF NOT EXISTS task_notices (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id),
+        notice_key TEXT NOT NULL, actionable INTEGER NOT NULL, json TEXT NOT NULL, UNIQUE(run_id, notice_key)
+      );
+      CREATE INDEX IF NOT EXISTS task_notice_actionable ON task_notices(actionable, id);
       CREATE TABLE IF NOT EXISTS run_summaries (
         id TEXT PRIMARY KEY REFERENCES runs(id), root_id TEXT NOT NULL, project_id TEXT NOT NULL, project_name TEXT NOT NULL,
         iteration_id TEXT NOT NULL, iteration_name TEXT NOT NULL, archived INTEGER NOT NULL, status TEXT NOT NULL,
@@ -685,8 +693,37 @@ export class Store {
   }
 
   private persistRun(run: Run, contextChanged: boolean, taskChanged: boolean, images?: Dispatch['goalImages']) {
-    const event = this.transaction(() => this.writeRun(run, contextChanged, taskChanged, images))
+    const { event, changed, created } = this.transaction(() => {
+      const event = this.writeRun(run, contextChanged, taskChanged, images)
+      return { event, ...this.updateTaskNotices(run, event.at) }
+    })
     this.events.emit(run.id, event)
+    if (changed) this.events.emit(taskNoticeEvent, created)
+  }
+
+  private updateTaskNotices(run: Run, at: string) {
+    const next = taskNotices(run, at)
+    const removed = this.db.prepare(`DELETE FROM task_notices WHERE run_id = ? AND actionable = 1
+      AND notice_key NOT IN (SELECT value FROM json_each(?))`).run(run.id, JSON.stringify(next.map(notice => notice.key)))
+    const insert = this.db.prepare(`INSERT INTO task_notices (run_id, notice_key, actionable, json) VALUES (?, ?, ?, ?)
+      ON CONFLICT(run_id, notice_key) DO NOTHING RETURNING id`)
+    const created = next.flatMap(({ key, ...notice }) => {
+      const row = insert.get(run.id, key, Number(notice.kind === 'action'), JSON.stringify(notice))
+      return row ? [{ ...notice, id: Number(row.id) }] : []
+    })
+    return { changed: !!removed.changes || !!created.length, created }
+  }
+
+  listTaskNotices(): TaskNotification[] {
+    const rows = this.db.prepare(`SELECT id, json FROM task_notices WHERE actionable = 1 OR id IN (
+      SELECT id FROM task_notices WHERE actionable = 0 ORDER BY id DESC LIMIT 50
+    ) ORDER BY id DESC`).all()
+    return rows.map(row => ({ ...parse<Omit<TaskNotification, 'id'>>(row), id: Number(row.id) }))
+  }
+
+  subscribeTaskNotices(callback: (created: TaskNotification[]) => void) {
+    this.events.on(taskNoticeEvent, callback)
+    return () => this.events.off(taskNoticeEvent, callback)
   }
 
   private writeRun(run: Run, contextChanged = false, taskChanged = false, images?: Dispatch['goalImages']) {

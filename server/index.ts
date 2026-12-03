@@ -23,6 +23,8 @@ import type { TextGenerator } from './prompt-optimizer.ts'
 import { accountOrigin, localPath, projectDirectory, webUrl, withinDirectory } from './resources.ts'
 import { object } from './rpc.ts'
 import { Store } from './storage.ts'
+import { createDesktopNotifier } from './desktop-notifications.ts'
+import { TaskNotificationDelivery } from './task-notification-delivery.ts'
 import { conversation } from './conversations.ts'
 import { Workflow } from './workflow.ts'
 import { serveWorkspaceMcp } from './workspace-mcp.ts'
@@ -54,6 +56,25 @@ let pendingWrites = 0
 let closing = false
 const eventStreams = new Set<ServerResponse>()
 const port = Number(process.env.FRONT_DAY_PORT ?? '4317')
+let desktopNoticeQueue = Promise.resolve()
+const desktopNotification = createDesktopNotifier()
+const taskNotifications = new TaskNotificationDelivery(notice => {
+  const source = store
+  const sendNotice = async () => {
+    if (closing || source !== store || !store.listTaskNotices().some(item => item.id === notice.id)) return
+    await desktopNotification(notice, workbenchOrigin())
+  }
+  const logFailure = (error: unknown) => console.error(`任务通知失败 · ${errorMessage(error)}`)
+  if (process.platform === 'win32') desktopNoticeQueue = desktopNoticeQueue.then(sendNotice).catch(logFailure)
+  else void sendNotice().catch(logFailure)
+})
+let unsubscribeTaskNotices = watchTaskNotices()
+
+function watchTaskNotices() {
+  const source = store
+  taskNotifications.reset(source.listTaskNotices())
+  return source.subscribeTaskNotices(created => taskNotifications.publish(source.listTaskNotices(), created))
+}
 
 function workbenchOrigin() {
   const address = server.address()
@@ -91,6 +112,20 @@ function send(res: ServerResponse, body: unknown, status = 200) {
 
 function publicRun(run: Run) {
   return run.archivedAt ? archivedRun(run, run.archivedAt) : run
+}
+
+function taskNoticeEvents(res: ServerResponse, client: string) {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive' })
+  res.flushHeaders()
+  const disconnect = taskNotifications.connect(client, (event, data) => {
+    if (res.writableEnded || res.destroyed) return false
+    if (res.writableLength > 1024 * 1024) { res.end(); return false }
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    return true
+  })
+  const timer = setInterval(() => { if (!res.writableEnded) res.write(': heartbeat\n\n') }, 15_000)
+  eventStreams.add(res)
+  res.once('close', () => { disconnect(); clearInterval(timer); eventStreams.delete(res) })
 }
 
 function events(req: IncomingMessage, res: ServerResponse, id: string, url: URL) {
@@ -146,6 +181,8 @@ async function updatePreferences(next: Preferences) {
     store = target
     workflow = new Workflow(store, () => preferences, workbenchOrigin)
     for (const stream of eventStreams) stream.end()
+    unsubscribeTaskNotices()
+    unsubscribeTaskNotices = watchTaskNotices()
     previous.close()
     return preferences
   } finally { switchingDirectory = false }
@@ -167,6 +204,15 @@ function configuredOptimizer(expectedExecutorId?: string): TextGenerator {
 async function api(req: IncomingMessage, res: ServerResponse, url: URL, parts: string[]) {
   const [, section, id, action, requestId] = parts
   if (req.method === 'GET' && section === 'ping' && parts.length === 2) return send(res, { ready: true })
+  if (section === 'task-notifications' && parts.length === 3) {
+    if (req.method === 'GET' && id === 'events') return taskNoticeEvents(res, z.uuid().parse(url.searchParams.get('client')))
+    if (req.method === 'POST') {
+      const client = z.uuid().parse(id)
+      const { revision, active, delivered } = z.object({ revision: z.number().int().positive().safe(), active: z.boolean(),
+        delivered: z.number().int().positive().safe().optional() }).parse(await json(req, 256))
+      return send(res, { accepted: taskNotifications.report(client, revision, active, delivered) })
+    }
+  }
   if (req.method === 'GET' && section === 'catalog' && parts.length === 2) {
     const catalog = store.catalog()
     const promptOptimizer = store.promptOptimizer()
@@ -535,6 +581,8 @@ async function shutdown() {
   automaticMcp.stop()
   server.close()
   await workflow.close()
+  unsubscribeTaskNotices()
+  taskNotifications.reset()
   server.closeAllConnections()
   await vite?.close()
   store.close()

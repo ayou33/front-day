@@ -16,6 +16,7 @@ import { PlansView } from './PlansView.tsx'
 import { PreferencesView } from './PreferencesView.tsx'
 import { RunView } from './run/RunView.tsx'
 import { TaskHistory } from './TaskHistory.tsx'
+import { TaskNotifications } from './TaskNotifications.tsx'
 import { applyTheme, watchSystemTheme } from './theme.ts'
 import { ErrorLine, message } from './ui.tsx'
 
@@ -44,6 +45,7 @@ function location() {
     iterationId: page === 'projects' && branch === 'iterations' && validId.test(iterationId ?? '') ? iterationId : '',
     focusElements: page === 'projects' && params.get('section') === 'elements',
     turn: page === 'runs' ? params.get('turn') ?? undefined : undefined,
+    interaction: page === 'runs' ? params.get('interaction') ?? undefined : undefined,
     focusOverview: page === 'runs' && params.has('records'),
     executionFocus: page === 'runs' ? params.get('execution') ?? undefined : undefined }
 }
@@ -181,7 +183,9 @@ export function App() {
         {index > 0 && <ChevronRight size={14} />}
         {crumb.href && index < crumbs.length - 1 ? <a href={crumb.href}>{crumb.label}</a> : <strong>{crumb.label}</strong>}
       </Fragment>)}</div>
-      <PlanBrief briefing={briefing} /></header>
+      <div className="topbar-actions"><PlanBrief briefing={briefing} />
+        {preferences.dataDirectory && <TaskNotifications key={preferences.dataDirectory} dataDirectory={preferences.dataDirectory} />}
+      </div></header>
       <main className={`main-content${route.page === 'runs' && route.id ? ' run-main' : ''}`}>
         <ErrorLine text={error} />
         {service === 'loading' ? <div className="loading">正在读取项目…</div> : <>
@@ -190,7 +194,7 @@ export function App() {
           {route.page === 'plans' && <PlansView key={preferences.dataDirectory} onChange={() => void refreshPlans()} />}
           {route.page === 'runs' && <>
             {route.id && <RunView key={`${route.id}-${runVersion}`} id={route.id} followOutput={preferences.followOutput} setArchived={setArchived} onContinue={continueTask} onEdit={editTask} optimizer={catalog.promptOptimizer} catalog={catalog}
-              focusTurn={route.turn} executionFocus={route.executionFocus} focusOverview={route.focusOverview}
+              focusTurn={route.turn} executionFocus={route.executionFocus} focusOverview={route.focusOverview} focusInteraction={route.interaction}
               back={(projectId, iterationId) => go('projects', projectId,
               catalog.iterations.some(item => item.id === iterationId && item.projectId === projectId) ? iterationId : undefined)} />}
             <TaskHistory key={preferences.dataDirectory} dataDirectory={preferences.dataDirectory} visible={!route.id} catalog={catalog}

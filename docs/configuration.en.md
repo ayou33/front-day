@@ -66,3 +66,11 @@ When **Read content at task start** is enabled on a URL resource, Front Day can 
 | `.front-day.preferences.json` | Repo root, stores preferences such as data directory, default executor, default task type, follow output, recent task limit, and theme |
 
 Before switching data directories, wait for running tasks and write operations to complete. Select an empty directory without existing Front Day data in **Settings** and save; Front Day copies the database and key to the new directory and activates it, leaving the old directory as a backup. For manual backups, stop the server first and back up both the database and any existing key file together. Include the preferences file if you also want to restore UI preferences.
+
+## Desktop task notifications
+
+Front Day shows an in-app alert when one of its tabs is in the foreground. When you switch windows or close all tabs, the server can send desktop notifications while it is running in your signed-in desktop session. The operating system's notification settings control whether those alerts appear.
+
+- Windows uses the system notification area. Click the notification to open its task.
+- macOS uses the built-in `osascript` command. If `terminal-notifier` is on the server's `PATH`, clicking the notification opens its task.
+- Linux needs `notify-send` on the server's `PATH` (for example, `libnotify-bin` on Debian or Ubuntu) and access to a desktop notification service. With action support in both `notify-send` and the desktop, **Open task** uses `xdg-open` from the server's `PATH`.
