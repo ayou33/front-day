@@ -1,12 +1,17 @@
 import type { ConfigKind, Entity, RunRecord } from '../shared/contracts.ts'
 
-export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api${path}`, {
-    method, ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    method, signal, ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   })
   const result = await response.json()
   if (!response.ok) throw new Error(result.error || `请求失败（${response.status}）`)
   return result as T
+}
+
+export function read<T>(path: string, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(30_000)
+  return request<T>(path, 'GET', undefined, signal ? AbortSignal.any([signal, timeout]) : timeout)
 }
 
 export function saveConfig<K extends ConfigKind>(kind: K, value: Entity<K>) {

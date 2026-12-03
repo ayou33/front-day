@@ -1,7 +1,7 @@
-import type { Run } from '../shared/contracts.ts'
-import { goalImageUrl } from '../shared/goal-images.ts'
-import type { GoalImageContent } from '../shared/goal-images.ts'
-import type { RichTextValue } from './RichTextContent.tsx'
+import type { Run } from '../../shared/contracts.ts'
+import { goalImageUrl } from '../../shared/goal-images.ts'
+import type { GoalImageContent } from '../../shared/goal-images.ts'
+import type { RichTextValue } from '../rich-text/RichTextContent.tsx'
 
 export function taskGoalValue(run?: Pick<Run, 'id' | 'goal' | 'goalImages'>): RichTextValue {
   return { text: run?.goal ?? '', images: run?.goalImages?.map(image => ({ ...image, src: goalImageUrl(run.id, image.id) })) ?? [] }

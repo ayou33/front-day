@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, Braces, FlaskConical, GitFork, Plus, Trash2 } from 'lucide-react'
 import type { Stage, Template } from '../../shared/contracts.ts'
-import { Check, CommandFields, Empty, ExecutorOptions, Field, SectionHeading } from '../ui.tsx'
+import { Check, CommandFields, Empty, ExecutorOptions, Field, SectionHeading } from '../components/ui.tsx'
 import { Editor, ItemActions, blankStage, commandOrNull, modes, remove } from './common.tsx'
 import type { Props } from './common.tsx'
 

@@ -3,10 +3,10 @@ import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, CheckCircle2, Folder, F
 import { elementTypeGroups, elementTypeHints, projectFields, taskElements, taskTypeLabel } from '../../shared/context.ts'
 import type { Account, Iteration, IterationAction, Project, ProjectAction, Resource, RunGroup } from '../../shared/contracts.ts'
 import { request } from '../api.ts'
-import { DirectoryPicker } from '../DirectoryPicker.tsx'
-import { ContextScope } from '../ContextScope.tsx'
-import { blankAccount, httpOrigin, ResourceAccountEditor } from '../ResourceAccountEditor.tsx'
-import { Check, CommandFields, Empty, ErrorLine, ExternalLink, Field, SectionHeading, Status, dateTime, message } from '../ui.tsx'
+import { DirectoryPicker } from '../components/DirectoryPicker.tsx'
+import { ContextScope } from '../tasks/ContextScope.tsx'
+import { blankAccount, httpOrigin, ResourceAccountEditor } from './ResourceAccountEditor.tsx'
+import { Check, CommandFields, Empty, ErrorLine, ExternalLink, Field, SectionHeading, Status, dateTime, message } from '../components/ui.tsx'
 import { Editor, ItemActions, blankProject, commandOrNull, filePickerStart, projectNameFromDirectory, remove } from './common.tsx'
 import type { Props } from './common.tsx'
 import { WorkspaceSharingButton } from './WorkspaceSharing.tsx'
@@ -159,7 +159,7 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
             </div>) : <div className="panel-note">支持文本、链接或项目内文件。</div>}
           </section>
           {iteration && <ContextScope project={project} iteration={iteration} resources={taskElements(catalog.resources, project.id, iteration.id)}
-            stages={[{ name: '迭代任务默认继承', api: false, allResources: true, resourceIds: [] }]} task={{}} />}
+            stages={[{ name: '迭代任务', api: false, allResources: true, resourceIds: [] }]} task={{}} />}
           {!iteration && <section className="panel"><div className="panel-header"><h2>项目迭代</h2>
             {!projectArchived && <button className="button" onClick={() => setIterationEdit({ id: '', projectId: project.id, name: '', description: '' })}><Plus size={16} />新建迭代</button>}</div>
             {openIterations.length ? openIterations.map(iterationRow) : <div className="panel-note">还没有开放的迭代。</div>}
@@ -168,14 +168,15 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
             </details></div>}
           </section>}
           <section className="panel"><div className="panel-header"><h2>最近任务</h2></div>
-            {recent.length ? recent.map(({ source, latest, forkCount }) => <div className="list-row" key={source.id}>
-              <div className="list-description"><button className="row-link" onClick={() => openRun(latest.id)}>{source.title}</button>
-                <div className="muted">{[!iteration && latest.iterationName, taskTypeLabel(source.taskType), dateTime(latest.updatedAt)].filter(Boolean).join(' · ')}</div>
-                {(latest.id !== source.id || !!forkCount) && <div className="muted">
+            {recent.length ? recent.map(({ source, latest, forkCount }) => <button type="button" className="list-row recent-task-row" key={source.id}
+              aria-label={source.title} onClick={() => openRun(latest.id)}>
+              <span className="list-description"><strong>{source.title}</strong>
+                <span className="muted">{[!iteration && latest.iterationName, taskTypeLabel(source.taskType), dateTime(latest.updatedAt)].filter(Boolean).join(' · ')}</span>
+                {(latest.id !== source.id || !!forkCount) && <span className="muted">
                   {[latest.id !== source.id && `最近活动 · ${latest.title}`, forkCount && `${forkCount} 个分支`].filter(Boolean).join(' · ')}
-                </div>}
-              </div><Status status={latest.status} />
-            </div>) :
+                </span>}
+              </span><Status status={latest.status} />
+            </button>) :
               <div className="panel-note">新建任务后，可从这里回看目标、使用的上下文和结果。</div>}
           </section>
         </div>}

@@ -5,9 +5,10 @@ import { taskTypeLabel } from '../../shared/context.ts'
 import type { Catalog, ContextDifference, Conversation, Run, RunRecord } from '../../shared/contracts.ts'
 import { apiTaskLimits } from '../../shared/prompt-optimizer.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
-import { request, runAction } from '../api.ts'
+import { read, request, runAction } from '../api.ts'
+import { pollVisible } from '../poll-visible.ts'
 import { approvalLabels, engineCapabilities } from '../../shared/engines.ts'
-import { ApprovalOptions, Check, dateTime, Empty, ErrorLine, formatDuration, message, Status } from '../ui.tsx'
+import { ApprovalOptions, Check, dateTime, Empty, ErrorLine, formatDuration, message, Status } from '../components/ui.tsx'
 import { InteractionCard } from './InteractionCard.tsx'
 import { FileChanges } from './FileChanges.tsx'
 import { branchPath, ExecutionRecords } from './Conversation.tsx'
@@ -25,9 +26,30 @@ import { Transcript } from './Transcript.tsx'
 import { continuationLabels, handoffRetrySource, splitHandoff } from '../../shared/continuations.ts'
 import { useElapsed } from './useElapsed.ts'
 import { runAlert } from './run-alert.ts'
-import { details, textOf, timeline } from './run-text.ts'
-import type { RecordData } from './run-text.ts'
+import { details, textOf } from './run-text.ts'
+import type { Frame, RecordData } from './run-text.ts'
 import { useRun } from './useRun.ts'
+import { rawLogEvents, stageLogKey, turnLogKey } from './run-log.ts'
+
+const emptyFrames: Frame[] = []
+
+function RawLog({ chunk }: { chunk: Parameters<typeof rawLogEvents>[0] }) {
+  return <RawEvents events={useMemo(() => rawLogEvents(chunk), [chunk])} />
+}
+
+function SessionWaitControl({ deadlineAt, disabled, reset }: { deadlineAt: number; disabled: boolean; reset: () => void }) {
+  const [, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 250)
+    return () => window.clearInterval(timer)
+  }, [])
+  const seconds = Math.max(0, Math.ceil((deadlineAt - Date.now()) / 1000))
+  const countdown = `${String(seconds).padStart(2, '0')}s后超时`
+  return <button className="button run-session-wait" type="button" disabled={disabled || seconds === 0} onClick={reset}
+    aria-label={`${countdown}，重置等待`} title="重置等待">
+    {countdown}<RotateCcw size={12} aria-hidden="true" />
+  </button>
+}
 
 export function RunView({ id, back, followOutput, setArchived, onContinue, onEdit, optimizer, catalog, focusTurn, executionFocus, focusOverview, focusInteraction }: {
   id: string; back: (projectId?: string, iterationId?: string) => void; followOutput: boolean
@@ -38,7 +60,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   catalog: Catalog
   focusTurn?: string; executionFocus?: string; focusOverview?: boolean; focusInteraction?: string
 }) {
-  const { run, archived, events, connected, error: loadError, accept } = useRun(id)
+  const { run, archived, log, connected, error: loadError, accept } = useRun(id)
   const [stageOverride, setStageOverride] = useState<number | null>(null)
   const [attemptOverride, setAttemptOverride] = useState<number | null>(null)
   const [tab, setTab] = useState<'overview' | 'timeline' | 'context' | 'files' | 'tools' | 'test' | 'native' | null>(null)
@@ -58,7 +80,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const [conversation, setConversation] = useState<Conversation>()
   const unarchived = !!run
   const savedRevision = run?.status === 'saved' ? run.revision : undefined
-  const turnRevision = events.findLast(event => event.kind === 'turn')?.seq
+  const turnRevision = log?.turnRevision
   useEffect(() => {
     if (!unarchived || renaming) return
     let active = true
@@ -67,22 +89,22 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   }, [id, unarchived, run?.status, run?.title, savedRevision, turnRevision, renaming])
   const branch = conversation?.branches.find(item => item.id === conversation.activeBranchId)
   const turns = conversation && branch ? branchPath(conversation, branch) : undefined
-  const selectedTurn = executionFocus ? branch?.turns.find(turn => turn.runId === id && turn.id === focusTurn) : undefined
+  const selectedTurn = branch?.turns.find(turn => turn.runId === id && turn.id === focusTurn)
+  const latestRunTurn = branch?.turns.findLast(turn => turn.runId === id)
+  const overviewTurn = selectedTurn ?? latestRunTurn
   const focusStage = selectedTurn?.stage
   const focusAttempt = selectedTurn?.attempt
   useEffect(() => {
-    if (focusStage !== undefined) {
-      setStageOverride(focusStage)
-      setAttemptOverride(focusAttempt || null)
+    setStageOverride(focusStage ?? null)
+    setAttemptOverride(focusAttempt || null)
+  }, [focusStage, focusAttempt, focusTurn])
+  useEffect(() => {
+    if (executionFocus) {
       setTab(executionFocus === 'files' || executionFocus === 'test' || executionFocus === 'tools' || executionFocus === 'native' ? executionFocus : 'timeline')
-    } else if (!executionFocus && (focusTurn || focusOverview)) {
-      setTab('overview')
-    } else if (executionFocus && !focusTurn) {
-      setStageOverride(null)
-      setAttemptOverride(null)
-      setTab('timeline')
+    } else {
+      setTab(focusTurn || focusOverview ? 'overview' : null)
     }
-  }, [focusStage, focusAttempt, focusTurn, executionFocus, focusOverview])
+  }, [focusTurn, executionFocus, focusOverview])
   const liveStatus = run?.status
   const targetInteraction = run?.pending.find(item => item.id === focusInteraction)?.id
   useEffect(() => {
@@ -118,23 +140,24 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const revision = run?.revision
   useEffect(() => {
     if (!editable) { setDifference(undefined); return }
-    let active = true
-    const refresh = () => {
-      if (document.hidden) return
-      void request<ContextDifference>(`/runs/${id}/context-difference`).then(value => { if (active) setDifference(value) })
-        .catch(error => { if (active) setDifference({ changes: [], unavailable: message(error) }) })
-    }
-    refresh()
-    const timer = window.setInterval(refresh, 5000)
-    return () => { active = false; window.clearInterval(timer) }
+    return pollVisible(async signal => {
+      try {
+        const value = await read<ContextDifference>(`/runs/${id}/context-difference`, signal)
+        if (!signal.aborted) setDifference(value)
+      } catch (error) {
+        if (!signal.aborted) setDifference({ changes: [], unavailable: message(error) })
+      }
+    })
   }, [editable, id, revision])
   const stageIndex = stageOverride ?? run?.stageIndex ?? 0
   const attempt = attemptOverride ?? (run?.status === 'queued' && stageIndex === run.stageIndex ? 0 : run?.attempts[stageIndex]?.length ?? 0)
-  const stageEvents = useMemo(() => events.filter(event => event.stageIndex === stageIndex && event.attempt === attempt && event.kind !== 'state'), [events, stageIndex, attempt])
-  const scopedTurn = selectedTurn?.stage === stageIndex && selectedTurn.attempt === attempt ? selectedTurn : undefined
-  const filtered = useMemo(() => !scopedTurn?.seq || scopedTurn.legacy ? stageEvents : stageEvents.filter(event =>
-    event.seq > scopedTurn.seq! && (!scopedTurn.end || event.seq < scopedTurn.end)), [stageEvents, scopedTurn?.seq, scopedTurn?.end, scopedTurn?.legacy])
-  const frames = useMemo(() => timeline(filtered), [filtered])
+  const stageLog = log?.logs.get(stageLogKey(stageIndex, attempt))
+  const scopedTurn = overviewTurn?.stage === stageIndex && overviewTurn.attempt === attempt ? overviewTurn : undefined
+  const hasOtherTurns = scopedTurn && branch?.turns.some(turn => turn.runId === id && turn.stage === stageIndex
+    && turn.attempt === attempt && turn.id !== scopedTurn.id)
+  const selectedLog = scopedTurn?.seq && !scopedTurn.legacy && (selectedTurn || (!executionFocus && hasOtherTurns))
+    ? log?.logs.get(turnLogKey(scopedTurn.seq)) : stageLog
+  const frames = selectedLog?.frames ?? emptyFrames
   const toolFrames = useMemo(() => frames.filter(frame => frame.kind === 'agent_item' || frame.kind === 'test_output'), [frames])
   const messageFrames = useMemo(() => frames.filter(frame => frame.kind !== 'agent_item' && frame.kind !== 'test_output'), [frames])
   const elapsed = useElapsed(run)
@@ -168,6 +191,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const current = run.attempts[stageIndex]?.[attempt - 1]
   const saved = status === 'saved'
   const actionable = !terminalStatuses.has(status) && status !== 'stopping' && !saved
+  const sessionWait = actionable ? run.sessionWait : null
   const lastAcceptance = run.attempts[run.stageIndex]?.at(-1)?.acceptance
   const acceptanceFailed = status === 'succeeded' && (lastAcceptance?.status === 'failed' || lastAcceptance?.status === 'blocked')
   const retry = !iterationArchived && !projectArchived && (['failed', 'stopped', 'interrupted'].includes(status)
@@ -187,23 +211,25 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const activeTab = visibleTabs.some(([key]) => key === preferredTab) ? preferredTab : 'timeline'
   const liveStage = run.stages[run.stageIndex]
   const liveAttempt = status === 'queued' ? undefined : run.attempts[run.stageIndex]?.at(-1)
-  const guidanceTarget = liveAttempt?.sessionId && !focusTurn && stageIndex === run.stageIndex && attempt === liveAttempt.number
+  const latestTurn = stageLog?.latestTurn
+  const latestTurnSeq = latestTurn?.name === 'started' ? latestTurn.seq : Number(details(latestTurn?.data).turn)
+  const guidanceTarget = liveAttempt?.sessionId && (!focusTurn || scopedTurn?.seq === latestTurnSeq)
+    && stageIndex === run.stageIndex && attempt === liveAttempt.number
     ? { stageIndex, attempt } : undefined
-  const latestTurn = guidanceTarget && stageEvents.findLast(event => event.kind === 'turn' && (event.name === 'started' || event.name === 'finished'))
-  const activeTurn = actionable && latestTurn?.name === 'started' ? latestTurn.seq : undefined
+  const activeTurn = guidanceTarget && actionable && latestTurn?.name === 'started' ? latestTurn.seq : undefined
   const nextGuidanceAvailable = actionable && (status === 'waiting_stage' || activeTurn !== undefined)
   const currentGuidanceUnavailable = !activeTurn ? '当前没有执行中的轮次。'
     : !liveStage.engine || isApiExecutor(liveStage.engine) || !engineCapabilities(liveStage.engine.provider).steer ? '当前执行器不支持追加到本轮。可切换为「下一轮处理」。' : undefined
   const executionState = acceptanceFailed ? 'failed' : status
-  const processing = status === 'running' || status === 'stopping'
+  const stopping = status === 'stopping'
   const waiting = ['waiting_approval', 'waiting_input', 'waiting_stage', 'queued'].includes(status)
-  const StateIcon = processing ? LoaderCircle : saved ? CircleDashed : waiting ? Hourglass : status === 'succeeded' ? CircleCheck : CircleAlert
+  const StateIcon = status === 'running' ? Activity : stopping ? LoaderCircle : saved ? CircleDashed : waiting ? Hourglass : status === 'succeeded' ? CircleCheck : CircleAlert
   const pending = run.pending.find(item => item.id === pendingId) ?? run.pending[0]
   const hasInteractions = status === 'waiting_stage' || !!pending
   const needsReply = pending?.type === 'question' || pending?.type === 'form'
   const canChangeApproval = actionable && run.stages.slice(run.stageIndex).some(item => item.engine)
   const historical = stageIndex < run.stageIndex || (attempt > 0 && (status === 'queued' || attempt !== run.attempts[stageIndex]?.length))
-  const sentPrompt = textOf(details(stageEvents.find(event => event.kind === 'input' && event.name !== '补充消息')?.data).text)
+  const sentPrompt = textOf(details(stageLog?.firstInput?.data).text)
   const handoffStage = stage.engine ? stageIndex : run.stages.findLastIndex((item, index) => item.engine && index < stageIndex)
   const contextStage = handoffStage < 0 ? stageIndex : handoffStage
   const desktopAttempt = contextStage === stageIndex ? current : run.attempts[contextStage]?.at(-1)
@@ -216,11 +242,11 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     run.templateName,
     liveStage?.name && liveStage.name !== stageHeading && `当前阶段：${liveStage.name}`,
     liveAttempt && liveAttempt.number > 1 && `第 ${liveAttempt.number} 次尝试`,
-    isRunning && elapsed !== undefined && elapsed > 0 ? `已执行 ${formatDuration(elapsed)}` : undefined,
-    !isRunning && run.durationMs !== undefined ? `耗时 ${formatDuration(run.durationMs)}` : undefined,
-    dateTime(run.createdAt),
+    isRunning && elapsed !== undefined && (elapsed > 0 || liveAttempt) ? `已执行 ${formatDuration(elapsed, 'clock')}` : undefined,
+    !isRunning && run.durationMs !== undefined ? `耗时 ${formatDuration(run.durationMs, 'clock')}` : undefined,
+    dateTime(run.createdAt, 'fixed'),
   ].filter(Boolean) as string[]
-  const timeTooltip = `开始于 ${dateTime(run.createdAt)}${liveAttempt?.endedAt ? ` · 结束于 ${dateTime(liveAttempt.endedAt)}` : ''}`
+  const timeTooltip = `开始于 ${dateTime(run.createdAt, 'fixed')}${liveAttempt?.endedAt ? ` · 结束于 ${dateTime(liveAttempt.endedAt, 'fixed')}` : ''}`
   const alert = runAlert({ run, attempt: current, actionError })
   const title = run.continuation ? conversation?.title ?? run.title : run.title
   const titleId = run.continuation ? conversation?.id : id
@@ -330,7 +356,11 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
           <div className="panel-header"><div className="run-exec-summary">
           <h2>{stageHeading}</h2>
           {metaParts.length > 0 && <span className="run-exec-meta" title={timeTooltip}>{metaParts.join(' · ')}</span>}
-          <span className={`status status--${status}`} role="status"><StateIcon className={processing ? 'status-spin' : undefined} size={12} aria-hidden="true" />{statusLabels[status]}</span>
+          <div className="run-exec-status">
+            <span className={`status status--${status}`} role="status"><StateIcon className={stopping ? 'status-spin' : undefined} size={12} aria-hidden="true" />{statusLabels[status]}</span>
+            {sessionWait && <SessionWaitControl deadlineAt={sessionWait.deadlineAt} disabled={busy}
+              reset={() => void action('reset-session-wait', { requestId: sessionWait.requestId })} />}
+          </div>
           <RunAlertBanner alert={alert} />
         </div><div className="action-row">
           {actionable && needsReply && <button className="button" type="button" onClick={() => {
@@ -356,19 +386,21 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
               {navigation}
             </div>}>
             {activeTab === 'overview' && <section className="run-overview-page" aria-label="任务概览">
-              {conversation && branch && turns && <ExecutionRecords conversation={conversation} branch={branch} turns={turns} focus={focusTurn} />}
+              {conversation && branch && turns && <ExecutionRecords conversation={conversation} branch={branch} turns={turns}
+                activeTurnId={overviewTurn?.id} focus={focusTurn} />}
               <RunOverview run={run} onInspect={inspect} />
             </section>}
             {activeTab === 'timeline' && (messageFrames.length ? <Transcript frames={messageFrames} /> : <Empty icon={Activity} title="暂无执行消息">开始执行后将在这里显示进度。</Empty>)}
             {activeTab === 'context' && <RunContext run={run} stageIndex={stageIndex} sentPrompt={sentPrompt} handoff={current?.handoff ?? (savedOutput ? splitHandoff(savedOutput).handoff : undefined)} historical={historical} optimizer={optimizer}
               onSaved={accept} difference={difference} catalog={catalog} />}
-            {activeTab === 'files' && current && <FileChanges attempt={current} />}
+            {activeTab === 'files' && current && <FileChanges key={`${run.id}:${stageIndex}:${current.number}`}
+              attempt={current} runId={run.id} stage={stageIndex} />}
             {activeTab === 'tools' && <ToolLogs frames={toolFrames} />}
             {activeTab === 'test' && (current?.test ? <div className="test-detail"><div className="test-header"><Status status={current.test.code === 0 ? 'succeeded' : 'failed'} />
               <span>退出码 {current.test.code ?? '—'}</span><span>{current.test.ms} ms</span>{current.test.signal && <span>{current.test.signal}</span>}</div>
-              <ErrorLine text={current.test.error ?? current.analysisError ?? ''} /><Transcript frames={toolFrames.filter(frame => frame.kind === 'test_output')} />
+              <ErrorLine text={current.test.error ?? current.analysisError ?? ''} /><Transcript frames={(stageLog?.frames ?? emptyFrames).filter(frame => frame.kind === 'test_output')} />
             </div> : <Empty icon={FlaskConical} title="暂无测试结果">测试命令结束后会在这里记录结果。</Empty>)}
-            {activeTab === 'native' && <RawEvents events={filtered.filter(event => event.kind === 'native')} />}
+            {activeTab === 'native' && <RawLog chunk={selectedLog?.raw} />}
           </OutputReader>
           {guidanceTarget && <GuidanceComposer key={`${stageIndex}:${attempt}`} currentUnavailable={currentGuidanceUnavailable}
             nextAvailable={nextGuidanceAvailable} waitingForGate={status === 'waiting_stage'} available={actionable} disabled={busy || !actionable}

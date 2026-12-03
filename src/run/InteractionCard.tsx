@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { LoaderCircle, MessageSquare, Send, ShieldCheck } from 'lucide-react'
 import type { Interaction } from '../../shared/contracts.ts'
-import { ErrorLine, Field } from '../ui.tsx'
+import { ErrorLine, Field } from '../components/ui.tsx'
 import type { RecordData } from './run-text.ts'
 
 const emptyReply = { choices: [] as string[], text: '', custom: false }

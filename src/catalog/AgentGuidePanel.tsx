@@ -3,8 +3,8 @@ import { FolderOpen, Pencil } from 'lucide-react'
 import { agentGuideModeLabels, agentGuideModes, agentGuideTextLimit } from '../../shared/agent-guides.ts'
 import type { Iteration, Project } from '../../shared/contracts.ts'
 import { request } from '../api.ts'
-import { DirectoryPicker } from '../DirectoryPicker.tsx'
-import { Check, Dialog, EditForm, Field } from '../ui.tsx'
+import { DirectoryPicker } from '../components/DirectoryPicker.tsx'
+import { Check, Dialog, EditForm, Field } from '../components/ui.tsx'
 import { filePickerStart } from './common.tsx'
 
 type Guide = NonNullable<Project['agentGuide']>

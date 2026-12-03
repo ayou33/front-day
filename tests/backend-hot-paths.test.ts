@@ -1,0 +1,307 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from 'node:fs/promises'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { promisify } from 'node:util'
+import type { Account, Engine, EngineHealth, Resource, Run, RunEvent, RunGroup } from '../shared/contracts.ts'
+import { defaultPreferences } from '../shared/preferences.ts'
+import { api } from '../server/http/api.ts'
+import type { ApiDeps } from '../server/http/api.ts'
+import { inspectEngine, localEngines } from '../server/executors/local/connections.ts'
+import { Workflow } from '../server/run/workflow.ts'
+import { defaultEngine } from '../server/run/workflow-plan.ts'
+import { changedWorkspaceFiles, workspaceContents } from '../server/run/file-acceptance.ts'
+import { resolveResourcePage } from '../server/resources/index.ts'
+import { Store } from '../server/storage/index.ts'
+import { conversationEventFilter, initializeStorage } from '../server/storage/migrations.ts'
+import { AutomaticWorkspaceMcp } from '../server/workspace/mcp-setup.ts'
+import { workspaceDirectories } from '../server/workspace/directories.ts'
+import type { WorktreeCache } from '../server/workspace/directories.ts'
+import { createRunLog, rawLogEvents, stageLogKey, turnLogKey } from '../src/run/run-log.ts'
+import { timeline } from '../src/run/run-text.ts'
+import { harness } from './support.ts'
+
+const date = '2026-12-03T06:00:00.000Z'
+const project = { id: 'example', name: '项目', description: '', directory: process.cwd(), testCommand: null }
+
+function run(id: string, fields: Partial<Run> = {}): Run {
+  return { id, title: id, project, brief: '', templateName: '', stages: [], resources: [], accounts: [],
+    status: 'succeeded', stageIndex: 0, attempts: [], pending: [], createdAt: date, updatedAt: date, started: true, ...fields }
+}
+
+test('调度查询只加载未归档的排队任务，同时间戳保留入库顺序', t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  store.saveRun(run('queued-first', { status: 'queued' }))
+  store.saveRun(run('old-run'))
+  store.saveRun(run('queued-second', { status: 'queued' }))
+  store.saveRun(run('archive', { status: 'queued', archivedAt: date }))
+  store.saveRun(run('queued-older', { status: 'queued', createdAt: '2026-12-02T06:00:00.000Z' }))
+  assert.deepEqual(store.queuedRuns().map(item => item.id), ['queued-older', 'queued-first', 'queued-second'])
+  assert.equal(store.hasQueuedRuns(), true)
+  for (const queued of store.queuedRuns()) store.saveRun({ ...queued, status: 'succeeded' })
+  assert.equal(store.hasQueuedRuns(), false)
+})
+
+test('最近任务接口返回同范围内最新一轮，保留历史归并、排序与分支数', async t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const iteration = { id: 'sprint', projectId: project.id, name: '本期', description: '' }
+  const older = run('source')
+  const fork = { parentId: older.id, parentTitle: older.title, mode: 'fork', turn: 1 } as const
+  const current = run('forked', { iteration, continuation: fork,
+    attempts: [[{ number: 1, startedAt: date, status: 'succeeded', contextMode: 'fork' }]],
+    updatedAt: '2026-12-03T06:02:00.000Z' })
+  const saved = run('draft', { iteration, status: 'saved', started: false })
+  for (const item of [older, current, saved, run('archived', { iteration, archivedAt: date })]) store.writeRun(item)
+  const history = store.runPage({ projectId: project.id, iterationId: iteration.id, limit: 2, archived: false })
+  assert.deepEqual(history.records.map(group => group.source.id), ['draft', 'source'])
+
+  const url = new URL('http://localhost/api/runs/recent-groups?projectId=example&iterationId=sprint&limit=2')
+  const req = { method: 'GET' } as IncomingMessage
+  let status: number | undefined
+  let result: RunGroup[] | undefined
+  const res = { writeHead(code: number) { status = code }, end(body: string) { result = JSON.parse(body) } } as ServerResponse
+  const deps = { store: () => store, workflow: () => new Workflow(store, () => defaultPreferences, () => '') } as ApiDeps
+  await api(deps, req, res, url, ['api', 'runs', 'recent-groups'])
+  assert.equal(status, 200)
+  assert.deepEqual(result, history.records)
+  assert.equal(result?.[1].forkCount, 1)
+  assert.equal(result?.[1].runs[0].id, current.id)
+  assert.deepEqual(store.recentRunGroups(project.id, undefined, 2), history.records)
+  assert.equal(store.runPage({ projectId: project.id, limit: 2, archived: false }).records[1].runs.length, 2)
+  await assert.rejects(api(deps, req, res, new URL('http://localhost/api/runs/recent-groups?limit=2'),
+    ['api', 'runs', 'recent-groups']), /projectId/)
+})
+
+test('已有事件可补建轮次部分索引，并保留旧版原生轮次事件', t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const item = run('conversation')
+  store.saveRun(item)
+  store.db.exec('DROP INDEX run_conversation_events')
+  const start = store.append(item, 'turn', 'started', { text: '开始' })
+  store.append(item, 'agent_text', 'chunk', { text: '普通输出' })
+  const legacy = store.append(item, 'native', 'turn/completed', { turn: { id: 'legacy' } })
+  store.append(item, 'native', 'turn/started', {})
+  initializeStorage(store)
+  assert.deepEqual(store.conversationEvents(item.id), [start, legacy])
+  const plan = store.db.prepare(`EXPLAIN QUERY PLAN SELECT seq, json FROM run_events
+    WHERE run_id = ? AND (${conversationEventFilter}) ORDER BY seq`).all(item.id)
+  assert.match(plan.map(row => row.detail).join('\n'), /run_conversation_events/)
+})
+
+test('目录复用 CLI 探测结果，过期和手动检查可发现文件变化', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'front-day-discovery-'))
+  const executable = join(directory, 'example-cli.exe')
+  t.after(async () => { await rm(executable, { force: true }); await rmdir(directory) })
+  t.mock.timers.enable({ apis: ['Date'] })
+  const engine: Engine = { id: 'test-discovery', name: '测试 CLI', provider: 'cursor', executable, model: '', mode: 'agent' }
+  const [first, concurrent] = await Promise.all([localEngines([engine], []), localEngines([engine], [])])
+  assert.equal(first[0].executable, null)
+  assert.deepEqual(concurrent, first)
+  await writeFile(executable, '', { mode: 0o755 })
+  assert.equal((await localEngines([engine], []))[0].executable, null)
+  t.mock.timers.tick(30_000)
+  assert.equal((await localEngines([engine], []))[0].executable, executable)
+  await rm(executable)
+  assert.equal((await localEngines([engine], []))[0].executable, executable)
+  assert.equal((await inspectEngine(engine, directory, [])).installed, false)
+  assert.equal((await localEngines([engine], []))[0].executable, null)
+})
+
+test('日志在同一批中提交后才推送，状态事件前先提交已收到的输出', t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const item = run('batched')
+  store.saveRun(item)
+  const seen: RunEvent[] = []
+  store.subscribe(item.id, event => {
+    assert.ok(store.history(item.id, 0).some(row => row.seq === event.seq))
+    seen.push(event)
+  })
+  const data = { text: 'first' }
+  store.appendOutput(item, 'agent_text', 'api/delta', data)
+  data.text = 'mutated'
+  store.appendOutput(item, 'test_output', 'stdout', { text: 'second' })
+  assert.equal(seen.length, 0)
+  t.mock.timers.tick(25)
+  assert.deepEqual(seen.map(event => event.data), [{ text: 'first' }, { text: 'second' }])
+  store.appendOutput(item, 'agent_text', 'api/delta', { text: 'third' })
+  store.saveRun(item)
+  assert.deepEqual(seen.map(event => event.kind), ['agent_text', 'test_output', 'agent_text', 'state'])
+  assert.deepEqual(seen.map(event => event.seq), [2, 3, 4, 5])
+})
+
+test('增量日志投影保留阶段、单轮边界和原始事件，旧快照不被修改', () => {
+  const makeEvent = (seq: number, kind: RunEvent['kind'], name: string, data: unknown, attempt = 1): RunEvent =>
+    ({ seq, stageIndex: 0, attempt, at: date, kind, name, data })
+  const events = [
+    makeEvent(1, 'turn', 'started', {}),
+    makeEvent(2, 'agent_text', 'api/delta', { id: 'a', text: 'first' }),
+    makeEvent(3, 'native', 'chunk', { text: 'raw' }),
+    makeEvent(4, 'agent_text', 'api/delta', { id: 'a', text: ' second' }),
+    makeEvent(5, 'turn', 'finished', { turn: 1 }),
+    makeEvent(6, 'turn', 'started', {}, 2),
+    makeEvent(7, 'agent_text', 'api/delta', { id: 'a', text: 'another attempt' }, 2),
+  ]
+  const projection = createRunLog()
+  const first = projection.append(events.slice(0, 3))
+  const latest = projection.append(events.slice(3))
+  const stage = stageLogKey(0, 1)
+  assert.equal(first.logs.get(stage)?.frames[0].text, 'first')
+  assert.deepEqual(latest.logs.get(stage)?.frames, timeline(events.slice(0, 5)))
+  assert.deepEqual(latest.logs.get(turnLogKey(1))?.frames, timeline(events.slice(1, 4)))
+  assert.deepEqual(rawLogEvents(latest.logs.get(turnLogKey(1))?.raw).map(item => item.seq), [3])
+  assert.equal(latest.logs.get(stageLogKey(0, 2))?.frames[0].text, 'another attempt')
+})
+
+test('自动派发按原优先级选中就绪引擎并取消仍在等待的检查', async () => {
+  const engine = (id: string): Engine => ({ id, name: id, provider: 'cursor', executable: '', model: '', mode: 'agent' })
+  const engines = [engine('first'), engine('second'), engine('slow')]
+  const first = Promise.withResolvers<EngineHealth>()
+  const ready: EngineHealth = { provider: 'cursor', executable: 'cursor', installed: true, connected: true, auth: 'ready' }
+  let cancelled = false
+  const selection = defaultEngine(engines, process.cwd(), [], async (item, _cwd, _env, _version, _project, _lookup, signal) => {
+    if (item.id === 'first') return first.promise
+    if (item.id === 'second') return ready
+    return new Promise((_resolve, reject) => signal?.addEventListener('abort', () => {
+      cancelled = true
+      reject(signal.reason)
+    }, { once: true }))
+  })
+  first.resolve(ready)
+  assert.equal((await selection).id, 'first')
+  assert.equal(cancelled, true)
+})
+
+test('工作区查询只返回当前目录和迭代，按旧轮次搜索时保留最新一轮', t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const original = run('root', { title: 'Éléments' })
+  const engine = store.getConfig('engines', 'codex-default')!
+  const followup = run('new', { createdAt: '2026-12-03T07:00:00Z', continuation: { parentId: original.id,
+    parentTitle: original.title, mode: 'resume' },
+    stages: [{ engine } as Run['stages'][number]],
+    attempts: [[{ number: 1, startedAt: date, status: 'succeeded', contextMode: 'resume', sessionId: 'session' }]] })
+  for (const item of [original, followup, run('outside', { project: { ...project, directory: join(project.directory, 'other') } })]) store.writeRun(item)
+  const results = store.workspaceRunGroups(project.id, undefined, project.directory, 'éléments', 1)
+  assert.deepEqual(results.records.map(({ title, latest, roundCount }) => [title, latest.id, roundCount]), [['Éléments', 'new', 2]])
+  assert.equal(store.sessionHasNewerTurns(project.directory, original.id, engine.provider, followup.attempts[0][0]), true)
+  assert.equal(store.sessionHasNewerTurns(project.directory, original.id, engine.provider,
+    { ...followup.attempts[0][0], sessionId: 'another' }), false)
+  const workflow = new Workflow(store, () => defaultPreferences, () => '')
+  store.db.exec(`CREATE TRIGGER fail_archive BEFORE UPDATE ON runs WHEN new.id = 'root'
+    BEGIN SELECT raise(ABORT, 'fixture archive failure'); END`)
+  assert.throws(() => workflow.setArchived('root', true), /fixture archive failure/)
+  assert.ok(!store.getRun('new')?.archivedAt)
+  store.db.exec('DROP TRIGGER fail_archive')
+  workflow.setArchived('root', true)
+  assert.ok(store.getRun('root')?.archivedAt && store.getRun('new')?.archivedAt)
+  assert.ok(!store.getRun('outside')?.archivedAt)
+  workflow.setArchived('root', false)
+  assert.equal(store.workspaceRunGroups(project.id, undefined, project.directory, '', 2).records.length, 1)
+})
+
+test('月历同日顺序整批保存，日期分组变化时保留已有排序', t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const create = (id: string, day: string, order: number) => store.saveConfig('plan-items',
+    { name: id, startDate: day, endDate: day, status: 'planned', notes: '', order }, id)
+  const day = '2026-12-03'
+  create('one', day, 0)
+  create('two', day, 1)
+  assert.deepEqual(store.reorderPlans(['two', 'one']).map(item => [item.id, item.order]), [['two', 0], ['one', 1]])
+  create('three', day, 2)
+  assert.throws(() => store.reorderPlans(['one', 'two']), /计划项已变更/)
+  assert.equal(store.getConfig('plan-items', 'one')?.order, 1)
+})
+
+test('网页翻页复用授权范围内的文档快照，权限变化时重新读取', async t => {
+  const owner = {}
+  const account: Account = { id: 'account', name: '测试账户', origin: 'https://test.invalid',
+    type: 'bearer', username: '', header: 'Authorization', secretEnv: '', credentialSource: 'saved', usage: '' }
+  const resource: Resource = { id: 'r', name: '文档', value: 'https://test.invalid/doc', kind: 'url',
+    category: '参考', prompt: '', fetch: true, accountId: account.id, projectId: project.id }
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++
+    return new Response('正文 '.repeat(5000), { headers: { 'Content-Type': 'text/plain' } })
+  })
+  const read = (page: number, token: string) => resolveResourcePage(owner, 'scope', resource, [account],
+    process.cwd(), new AbortController().signal, () => token, page)
+  await read(1, 'initial-test-token')
+  await read(2, 'initial-test-token')
+  assert.equal(calls, 1)
+  await read(2, 'rotated-test-token')
+  assert.equal(calls, 2)
+  await read(1, 'rotated-test-token')
+  assert.equal(calls, 3)
+})
+
+test('并发文件核对保留内容摘要和新建、修改、删除证据', async t => {
+  const h = await harness()
+  t.after(h.cleanup)
+  for (let i = 0; i < 12; i++) await writeFile(join(h.project, `file-${i}.txt`), `line ${i}`)
+  const signal = new AbortController().signal
+  const before = await workspaceContents(h.project, signal)
+  assert.equal(before?.size, 12)
+  await writeFile(join(h.project, 'file-0.txt'), 'updated')
+  await rm(join(h.project, 'file-1.txt'))
+  await writeFile(join(h.project, 'new.txt'), 'new')
+  const after = await workspaceContents(h.project, signal)
+  assert.deepEqual(changedWorkspaceFiles(before!, after!), [
+    { path: 'file-0.txt', kind: 'modified' }, { path: 'file-1.txt', kind: 'deleted' }, { path: 'new.txt', kind: 'added' },
+  ])
+})
+
+test('后台 MCP 配置刷新识别外部修改与删除，并保留用户配置', async t => {
+  const h = await harness()
+  const store = new Store(':memory:')
+  const automatic = new AutomaticWorkspaceMcp(join(h.dir, 'preferences.json'), () => store)
+  t.after(async () => { automatic.stop(); store.close(); await h.cleanup() })
+  const registered = store.saveConfig('projects', { ...project, directory: h.project }, 'mcp')
+  const config = join(h.project, '.cursor', 'mcp.json')
+  await mkdir(join(h.project, '.cursor'))
+  await writeFile(config, '{"mcpServers":{"user":{"command":"custom"}}}')
+  automatic.start('http://127.0.0.1:4317')
+  await automatic.refresh(false)
+  assert.equal(JSON.parse(await readFile(config, 'utf8')).mcpServers.user.command, 'custom')
+  await writeFile(config, '{"mcpServers":{"custom":{"command":"external"}}}')
+  await automatic.refresh(true)
+  assert.ok(JSON.parse(await readFile(config, 'utf8')).mcpServers['front-day'])
+  assert.equal(JSON.parse(await readFile(config, 'utf8')).mcpServers.custom.command, 'external')
+  await rm(config)
+  await automatic.refresh(true)
+  assert.ok(JSON.parse(await readFile(config, 'utf8')).mcpServers['front-day'])
+  store.saveWorkspaceSettings(registered.id, { tokenHashes: [], iterations: {}, autoMcp: false })
+  await automatic.refresh(true)
+  assert.deepEqual(automatic.status(registered.id), { enabled: false, results: [] })
+})
+
+test('同一 Git 仓库共用 worktree 探测，新增 worktree 会刷新缓存', async t => {
+  const h = await harness()
+  t.after(h.cleanup)
+  const git = (...args: string[]) => promisify(execFile)('git', args, { cwd: h.project, windowsHide: true })
+  await git('init', '--quiet')
+  const child = join(h.project, 'subproject')
+  await mkdir(child)
+  await writeFile(join(child, 'file.txt'), 'fixture')
+  await git('add', 'subproject')
+  await git('-c', 'user.name=Front Day Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture')
+  const cache: WorktreeCache = new Map()
+  const scan = { cache, pending: new Map<string, Promise<string>>(), background: true }
+  const rootProject = { ...project, directory: h.project }
+  const childProject = { ...project, directory: child }
+  await Promise.all([workspaceDirectories(rootProject, scan), workspaceDirectories(childProject, scan)])
+  assert.equal(scan.pending.size, 1)
+  assert.equal(cache.size, 1)
+  const worktree = join(h.dir, 'additional-worktree')
+  await git('worktree', 'add', '--quiet', '--detach', worktree, 'HEAD')
+  const refreshed = await workspaceDirectories(childProject, { ...scan, pending: new Map() })
+  assert.ok(refreshed.includes(await realpath(join(worktree, 'subproject'))))
+})

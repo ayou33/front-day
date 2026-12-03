@@ -1,5 +1,5 @@
-import type { PlanItem } from '../shared/contracts.ts'
-import type { PlanDates } from '../shared/plans.ts'
+import type { PlanItem } from '../../shared/contracts.ts'
+import type { PlanDates } from '../../shared/plans.ts'
 
 export const earliestDate = '0001-01-01'
 export const latestDate = '9999-12-31'

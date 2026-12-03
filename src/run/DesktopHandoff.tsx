@@ -4,7 +4,7 @@ import { isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import { engineCapabilities } from '../../shared/engines.ts'
 import type { Attempt, Run } from '../../shared/contracts.ts'
 import { request } from '../api.ts'
-import { Dialog, ErrorLine, Field, message } from '../ui.tsx'
+import { Dialog, ErrorLine, Field, message } from '../components/ui.tsx'
 
 export function DesktopHandoff({ run, stageIndex, attempt }: { run: Run; stageIndex: number; attempt?: Attempt }) {
   const [status, setStatus] = useState<'idle' | 'loading' | 'copied'>('idle')

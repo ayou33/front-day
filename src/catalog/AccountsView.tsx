@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { ClipboardList, KeyRound, Plus } from 'lucide-react'
-import type { Account, Catalog } from '../shared/contracts.ts'
-import { ItemActions, remove } from './catalog/common.tsx'
+import type { Account, Catalog } from '../../shared/contracts.ts'
+import { ItemActions, remove } from './common.tsx'
 import { blankAccount, ResourceAccountEditor } from './ResourceAccountEditor.tsx'
-import { Empty, SectionHeading } from './ui.tsx'
+import { Empty, SectionHeading } from '../components/ui.tsx'
 
 export function AccountsView({ catalog, refresh }: { catalog: Catalog; refresh: () => Promise<void> }) {
   const [accountEdit, setAccountEdit] = useState<Account | null>(null)

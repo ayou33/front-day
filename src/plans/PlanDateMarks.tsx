@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, PointerEventHandler } from 'react'
 import { Plus, X } from 'lucide-react'
-import type { PlanDayMark, PlanDayMarks } from '../shared/contracts.ts'
-import { planMarkLabelMax } from '../shared/plans.ts'
-import { request } from './api.ts'
+import type { PlanDayMark, PlanDayMarks } from '../../shared/contracts.ts'
+import { planMarkLabelMax } from '../../shared/plans.ts'
+import { request } from '../api.ts'
 import { contrastRatio, markInk } from './mark-contrast.ts'
-import { Dialog, ErrorLine, Field, message } from './ui.tsx'
+import { Dialog, ErrorLine, Field, message } from '../components/ui.tsx'
 
 const presets = [
   { title: '添加「休」', mark: { label: '休', style: 'border', color: '#27966b' } },

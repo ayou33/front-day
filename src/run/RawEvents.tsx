@@ -1,22 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Search, Terminal } from 'lucide-react'
 import type { RunEvent } from '../../shared/contracts.ts'
-import { Check, Empty } from '../ui.tsx'
+import { Check, Empty } from '../components/ui.tsx'
 import { classifyRawEvent, groupRawEvents, rawCategoryLabels } from './raw-events.ts'
 import type { RawEventCategory, RawEventEntry } from './raw-events.ts'
 import { readable } from './run-text.ts'
 
 type FilterCategory = 'all' | RawEventCategory
 
+function LazyDetails({ className, summary, children }: { className: string; summary: ReactNode; children: () => ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return <details className={className} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{summary}</summary>{open && children()}
+  </details>
+}
+
 function RawEntryItem({ entry, expandSignal }: { entry: RawEventEntry; expandSignal: { version: number; open: boolean } }) {
   const ref = useRef<HTMLDetailsElement>(null)
+  const [open, setOpen] = useState(false)
   useEffect(() => {
     if (expandSignal.version > 0 && ref.current) ref.current.open = expandSignal.open
   }, [expandSignal])
 
   if (entry.kind === 'single') {
     const { event, meta } = entry
-    return <details className="event-item" ref={ref}>
+    return <details className="event-item" ref={ref} onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>
         <code>{event.name}</code>
         {meta.subtype && <span className="chip">{meta.subtype}</span>}
@@ -27,12 +36,12 @@ function RawEntryItem({ entry, expandSignal }: { entry: RawEventEntry; expandSig
         <span>{rawCategoryLabels[meta.category]}</span>
         {event.at && <span>{event.at}</span>}
       </div>
-      <pre>{JSON.stringify(event.data, null, 2)}</pre>
+      {open && <pre>{JSON.stringify(event.data, null, 2)}</pre>}
     </details>
   }
 
   const { events, meta, combinedText, firstSeq, lastSeq, firstAt, lastAt } = entry
-  return <details className="event-item raw-group" ref={ref}>
+  return <details className="event-item raw-group" ref={ref} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>
       <code>{events[0].name}</code>
       {meta.subtype && <span className="chip">{meta.subtype}</span>}
@@ -44,16 +53,14 @@ function RawEntryItem({ entry, expandSignal }: { entry: RawEventEntry; expandSig
       <span>{rawCategoryLabels[meta.category]} · 已合并 {events.length} 条连续分片</span>
       {firstAt && <span>{firstAt}{lastAt && lastAt !== firstAt ? ` → ${lastAt}` : ''}</span>}
     </div>
-    {combinedText && <pre className="console">{readable(combinedText)}</pre>}
-    <details className="event-raw-toggle">
-      <summary>逐条原始载荷（{events.length} 条）</summary>
+    {open && combinedText && <pre className="console">{readable(combinedText)}</pre>}
+    {open && <LazyDetails className="event-raw-toggle" summary={`逐条原始载荷（${events.length} 条）`}>{() =>
       <div className="raw-group-items">
-        {events.map(event => <details className="event-item" key={event.seq}>
-          <summary><code>{event.name}</code><small>#{event.seq}</small></summary>
-          <pre>{JSON.stringify(event.data, null, 2)}</pre>
-        </details>)}
+        {events.map(event => <LazyDetails className="event-item" key={event.seq} summary={<><code>{event.name}</code><small>#{event.seq}</small></>}>
+          {() => <pre>{JSON.stringify(event.data, null, 2)}</pre>}
+        </LazyDetails>)}
       </div>
-    </details>
+    }</LazyDetails>}
   </details>
 }
 

@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import type { Account } from '../shared/contracts.ts'
-import { request } from './api.ts'
-import { Dialog, EditForm, Field } from './ui.tsx'
+import type { Account } from '../../shared/contracts.ts'
+import { request } from '../api.ts'
+import { Dialog, EditForm, Field } from '../components/ui.tsx'
 
 export const blankAccount: Account = { id: '', name: '', origin: '', type: 'bearer', secretEnv: '', username: '', header: '', usage: '' }
 

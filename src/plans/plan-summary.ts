@@ -1,4 +1,4 @@
-import type { PlanItem } from '../shared/contracts.ts'
+import type { PlanItem } from '../../shared/contracts.ts'
 
 export type PlanBriefing = {
   pending: { today: number; tomorrow: number; week: number; fiveWorkdays: number }

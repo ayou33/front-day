@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { AlertTriangle, CalendarRange, Check, ChevronLeft, ChevronRight, CircleDashed, LoaderCircle, Plus } from 'lucide-react'
-import type { PlanDayMarks, PlanItem } from '../shared/contracts.ts'
-import { isPlanOverdue, localPlanDate, pastPlanDateError, planCompleteBlockedReason, planStartBlockedReason, planStatuses, planStatusLabels } from '../shared/plans.ts'
-import type { PlanDates } from '../shared/plans.ts'
-import { request, saveConfig } from './api.ts'
+import type { PlanDayMarks, PlanItem } from '../../shared/contracts.ts'
+import { isPlanOverdue, localPlanDate, pastPlanDateError, planCompleteBlockedReason, planStartBlockedReason, planStatuses, planStatusLabels } from '../../shared/plans.ts'
+import type { PlanDates } from '../../shared/plans.ts'
+import { request, saveConfig } from '../api.ts'
 import { PlanCalendar } from './PlanCalendar.tsx'
 import { PlanContextMenu } from './PlanContextMenu.tsx'
 import type { PlanAction, PlanMenuPoint } from './PlanContextMenu.tsx'
 import { PlanDateMarksEditor } from './PlanDateMarks.tsx'
 import { earliestDate, latestDate, moveMonth, nextPlanDate, byPlanOrder } from './plan-calendar.ts'
-import { Dialog, Empty, ErrorLine, Field, SectionHeading, message } from './ui.tsx'
-import './styles/plans.css'
+import { Dialog, Empty, ErrorLine, Field, SectionHeading, message } from '../components/ui.tsx'
+import '../styles/plans.css'
 
 const earliestMonth = earliestDate.slice(0, 7)
 const latestMonth = latestDate.slice(0, 7)
@@ -137,11 +137,13 @@ export function PlansView({ onChange }: { onChange?: () => void }) {
     setMovingId(item.id)
     setError('')
     try {
-      for (const [index, entry] of reordered.entries()) {
-        if ((entry.order ?? 0) === index) continue
-        storeItem(await request<PlanItem>(`/config/plan-items/${encodeURIComponent(entry.id)}`, 'PATCH', { order: index }))
-      }
-    } catch (error) { setError(`调整计划顺序失败。${message(error)}`) }
+      const saved = await request<PlanItem[]>('/config/plan-items/reorder', 'POST', reordered.map(entry => entry.id))
+      const updated = new Map(saved.map(entry => [entry.id, entry]))
+      setItems(list => list?.map(entry => updated.get(entry.id) ?? entry) ?? saved)
+    } catch (error) {
+      setError(`调整计划顺序失败。${message(error)}`)
+      setLoadAttempt(value => value + 1)
+    }
     finally { setMovingId('') }
     onChange?.()
   }

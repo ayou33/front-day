@@ -1,18 +1,12 @@
 import { Fragment as ReactFragment, useState } from 'react'
-import { find } from 'linkifyjs'
-import { inlineParts } from '../shared/goal-images.ts'
-import type { InlineImage } from '../shared/goal-images.ts'
+import { inlineParts } from '../../shared/goal-images.ts'
+import type { InlineImage } from '../../shared/goal-images.ts'
 import { RichImagePreview } from './RichImagePreview.tsx'
-import './styles/rich-text.css'
+import { links } from './links.ts'
+import '../styles/rich-text.css'
 
 export type RichImage = InlineImage & { src: string; file?: File }
 export type RichTextValue = { text: string; images: RichImage[] }
-
-export function links(text: string) {
-  // Preserve offsets while treating surrounding Chinese punctuation as word boundaries.
-  const searchable = text.replace(/[，。；！？、（）【】《》“”‘’]/g, ' ')
-  return find(searchable, 'url', { defaultProtocol: 'https' }).filter(link => /^https?:\/\//i.test(link.href))
-}
 
 const maxLinkLabel = 42
 

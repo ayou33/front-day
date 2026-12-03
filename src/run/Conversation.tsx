@@ -1,11 +1,12 @@
-import { useEffect } from 'react'
-import { GitFork, MessageSquare } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ChevronDown, ChevronUp, Crosshair, GitFork, MessageSquare } from 'lucide-react'
 import type { Conversation, ConversationBranch, ConversationTurn } from '../../shared/contracts.ts'
 import { statusLabels } from '../../shared/contracts.ts'
-import { RichTextContent } from '../RichTextContent.tsx'
-import { taskGoalValue } from '../task-goal.ts'
-import { dateTime, Empty } from '../ui.tsx'
+import { RichTextContent } from '../rich-text/RichTextContent.tsx'
+import { taskGoalValue } from '../tasks/task-goal.ts'
+import { dateTime, Empty } from '../components/ui.tsx'
 import { AgentResult, MessageText } from './Transcript.tsx'
+import { turnTitle } from './turn-title.ts'
 
 export function turnLink(turn: ConversationTurn, execution?: string) {
   return `#/runs/${encodeURIComponent(turn.runId)}?turn=${encodeURIComponent(turn.id)}${execution ? `&execution=${execution}` : ''}`
@@ -33,15 +34,18 @@ function BranchSelector({ conversation, branch }: { conversation: Conversation; 
   </label>
 }
 
-export function ExecutionRecords({ conversation, branch, turns, focus }: {
-  conversation: Conversation; branch: ConversationBranch; turns: ConversationTurn[]; focus?: string
+export function ExecutionRecords({ conversation, branch, turns, activeTurnId, focus }: {
+  conversation: Conversation; branch: ConversationBranch; turns: ConversationTurn[]; activeTurnId?: string; focus?: string
 }) {
-  const singleTurn = turns.length === 1
+  const [expansion, setExpansion] = useState<{ activeTurnId?: string; overrides: Record<string, boolean> }>()
   const sourceBranch = conversation.branches.find(item => item.id === branch.source?.branchId)
   const sourcePath = sourceBranch ? branchPath(conversation, sourceBranch) : []
   const sourceIndex = sourcePath.findIndex(turn => turn.id === branch.source?.turnId)
   const sourceTurn = sourcePath[sourceIndex]
   const focused = turns.some(turn => turn.id === focus) ? focus : undefined
+  useEffect(() => {
+    setExpansion(current => current?.activeTurnId === activeTurnId ? current : undefined)
+  }, [activeTurnId])
   useEffect(() => {
     if (focused) document.getElementById(`conversation-turn-${focused}`)?.scrollIntoView({ block: 'nearest' })
   }, [focused, branch.id])
@@ -57,6 +61,10 @@ export function ExecutionRecords({ conversation, branch, turns, focus }: {
       </p>}
       {!turns.length && <Empty icon={MessageSquare} title="暂无会话轮次" />}
       {turns.map((turn, index) => {
+        const active = turn.id === activeTurnId
+        const expanded = (expansion?.activeTurnId === activeTurnId ? expansion?.overrides[turn.id] : undefined) ?? active
+        const detailsId = `conversation-details-${turn.id}`
+        const title = turnTitle(`${turn.legacy ? '早期执行记录' : `第 ${index + 1} 轮`} · ${turn.input}`)
         const related = conversation.branches.filter(item => item.source?.turnId === turn.id)
         const evidence = <>
           <section><h4>目标</h4>{turn.goalImages?.length
@@ -64,17 +72,25 @@ export function ExecutionRecords({ conversation, branch, turns, focus }: {
             : <MessageText text={turn.input} />}</section>
           {turn.reply && <section><h4>结果</h4><AgentResult text={turn.reply} handoff={turn.handoff} /></section>}
         </>
-        return <article key={turn.id} id={`conversation-turn-${turn.id}`} className={`conversation-turn${focused === turn.id ? ' focused' : ''}`}>
+        return <article key={turn.id} id={`conversation-turn-${turn.id}`} className="conversation-turn">
           <header className="conversation-turn-header">
-            {!singleTurn && <h3>{turn.legacy ? '早期执行记录' : `第 ${index + 1} 轮`} · {turn.input.split('\n', 1)[0]}</h3>}
-            {focused === turn.id && <span className="chip">正在查看</span>}
-            <span className="caption">{[turn.stageName, dateTime(turn.at), statusLabels[turn.status]].filter(Boolean).join(' · ')}</span>
+            <div className="conversation-turn-heading">
+              <h3><a className="conversation-turn-title" href={turnLink(turn)} title={title.original} aria-current={active ? 'true' : undefined}>
+                {active && <Crosshair size={15} aria-hidden="true" />}
+                <span>{title.parts.map(({ text, url }, index) => url
+                  ? <span className="conversation-turn-url" key={index} title={url}>{text}</span> : text)}</span>
+              </a></h3>
+              <span className="caption">{[turn.stageName, dateTime(turn.at), statusLabels[turn.status]].filter(Boolean).join(' · ')}</span>
+            </div>
+            <button type="button" className="conversation-turn-toggle" aria-expanded={expanded} aria-controls={detailsId}
+              onClick={() => setExpansion(current => ({ activeTurnId, overrides: {
+                ...(current?.activeTurnId === activeTurnId && current?.overrides), [turn.id]: !expanded,
+              } }))}>
+              {expanded ? '收起详情' : '显示详情'}
+              {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+            </button>
           </header>
-          {singleTurn ? <div className="conversation-evidence">{evidence}</div>
-            : <details className="conversation-evidence" open={focused === turn.id || index === turns.length - 1 ? true : undefined}>
-              <summary>执行详情</summary>
-              {evidence}
-            </details>}
+          <div id={detailsId} className="conversation-evidence" hidden={!expanded}>{expanded && evidence}</div>
           {related.map(item => <a className="conversation-child" key={item.id} href={recordsLink(item.latestRunId)}>
             <GitFork size={15} />{item.source?.kind === 'fork' ? '分支' : '另开的会话'} · {item.title}
           </a>)}

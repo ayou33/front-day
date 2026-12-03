@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bell, CircleAlert, CircleCheck, Clock, X } from 'lucide-react'
-import { taskNotificationPath } from '../shared/task-notifications.ts'
-import type { TaskNotification } from '../shared/task-notifications.ts'
-import { dateTime } from './ui.tsx'
+import { taskNotificationPath } from '../../shared/task-notifications.ts'
+import type { TaskNotification } from '../../shared/task-notifications.ts'
+import { dateTime } from '../components/ui.tsx'
 
 const icons = { action: Clock, failed: CircleAlert, completed: CircleCheck }
 const foreground = () => document.visibilityState === 'visible' && document.hasFocus()
@@ -26,6 +26,15 @@ export function TaskNotifications({ dataDirectory }: { dataDirectory: string }) 
   const [notices, setNotices] = useState<TaskNotification[]>([])
   const [toasts, setToasts] = useState<TaskNotification[]>([])
   const details = useRef<HTMLDetailsElement>(null)
+
+  useEffect(() => {
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      const panel = details.current
+      if (panel?.open && !event.composedPath().includes(panel)) panel.open = false
+    }
+    document.addEventListener('click', closeOnOutsideClick, true)
+    return () => document.removeEventListener('click', closeOnOutsideClick, true)
+  }, [])
 
   useEffect(() => {
     const id = crypto.randomUUID()

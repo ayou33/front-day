@@ -88,9 +88,11 @@ export function RunBorderRibbon({ panelRef }: { panelRef: RefObject<HTMLElement 
         if (!context) return
         const elapsed = motion.matches ? 0 : now - startedAt
         const progress = elapsed / 3_000 % 1
-        const start = motion.matches ? (edgeWidth - length) / 2 : (edgeWidth + length) * progress - length
+        const start = motion.matches ? (edgeWidth - length) / 2 : edgeWidth * progress
+        const phase = elapsed / 16_000 % 1
         context.clearRect(-x, -y, area.width, area.height)
-        drawRibbon(context, outline, start, length, elapsed / 16_000 % 1)
+        drawRibbon(context, outline, start, length, phase)
+        if (start + length > edgeWidth) drawRibbon(context, outline, start - edgeWidth, length, phase)
         context.save()
         context.globalCompositeOperation = 'destination-in'
         context.fillStyle = edgeFade

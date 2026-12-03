@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Activity, Archive, ArchiveRestore, ArrowRight, ChevronRight, Search } from 'lucide-react'
-import { canArchiveTask, statusLabels } from '../shared/contracts.ts'
-import type { Catalog, RunPage, RunStatus, RunSummary } from '../shared/contracts.ts'
-import { taskTypeLabel } from '../shared/context.ts'
-import { request } from './api.ts'
-import { dateTime, Empty, ErrorLine, formatDuration, message, SectionHeading, Status } from './ui.tsx'
+import { canArchiveTask, statusLabels } from '../../shared/contracts.ts'
+import type { Catalog, RunPage, RunStatus, RunSummary } from '../../shared/contracts.ts'
+import { taskTypeLabel } from '../../shared/context.ts'
+import { read } from '../api.ts'
+import { pollVisible } from '../poll-visible.ts'
+import { dateTime, Empty, ErrorLine, formatDuration, message, SectionHeading, Status } from '../components/ui.tsx'
 
 const viewModes = { list: '列表', project: '按项目', iteration: '按迭代' } as const
 type ViewMode = keyof typeof viewModes
@@ -53,17 +54,16 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   const key = filter + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '')
   useEffect(() => {
     if (!visible) return
-    let active = true
-    const update = () => {
-      if (document.hidden) return
-      void request<RunPage>(`/runs/page?${key}`).then(value => {
-        if (active) { setPage({ key, value }); setLoadError('') }
-      }).catch(error => { if (active) setLoadError(message(error)) })
-    }
-    const debounce = window.setTimeout(update, 120)
-    const timer = window.setInterval(update, 5000)
-    document.addEventListener('visibilitychange', update)
-    return () => { active = false; window.clearTimeout(debounce); window.clearInterval(timer); document.removeEventListener('visibilitychange', update) }
+    return pollVisible(async signal => {
+      try {
+        const value = await read<RunPage>(`/runs/page?${key}`, signal)
+        if (signal.aborted) return
+        setPage({ key, value })
+        setLoadError('')
+      } catch (error) {
+        if (!signal.aborted) setLoadError(message(error))
+      }
+    }, 120)
   }, [key, version, visible])
   const current = page?.key === key ? page.value : undefined
   useEffect(() => {
@@ -107,7 +107,10 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   }
 
   function renderRow({ source, run, latest, forkCount }: (typeof matchedRecords)[number]) {
-    return <tr key={source.id}>
+    return <tr key={source.id} className={source.archivedAt ? undefined : 'history-task-row'}
+      onClick={source.archivedAt ? undefined : event => {
+        if (event.target instanceof Element && !event.target.closest('button, a')) open(latest.id)
+      }}>
       <td>{source.archivedAt ? <strong>{source.title}</strong> : <button className="row-link" onClick={() => open(latest.id)}>{source.title}</button>}
         {mode === 'list' && <small>{[projectName(run), iterationName(run)].filter(Boolean).join(' · ')}</small>}
         {mode === 'project' && iterationName(run) && <small>{iterationName(run)}</small>}

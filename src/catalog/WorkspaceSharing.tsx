@@ -4,7 +4,7 @@ import type { Iteration, Project } from '../../shared/contracts.ts'
 import { workspaceMcpInstruction } from '../../shared/workspaces.ts'
 import type { WorkspaceSharing } from '../../shared/workspaces.ts'
 import { request } from '../api.ts'
-import { Dialog, ErrorLine, Field, message } from '../ui.tsx'
+import { Dialog, ErrorLine, Field, message } from '../components/ui.tsx'
 
 type Connection = { config: object; cursorHooks: object }
 

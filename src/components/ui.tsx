@@ -2,20 +2,25 @@ import { Children, cloneElement, isValidElement, useEffect, useId, useRef, useSt
 import type { FormEvent, ReactNode } from 'react'
 import { AlertCircle, ArrowUpRight, CircleCheck, CircleDashed, CircleX, Clock, Hourglass, LoaderCircle, Square, TriangleAlert, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { taskTypeGroups, taskTypes } from '../shared/context.ts'
-import { statusLabels } from '../shared/contracts.ts'
-import { supportsApiPurpose } from '../shared/prompt-optimizer.ts'
-import { approvalLabels, approvalModes } from '../shared/engines.ts'
-import type { Catalog, Engine, EngineAvailability, RunStatus, TestCommand } from '../shared/contracts.ts'
+import { taskTypeGroups, taskTypes } from '../../shared/context.ts'
+import { statusLabels } from '../../shared/contracts.ts'
+import { supportsApiPurpose } from '../../shared/prompt-optimizer.ts'
+import { approvalLabels, approvalModes } from '../../shared/engines.ts'
+import type { Catalog, Engine, EngineAvailability, RunStatus, TestCommand } from '../../shared/contracts.ts'
 
 export const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
-export const dateTime = (date: string) => dateFormat.format(new Date(date))
-export function formatDuration(ms?: number) {
+const fixedDateFormat = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+export const dateTime = (date: string, format: 'default' | 'fixed' = 'default') =>
+  (format === 'fixed' ? fixedDateFormat : dateFormat).format(new Date(date))
+export function formatDuration(ms?: number, format: 'text' | 'clock' = 'text') {
   if (ms === undefined) return ''
   const seconds = Math.max(0, Math.round(ms / 1000))
-  if (seconds < 60) return `${seconds} 秒`
   const minutes = Math.floor(seconds / 60)
+  if (format === 'clock') {
+    return [Math.floor(minutes / 60), minutes % 60, seconds % 60].map(part => String(part).padStart(2, '0')).join(':')
+  }
+  if (seconds < 60) return `${seconds} 秒`
   if (minutes < 60) return `${minutes} 分 ${seconds % 60} 秒`
   return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`
 }

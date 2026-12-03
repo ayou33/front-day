@@ -56,7 +56,11 @@ function summarizeItem(item: RecordData) {
   return [mcp || target || files || clip(text, 80), status].filter(Boolean).join(' · ')
 }
 
+const classifiedEvents = new WeakMap<RunEvent, RawEventMeta>()
+
 export function classifyRawEvent(event: RunEvent): RawEventMeta {
+  const cached = classifiedEvents.get(event)
+  if (cached) return cached
   const data = details(event.data)
   const name = event.name
   let category: RawEventCategory = 'meta'
@@ -146,8 +150,12 @@ export function classifyRawEvent(event: RunEvent): RawEventMeta {
     summary = clip(firstString(data, ['status', 'title', 'message']) || JSON.stringify(data))
   }
 
-  const searchText = `${name} ${subtype} ${summary} #${event.seq} ${JSON.stringify(event.data)}`.toLowerCase()
-  return { category, subtype, summary, streamKey, streamText, searchText }
+  let searchText: string | undefined
+  const meta = { category, subtype, summary, streamKey, streamText,
+    get searchText() { return searchText ??= `${name} ${subtype} ${summary} #${event.seq} ${JSON.stringify(event.data)}`.toLowerCase() },
+  }
+  classifiedEvents.set(event, meta)
+  return meta
 }
 
 export function groupRawEvents(events: RunEvent[], foldStreams: boolean): RawEventEntry[] {
@@ -171,9 +179,10 @@ export function groupRawEvents(events: RunEvent[], foldStreams: boolean): RawEve
         const preview = clip(combinedText) || meta.summary
         entries.push({
           kind: 'group',
-          key: `group-${event.seq}-${slice.at(-1)!.seq}`,
+          key: `single-${event.seq}`,
           events: slice,
-          meta: { ...meta, summary: preview },
+          meta: { category: meta.category, subtype: meta.subtype, summary: preview,
+            streamKey: meta.streamKey, streamText: meta.streamText, get searchText() { return meta.searchText } },
           combinedText,
           firstSeq: event.seq,
           lastSeq: slice.at(-1)!.seq,

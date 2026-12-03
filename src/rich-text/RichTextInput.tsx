@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { links } from './RichTextContent.tsx'
+import { links } from './links.ts'
 import { RichImagePreview } from './RichImagePreview.tsx'
 import { Fragment, Schema, Slice } from 'prosemirror-model'
 import type { Node as EditorNode } from 'prosemirror-model'
@@ -9,9 +9,10 @@ import { baseKeymap } from 'prosemirror-commands'
 import { keymap } from 'prosemirror-keymap'
 import { history, redo, undo } from 'prosemirror-history'
 import 'prosemirror-view/style/prosemirror.css'
-import { goalImageTypes, inlineParts, maxGoalImageBytes, maxGoalImages } from '../shared/goal-images.ts'
+import '../styles/rich-text.css'
+import { goalImageTypes, inlineParts, maxGoalImageBytes, maxGoalImages } from '../../shared/goal-images.ts'
 import type { RichImage, RichTextValue } from './RichTextContent.tsx'
-import { ErrorLine } from './ui.tsx'
+import { ErrorLine } from '../components/ui.tsx'
 
 const schema = new Schema({ nodes: {
   doc: { content: 'inline*', whitespace: 'pre' },

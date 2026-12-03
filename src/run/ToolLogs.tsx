@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Search, Terminal } from 'lucide-react'
-import { Empty } from '../ui.tsx'
+import { Empty } from '../components/ui.tsx'
 import { details, textOf } from './run-text.ts'
 import type { Frame } from './run-text.ts'
 import { Transcript } from './Transcript.tsx'

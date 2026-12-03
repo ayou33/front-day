@@ -7,6 +7,20 @@ function event(seq: number, kind: RunEvent['kind'], data: unknown, name = ''): R
   return { seq, kind, data, stageIndex: 0, attempt: 1, at: '', name }
 }
 
+test('历史会话响应只展示原有摘要，保留事件中的分段诊断数据', () => {
+  const data = {
+    method: 'session/load', elapsedMs: 4935, historyUpdates: 421, lastUpdateMs: 4935,
+    dispatchedMs: 4, stdinWrittenMs: 4, firstStdoutMs: 4851, firstUpdateMs: 4855,
+    text: 'session/load · 4.93 秒 · 提交给进程管理器 4 ms · 确认写入 Agent stdin 4 ms',
+  }
+  const [frame] = timeline([event(1, 'system', data, 'Agent 会话请求已响应')])
+  assert.equal(frame.text, 'session/load · 4.93 秒 · 历史回放 421 条更新 · 最后一条在第 4.93 秒')
+  assert.equal(frame.data.historyUpdates, 421)
+  assert.equal(frame.data.firstStdoutMs, undefined)
+  assert.equal(frame.data.text, frame.text)
+  assert.equal(data.firstStdoutMs, 4851)
+})
+
 test('流式片段按消息合并，最终消息替换同 id 的片段', () => {
   const frames = timeline([
     event(11, 'agent_text', { id: 'progress', text: '检查中' }),

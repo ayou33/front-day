@@ -4,7 +4,7 @@ import type { AgentPromptPreview, Run } from '../../shared/contracts.ts'
 import { maxOptimizationInput } from '../../shared/prompt-optimizer.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { request } from '../api.ts'
-import { Dialog, EditForm, ErrorLine, Field, message } from '../ui.tsx'
+import { Dialog, EditForm, ErrorLine, Field, message } from '../components/ui.tsx'
 
 export function AgentPrompt({ run, stageIndex, optimizer, onSaved, contextVersion }: {
   run: Run; stageIndex: number; optimizer?: PromptOptimizerSettings; onSaved: (run: Run) => void; contextVersion?: string

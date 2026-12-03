@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { Dialog } from './ui.tsx'
+import { Dialog } from '../components/ui.tsx'
 
 /** Modal preview shared by the editor and the read-only renderer. */
 export function RichImagePreview({ src, onClose }: { src: string | null; onClose: () => void }) {

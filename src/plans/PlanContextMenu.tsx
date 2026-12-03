@@ -3,8 +3,8 @@ import type { KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, CalendarClock, Play, Trash2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { PlanItem } from '../shared/contracts.ts'
-import { isPlanOverdue, planCompleteBlockedReason, planStartBlockedReason } from '../shared/plans.ts'
+import type { PlanItem } from '../../shared/contracts.ts'
+import { isPlanOverdue, planCompleteBlockedReason, planStartBlockedReason } from '../../shared/plans.ts'
 
 export type PlanAction = 'start' | 'postpone' | 'complete' | 'delete'
 export type PlanMenuPoint = { x: number; y: number }

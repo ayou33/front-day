@@ -1,4 +1,4 @@
-import type { ThemeMode } from '../shared/preferences.ts'
+import type { ThemeMode } from '../../shared/preferences.ts'
 
 /** Resolve the preference into the concrete theme applied to the document.
     An unknown value (older server) behaves like `auto` instead of breaking. */

@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { archivedRun } from '../../shared/contracts.ts'
 import type { Run, RunEvent, RunRecord, RunState } from '../../shared/contracts.ts'
 import { request } from '../api.ts'
-import { message } from '../ui.tsx'
+import { message } from '../components/ui.tsx'
+import { createRunLog } from './run-log.ts'
+import type { RunLog } from './run-log.ts'
 
 function isCurrent(next: Pick<Run, 'revision' | 'updatedAt'>, current: RunRecord) {
   if (next.revision !== undefined || current.revision !== undefined) return (next.revision ?? 0) >= (current.revision ?? 0)
@@ -11,7 +13,7 @@ function isCurrent(next: Pick<Run, 'revision' | 'updatedAt'>, current: RunRecord
 
 export function useRun(id: string) {
   const [record, setRecord] = useState<RunRecord | null>(null)
-  const [events, setEvents] = useState<RunEvent[]>([])
+  const [log, setLog] = useState<RunLog>()
   const [streamVersion, setStreamVersion] = useState(0)
   const [error, setError] = useState('')
   const [connected, setConnected] = useState(false)
@@ -21,6 +23,7 @@ export function useRun(id: string) {
     let last = 0
     let frame = 0
     let batch: RunEvent[] = []
+    const runLog = createRunLog()
     function flush() {
       frame = 0
       const next = batch
@@ -34,12 +37,12 @@ export function useRun(id: string) {
           apiFiles: task.apiFiles, apiExcluded: task.apiExcluded, extraResourceIds: task.extraResourceIds, workspaceDirectory: task.workspaceDirectory }
         return { ...latest, ...context, ...updatedTask, ...status, error: error ?? undefined, approvalMode: state.approvalMode, archivedAt: undefined }
       }, current))
-      setEvents(current => [...current, ...next])
+      if (next.some(event => event.kind !== 'state')) setLog(runLog.append(next))
     }
     void request<RunRecord>(`/runs/${id}`).then(result => {
       if (disposed) return
       setRecord(current => !current || isCurrent(result, current) ? result : current)
-      setEvents([])
+      setLog(undefined)
       if (result.archivedAt) return
       es = new EventSource(`/api/runs/${id}/events`)
       es.onopen = () => setConnected(true)
@@ -61,5 +64,5 @@ export function useRun(id: string) {
   }
   const run = record && 'attempts' in record && !record.archivedAt ? record : null
   const archived = record?.archivedAt ? record : null
-  return { run, archived, events, connected, error, accept }
+  return { run, archived, log, connected, error, accept }
 }

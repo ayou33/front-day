@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowUp, Check, ChevronRight, File, Folder, HardDrive } from 'lucide-react'
-import type { DirectoryBrowser } from '../shared/contracts.ts'
-import { request } from './api.ts'
+import type { DirectoryBrowser } from '../../shared/contracts.ts'
+import { request } from '../api.ts'
 import { Dialog, ErrorLine, message } from './ui.tsx'
 
 export function DirectoryPicker({ initial, close, select, title = '选择项目目录', fileMode = false, allowFolder = false, projectDirectory }: {

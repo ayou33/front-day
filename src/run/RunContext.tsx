@@ -4,9 +4,9 @@ import type { Catalog, ContextDifference, Run } from '../../shared/contracts.ts'
 import type { Handoff } from '../../shared/continuations.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { AgentPrompt } from './AgentPrompt.tsx'
-import { RichTextContent } from '../RichTextContent.tsx'
-import { taskGoalValue } from '../task-goal.ts'
-import { ContextScope } from '../ContextScope.tsx'
+import { RichTextContent } from '../rich-text/RichTextContent.tsx'
+import { taskGoalValue } from '../tasks/task-goal.ts'
+import { ContextScope } from '../tasks/ContextScope.tsx'
 import { HandoffSummary } from './Transcript.tsx'
 
 export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, optimizer, onSaved, difference, catalog }: {

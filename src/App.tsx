@@ -1,122 +1,49 @@
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, Cable, CalendarRange, ChevronRight, Folder, GitFork, KeyRound, Layers3, LifeBuoy, LoaderCircle, Settings } from 'lucide-react'
-import type { Catalog, Iteration, PlanItem, Project, Run, RunGroup, RunPage } from '../shared/contracts.ts'
-import { localPlanDate } from '../shared/plans.ts'
-import { defaultPreferences } from '../shared/preferences.ts'
-import type { Preferences } from '../shared/preferences.ts'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { ChevronRight, Layers3, LoaderCircle } from 'lucide-react'
+import type { Iteration, Project, Run } from '../shared/contracts.ts'
 import type { WorkspaceOption } from '../shared/workspaces.ts'
 import { request, runAction } from './api.ts'
-import { AccountsView } from './AccountsView.tsx'
-import { ProjectsView } from './catalog/ProjectsView.tsx'
-import { TemplatesView } from './catalog/TemplatesView.tsx'
-import { EnginesView } from './catalog/EnginesView.tsx'
-import { PlanBrief } from './PlanBrief.tsx'
-import { planBriefing } from './plan-summary.ts'
-import { PlansView } from './PlansView.tsx'
-import { PreferencesView } from './PreferencesView.tsx'
-import { RunView } from './run/RunView.tsx'
-import { TaskHistory } from './TaskHistory.tsx'
-import { TaskNotifications } from './TaskNotifications.tsx'
-import { applyTheme, watchSystemTheme } from './theme.ts'
-import { ErrorLine, message } from './ui.tsx'
+import { PlanBrief } from './plans/PlanBrief.tsx'
+import { TaskNotifications } from './tasks/TaskNotifications.tsx'
+import { useRecentRuns } from './tasks/useRecentRuns.ts'
+import { useWorkspaceData } from './useWorkspaceData.ts'
+import { PageBoundary } from './components/PageBoundary.tsx'
+import { ErrorLine, message } from './components/ui.tsx'
+import { pageHash, pages, readRoute } from './routes.ts'
+import type { Page } from './routes.ts'
 
-const TaskDialog = lazy(() => import('./TaskDialog.tsx').then(module => ({ default: module.TaskDialog })))
-const ContinueTaskDialog = lazy(() => import('./TaskDialog.tsx').then(module => ({ default: module.ContinueTaskDialog })))
-
-const pages = {
-  projects: { label: '项目', icon: Folder },
-  runs: { label: '任务记录', icon: Activity },
-  plans: { label: '计划', icon: CalendarRange },
-  settings: { label: '引擎与 API', icon: Cable },
-  templates: { label: '流水线模板', icon: GitFork },
-  accounts: { label: '资源账户', icon: KeyRound },
-  preferences: { label: '配置', icon: Settings },
-  help: { label: '帮助', icon: LifeBuoy },
-}
-type Page = keyof typeof pages
-
-function location() {
-  const [path, query] = window.location.hash.slice(1).split('?')
-  const params = new URLSearchParams(query)
-  const [page, id, branch, iterationId] = path.split('/').filter(Boolean)
-  const validId = /^[a-z0-9-]{1,100}$/i
-  return { page: (page && Object.hasOwn(pages, page) ? page : 'projects') as Page,
-    id: ['projects', 'runs'].includes(page) && validId.test(id ?? '') ? id : '',
-    iterationId: page === 'projects' && branch === 'iterations' && validId.test(iterationId ?? '') ? iterationId : '',
-    focusElements: page === 'projects' && params.get('section') === 'elements',
-    turn: page === 'runs' ? params.get('turn') ?? undefined : undefined,
-    interaction: page === 'runs' ? params.get('interaction') ?? undefined : undefined,
-    focusOverview: page === 'runs' && params.has('records'),
-    executionFocus: page === 'runs' ? params.get('execution') ?? undefined : undefined }
-}
-
-const emptyCatalog: Catalog = { projects: [], iterations: [], resources: [], accounts: [], engines: [], templates: [] }
+const AccountsView = lazy(() => import('./catalog/AccountsView.tsx').then(module => ({ default: module.AccountsView })))
+const ProjectsView = lazy(() => import('./catalog/ProjectsView.tsx').then(module => ({ default: module.ProjectsView })))
+const TemplatesView = lazy(() => import('./catalog/TemplatesView.tsx').then(module => ({ default: module.TemplatesView })))
+const EnginesView = lazy(() => import('./catalog/EnginesView.tsx').then(module => ({ default: module.EnginesView })))
+const PlansView = lazy(() => import('./plans/PlansView.tsx').then(module => ({ default: module.PlansView })))
+const PreferencesView = lazy(() => import('./preferences/PreferencesView.tsx').then(module => ({ default: module.PreferencesView })))
+const RunView = lazy(() => import('./run/RunView.tsx').then(module => ({ default: module.RunView })))
+const TaskHistory = lazy(() => import('./tasks/TaskHistory.tsx').then(module => ({ default: module.TaskHistory })))
 const HelpView = lazy(() => import('./HelpView.tsx').then(module => ({ default: module.HelpView })))
+const TaskDialog = lazy(() => import('./tasks/TaskDialog.tsx').then(module => ({ default: module.TaskDialog })))
+const ContinueTaskDialog = lazy(() => import('./tasks/TaskDialog.tsx').then(module => ({ default: module.ContinueTaskDialog })))
 
 export function App() {
-  const [route, setRoute] = useState(location)
-  const [catalog, setCatalog] = useState(emptyCatalog)
-  const [runs, setRuns] = useState<RunGroup[]>([])
-  const [running, setRunning] = useState(false)
-  const [preferences, setPreferences] = useState<Preferences>(defaultPreferences)
-  const [plans, setPlans] = useState<PlanItem[]>([])
-  const [service, setService] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [route, setRoute] = useState(() => readRoute(window.location.hash))
+  const { catalog, preferences, running, service, serviceError, briefing,
+    refresh, refreshPlans, acceptPreferences, markRunning } = useWorkspaceData()
+  const runs = useRecentRuns(route.page === 'projects' ? route.id : '', route.iterationId, preferences.recentTaskLimit, preferences.dataDirectory)
   const [error, setError] = useState('')
   const [runVersion, setRunVersion] = useState(0)
   const [taskTarget, setTaskTarget] = useState<{ projectId: string; iterationId?: string; workspaceDirectory?: string; parent?: Run; edit?: Run } | null>(null)
-  const refresh = useCallback(async () => setCatalog(await request<Catalog>('/catalog')), [])
-  const refreshPlans = useCallback(async () => setPlans(await request<PlanItem[]>('/config/plan-items')), [])
   const setArchived = useCallback((id: string, archived: boolean) => runAction(id, archived ? 'archive' : 'unarchive'), [])
-  const today = localPlanDate()
-  const briefing = useMemo(() => planBriefing(plans, today), [plans, today])
 
   useEffect(() => {
-    const update = () => { setRoute(location()); setTaskTarget(null) }
+    const update = () => {
+      setRoute(readRoute(window.location.hash))
+      setTaskTarget(null)
+      setError('')
+    }
     window.addEventListener('hashchange', update)
     return () => window.removeEventListener('hashchange', update)
   }, [])
-  useEffect(() => {
-    let active = true
-    const update = async () => {
-      if (document.hidden) return
-      try {
-        await Promise.all([refresh(), refreshPlans(), request<{ active: boolean }>('/runs/activity').then(result => setRunning(result.active)),
-          request<Preferences>('/preferences').then(setPreferences)])
-        if (active) { setService('ready'); setError('') }
-      } catch (error) {
-        if (active) { setService('error'); setError(message(error)) }
-      }
-    }
-    void update()
-    const timer = window.setInterval(() => { void update() }, 5000)
-    document.addEventListener('visibilitychange', update)
-    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', update) }
-  }, [refresh])
-
-  useEffect(() => {
-    setRuns([])
-    if (route.page !== 'projects' || !route.id) return
-    let active = true
-    const params = new URLSearchParams({ projectId: route.id, limit: String(preferences.recentTaskLimit),
-      ...(route.iterationId && { iterationId: route.iterationId }) })
-    const update = () => {
-      if (document.hidden) return
-      void request<RunPage>(`/runs/page?${params}`).then(page => { if (active) setRuns(page.records) }).catch(() => {})
-    }
-    update()
-    const timer = window.setInterval(update, 5000)
-    document.addEventListener('visibilitychange', update)
-    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', update) }
-  }, [route.page, route.id, route.iterationId, preferences.recentTaskLimit])
-
-  useEffect(() => {
-    const theme = preferences.theme ?? 'auto'
-    applyTheme(theme)
-    try { localStorage.setItem('front-day-theme', theme) } catch { /* private mode */ }
-    if (theme !== 'auto') return
-    return watchSystemTheme(() => applyTheme('auto'))
-  }, [preferences.theme])
-  const go = (page: Page, id = '', iterationId?: string) => { window.location.hash = `/${page}${id ? `/${id}` : ''}${id && page === 'projects' && iterationId ? `/iterations/${iterationId}` : ''}` }
+  const go = (page: Page, id?: string, iterationId?: string) => { window.location.hash = pageHash(page, id, iterationId) }
   const openRun = (id: string) => go('runs', id)
   const project = catalog.projects.find(project => project.id === route.id && route.page === 'projects')
   const iteration = catalog.iterations.find(item => item.id === route.iterationId && item.projectId === project?.id)
@@ -154,16 +81,16 @@ export function App() {
   function taskReady(run: Run) {
     if (taskTarget?.edit) setRunVersion(value => value + 1)
     setTaskTarget(null)
-    if (run.status !== 'saved') setRunning(true)
+    if (run.status !== 'saved') markRunning()
     openRun(run.id)
   }
 
   // 面包屑除最后一级外都可以点击回到对应层级。
   const crumbs: { label: string; href?: string }[] = [
     { label: '工作区', href: '#/projects' },
-    { label: pages[route.page].label, href: `#/${route.page}` },
-    ...(project ? [{ label: project.name, href: `#/projects/${project.id}` }] : []),
-    ...(project && iteration ? [{ label: iteration.name, href: `#/projects/${project.id}/iterations/${iteration.id}` }] : []),
+    { label: pages[route.page].label, href: pageHash(route.page) },
+    ...(project ? [{ label: project.name, href: pageHash('projects', project.id) }] : []),
+    ...(project && iteration ? [{ label: iteration.name, href: pageHash('projects', project.id, iteration.id) }] : []),
     ...(route.page === 'runs' && route.id ? [{ label: '任务详情' }] : []),
   ]
 
@@ -187,11 +114,11 @@ export function App() {
         {preferences.dataDirectory && <TaskNotifications key={preferences.dataDirectory} dataDirectory={preferences.dataDirectory} />}
       </div></header>
       <main className={`main-content${route.page === 'runs' && route.id ? ' run-main' : ''}`}>
-        <ErrorLine text={error} />
-        {service === 'loading' ? <div className="loading">正在读取项目…</div> : <>
+        <ErrorLine text={error || serviceError} />
+        {service === 'loading' ? <div className="loading" role="status">正在连接工作台…</div> : <PageBoundary key={route.page} label={pages[route.page].label}>
           {route.page === 'projects' && <ProjectsView catalog={catalog} refresh={refresh} projectId={route.id} iterationId={route.iterationId} focusElements={route.focusElements} select={(id, iterationId) => go('projects', id, iterationId)}
             startTask={(project, iteration) => void newTask(project, iteration)} runs={runs} openRun={openRun} />}
-          {route.page === 'plans' && <PlansView key={preferences.dataDirectory} onChange={() => void refreshPlans()} />}
+          {route.page === 'plans' && <PlansView key={preferences.dataDirectory} onChange={() => void refreshPlans().catch(() => {})} />}
           {route.page === 'runs' && <>
             {route.id && <RunView key={`${route.id}-${runVersion}`} id={route.id} followOutput={preferences.followOutput} setArchived={setArchived} onContinue={continueTask} onEdit={editTask} optimizer={catalog.promptOptimizer} catalog={catalog}
               focusTurn={route.turn} executionFocus={route.executionFocus} focusOverview={route.focusOverview} focusInteraction={route.interaction}
@@ -204,9 +131,9 @@ export function App() {
           {route.page === 'settings' && <EnginesView catalog={catalog} refresh={refresh} />}
           {route.page === 'accounts' && <AccountsView key={preferences.dataDirectory} catalog={catalog} refresh={refresh} />}
           {route.page === 'preferences' && <PreferencesView preferences={preferences} catalog={catalog} refresh={refresh}
-            onSave={value => { setPreferences(value); void refresh().catch(() => {}) }} />}
-          {route.page === 'help' && <Suspense fallback={<div className="loading">正在读取帮助…</div>}><HelpView /></Suspense>}
-        </>}
+            onSave={acceptPreferences} />}
+          {route.page === 'help' && <HelpView />}
+        </PageBoundary>}
       </main>
     </div>
     {taskProject && (!taskTarget?.iterationId || taskIteration) && <Suspense fallback={null}>{taskTarget?.parent

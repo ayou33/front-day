@@ -3,7 +3,7 @@ import { Activity, Braces, Pencil, Plus, Trash2 } from 'lucide-react'
 import { optimizerProviderOptions, promptOptimizerProviders } from '../../shared/prompt-optimizer.ts'
 import type { ModelApiHealth, ModelApiProfile, ModelApiPurpose, PromptOptimizerProvider } from '../../shared/prompt-optimizer.ts'
 import { request } from '../api.ts'
-import { Check, Dialog, EditForm, Empty, Field, message } from '../ui.tsx'
+import { Check, Dialog, EditForm, Empty, Field, message } from '../components/ui.tsx'
 
 const purposes: Record<ModelApiPurpose, string> = { both: '执行与优化', execution: '仅任务执行', optimization: '仅提示词优化' }
 const healthLabels: Record<ModelApiHealth['status'], string> = {

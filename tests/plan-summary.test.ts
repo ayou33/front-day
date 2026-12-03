@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PlanItem } from '../shared/contracts.ts'
-import { planBriefing } from '../src/plan-summary.ts'
+import { planBriefing } from '../src/plans/plan-summary.ts'
 
 const item = (id: string, status: PlanItem['status'], startDate: string, endDate: string): PlanItem =>
   ({ id, name: id, status, startDate, endDate, notes: '', order: 0 })

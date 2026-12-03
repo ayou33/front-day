@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import type { Catalog, ConfigKind, Engine, Entity, Project, Stage, TestCommand } from '../../shared/contracts.ts'
 import { request, saveConfig } from '../api.ts'
-import { Dialog, EditForm, ErrorLine, message } from '../ui.tsx'
+import { Dialog, EditForm, ErrorLine, message } from '../components/ui.tsx'
 
 export type Props = { catalog: Catalog; refresh: () => Promise<void> }
 export const modes = { agent: 'Agent · 开发', plan: 'Plan · 规划', ask: 'Ask · 只读' }

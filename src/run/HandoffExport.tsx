@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Clipboard, Download } from 'lucide-react'
 import type { HandoffExport } from '../../shared/contracts.ts'
 import { request } from '../api.ts'
-import { Check, Dialog, ErrorLine, Field, message } from '../ui.tsx'
+import { Check, Dialog, ErrorLine, Field, message } from '../components/ui.tsx'
 
 export function HandoffExportButton({ runId }: { runId: string }) {
   const [open, setOpen] = useState(false)
