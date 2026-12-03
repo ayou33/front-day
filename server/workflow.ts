@@ -671,11 +671,12 @@ export class Workflow {
         const path = resolve(run.project.directory, resource.value)
         return { path, actual: await realpath(path).catch(() => path) }
       })) : []
+    const sessionWaitSeconds = this.preferences().sessionWaitSeconds
     const connect = () => isApiExecutor(engine)
       ? new ModelApiSession(engine, this.store.modelApiKey(engine.id), run.project.directory, hooks,
           (signal, id, readLocal) => this.readContext(run.id, run.stageIndex, id, signal, readLocal),
           { files: usesProjectFiles(apiRun.project, apiRun), excluded: excludedPaths.flatMap(({ path, actual }) => [path, actual]) })
-      : new EngineSession(engine, executable!, run.project.directory, this.excludeEnv(run), hooks)
+      : new EngineSession(engine, executable!, run.project.directory, this.excludeEnv(run), hooks, sessionWaitSeconds)
     let agent = connect()
     control.agent = agent
     let resumed = Boolean(useResume && source?.attempt.sessionId)

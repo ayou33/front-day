@@ -4,7 +4,7 @@ import { dirname, isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { taskTypes } from '../shared/context.ts'
 import type { TaskType } from '../shared/context.ts'
-import { defaultPreferences, themes } from '../shared/preferences.ts'
+import { defaultPreferences, sessionWaitLimits, themes } from '../shared/preferences.ts'
 import type { Preferences } from '../shared/preferences.ts'
 
 export const preferencesSchema = z.object({
@@ -13,6 +13,7 @@ export const preferencesSchema = z.object({
   defaultTaskType: z.enum(['', ...Object.keys(taskTypes) as TaskType[]]),
   followOutput: z.boolean(),
   recentTaskLimit: z.number().int().min(1).max(30),
+  sessionWaitSeconds: z.number().int().min(sessionWaitLimits.min).max(sessionWaitLimits.max).default(defaultPreferences.sessionWaitSeconds),
   theme: z.enum(themes).default('auto'),
 })
 

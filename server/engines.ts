@@ -6,7 +6,7 @@ import { acpAuthRequired, codexAuth, connectEngine, engineLaunch, initializeEngi
 import { isCursorExecutionError } from './engine-output.ts'
 import { openAcpSession, openCodexThread } from './engine-session-setup.ts'
 import { HttpError } from './errors.ts'
-import { array, object, string } from './rpc.ts'
+import { array, object, RpcTimeoutError, string } from './rpc.ts'
 import type { EngineRpc, JsonObject, RpcId } from './rpc.ts'
 
 const codexDecisions: Record<string, string> = { accept: '本次允许', acceptForSession: '本会话允许', decline: '拒绝', cancel: '取消' }
@@ -57,18 +57,21 @@ export class EngineSession {
   private model = ''
   private turnNumber = 0
   private loadingHistory = false
+  private replay?: { startedAt: number; updates: number; lastUpdateMs?: number }
   private closed = false
   private config: Engine
   private cwd: string
   private hooks: EngineHooks
   private approvalMode: ApprovalMode
+  private sessionWaitSeconds?: number
   sessionId = ''
   lastNativeTurnId?: string
 
-  constructor(config: Engine, executable: string, cwd: string, excludeEnv: string[], hooks: EngineHooks) {
+  constructor(config: Engine, executable: string, cwd: string, excludeEnv: string[], hooks: EngineHooks, sessionWaitSeconds?: number) {
     this.config = config
     this.cwd = cwd
     this.hooks = hooks
+    this.sessionWaitSeconds = sessionWaitSeconds
     this.approvalMode = config.approvalMode ?? 'manual'
     this.acp = config.provider !== 'codex'
     this.rpc = connectEngine(config.provider, engineLaunch(config.provider, executable, cwd, excludeEnv),
@@ -87,16 +90,19 @@ export class EngineSession {
     try {
       signal.throwIfAborted()
       const init = await initializeEngine(this.rpc, this.config.provider)
+      const seconds = this.sessionWaitSeconds
+      const requestSession = seconds === undefined ? undefined
+        : (method: string, params: JsonObject) => this.requestSession(method, params, seconds, signal)
       if (this.acp) {
         this.acceptsImages = object(object(init.agentCapabilities).promptCapabilities).image === true
         if (forkTurnId) throw new Error('当前引擎尚未接入指定轮次的分支')
         this.loadingHistory = !!resumeId
-        this.sessionId = await openAcpSession(this.rpc, this.config, this.cwd, init, resumeId)
+        this.sessionId = await openAcpSession(this.rpc, this.config, this.cwd, init, resumeId, requestSession)
         this.loadingHistory = false
       } else {
         const account = await this.rpc.call('account/read', { refreshToken: false })
         if (codexAuth(account) === 'required') throw new Error('当前 Codex CLI 会话尚未登录。请在「引擎」核对路径和登录方式。')
-        const session = await openCodexThread(this.rpc, this.config, this.cwd, resumeId, false, forkTurnId)
+        const session = await openCodexThread(this.rpc, this.config, this.cwd, resumeId, false, forkTurnId, requestSession)
         this.sessionId = session.id
         this.model = session.model
       }
@@ -105,6 +111,27 @@ export class EngineSession {
       if (this.acp && acpAuthRequired(error)) throw this.authenticationError()
       throw error
     } finally { this.loadingHistory = false; signal.removeEventListener('abort', abort) }
+  }
+
+  private async requestSession(method: string, params: JsonObject, seconds: number, signal: AbortSignal) {
+    const startedAt = performance.now()
+    const replay: EngineSession['replay'] = method === 'session/load' ? { startedAt, updates: 0 } : undefined
+    this.replay = replay
+    const meta = { provider: this.config.provider, method, timeoutMs: seconds * 1000 }
+    this.hooks.emit('system', '等待 Agent 会话响应', { ...meta, text: `${this.config.provider} · ${method} · 上限 ${seconds} 秒` })
+    let outcome = '已响应'
+    try {
+      return await this.rpc.call(method, params, meta.timeoutMs)
+    } catch (error) {
+      outcome = signal.aborted ? '已取消' : error instanceof RpcTimeoutError ? '超时' : '失败'
+      throw error
+    } finally {
+      this.replay = undefined
+      const elapsedMs = Math.round(performance.now() - startedAt)
+      const replayNote = replay ? ` · 历史回放 ${replay.updates} 条更新${replay.lastUpdateMs === undefined ? '' : ` · 最后一条在第 ${(replay.lastUpdateMs / 1000).toFixed(2)} 秒`}` : ''
+      this.hooks.emit('system', `Agent 会话请求${outcome}`, { ...meta, elapsedMs, historyUpdates: replay?.updates, lastUpdateMs: replay?.lastUpdateMs,
+        text: `${method} · ${(elapsedMs / 1000).toFixed(2)} 秒${replayNote}` })
+    }
   }
 
   private authenticationError() {
@@ -215,7 +242,17 @@ export class EngineSession {
   }
 
   private receive(method: string, params: JsonObject, wireId?: RpcId) {
-    if (this.loadingHistory && wireId === undefined) return
+    if (this.loadingHistory && wireId === undefined) {
+      const replay = this.replay
+      if (replay && method === 'session/update') {
+        replay.lastUpdateMs = Math.round(performance.now() - replay.startedAt)
+        if (++replay.updates === 1) {
+          this.hooks.emit('system', '收到 Agent 历史回放', { method: 'session/load', elapsedMs: replay.lastUpdateMs,
+            text: `首条更新在第 ${(replay.lastUpdateMs / 1000).toFixed(2)} 秒到达` })
+        }
+      }
+      return
+    }
     // Engines can echo the full input in turn and item events. Keep image bytes out of the transcript.
     if (this.sentImages) {
       const trimInput = (item: JsonObject) => {

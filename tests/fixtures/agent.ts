@@ -117,6 +117,7 @@ if (!terminalCommand()) createInterface({ input: process.stdin }).on('line', lin
         if (process.env.FRONT_DAY_FIXTURE_RESTORE_FAIL) { send({ id, error: { code: -32002, message: 'Session not found' } }); return }
         sessionId = params.sessionId
         update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '旧会话回放标记' } })
+        if (process.env.FRONT_DAY_FIXTURE_RESTORE_STALL) return
       }
       const supportedMode = process.env.FRONT_DAY_FIXTURE_MODE
       result(id, { ...(method === 'session/new' && { sessionId }), configOptions: [{ id: 'mode', category: 'mode',

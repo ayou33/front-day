@@ -29,6 +29,10 @@ export class RpcError extends Error {
   }
 }
 
+export class RpcTimeoutError extends Error {
+  constructor(method: string) { super(`Agent 请求超时 · ${method}`) }
+}
+
 export class StdioRpc implements EngineRpc {
   private child: CommandProcess
   private buffer = ''
@@ -98,7 +102,7 @@ export class StdioRpc implements EngineRpc {
     try {
       return await new Promise<JsonObject>((resolve, reject) => {
         this.pending.set(id, { resolve, reject })
-        if (deadline) timer = setTimeout(() => reject(new Error(`Agent 请求超时 · ${method}`)), deadline)
+        if (deadline) timer = setTimeout(() => reject(new RpcTimeoutError(method)), deadline)
         this.send({ id, method, params })
       })
     } finally {

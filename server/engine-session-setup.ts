@@ -3,6 +3,7 @@ import { array, object, RpcError, string } from './rpc.ts'
 import type { EngineRpc, JsonObject } from './rpc.ts'
 
 const sessionSetupTimeout = 20_000
+type SessionRequest = (method: string, params: JsonObject) => Promise<JsonObject>
 
 function choices(options: unknown): JsonObject[] {
   return array(options).map(object).flatMap(entry => Array.isArray(entry.options) ? choices(entry.options) : [entry])
@@ -38,10 +39,11 @@ async function applyOption(rpc: EngineRpc, engine: Engine, session: JsonObject, 
   }
 }
 
-export async function openAcpSession(rpc: EngineRpc, engine: Engine, cwd: string, init: JsonObject, resumeId?: string) {
+export async function openAcpSession(rpc: EngineRpc, engine: Engine, cwd: string, init: JsonObject, resumeId?: string,
+  requestSession: SessionRequest = (method, params) => rpc.call(method, params, sessionSetupTimeout)) {
   if (resumeId && object(init.agentCapabilities).loadSession !== true) throw new Error('此引擎未声明支持恢复 ACP 会话')
-  const session = await rpc.call(resumeId ? 'session/load' : 'session/new',
-    { cwd, mcpServers: [], ...(resumeId && { sessionId: resumeId }) }, sessionSetupTimeout)
+  const session = await requestSession(resumeId ? 'session/load' : 'session/new',
+    { cwd, mcpServers: [], ...(resumeId && { sessionId: resumeId }) })
   const id = resumeId ?? string(session.sessionId)
   if (!id) throw new Error(`${engine.name} 未返回会话 ID`)
   if (engine.mode !== 'agent') await applyOption(rpc, engine, session, id, 'mode')
@@ -49,14 +51,15 @@ export async function openAcpSession(rpc: EngineRpc, engine: Engine, cwd: string
   return id
 }
 
-export async function openCodexThread(rpc: EngineRpc, engine: Engine, cwd: string, resumeId?: string, probe = false, forkTurnId?: string) {
-  const session = await rpc.call(forkTurnId ? 'thread/fork' : resumeId ? 'thread/resume' : 'thread/start', {
+export async function openCodexThread(rpc: EngineRpc, engine: Engine, cwd: string, resumeId?: string, probe = false, forkTurnId?: string,
+  requestSession: SessionRequest = (method, params) => rpc.call(method, params, sessionSetupTimeout)) {
+  const session = await requestSession(forkTurnId ? 'thread/fork' : resumeId ? 'thread/resume' : 'thread/start', {
     cwd, ...(engine.model && { model: engine.model }),
     sandbox: engine.mode === 'agent' ? 'workspace-write' : 'read-only', approvalPolicy: 'on-request',
     ...(resumeId && { threadId: resumeId, excludeTurns: true }),
     ...(forkTurnId && { lastTurnId: forkTurnId }),
     ...(probe && { ephemeral: true }),
-  }, sessionSetupTimeout)
+  })
   const id = string(object(session.thread).id)
   if (!id) throw new Error('Codex 未返回会话 ID')
   if (forkTurnId && id === resumeId) throw new Error('Codex 未返回新的分支 ID')

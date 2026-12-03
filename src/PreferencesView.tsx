@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { Check as CheckIcon, CheckCircle2, FolderOpen, Monitor, Moon, Sun } from 'lucide-react'
 import { taskTypeDefinition } from '../shared/context.ts'
 import type { Catalog } from '../shared/contracts.ts'
-import { defaultPreferences, themeOptions } from '../shared/preferences.ts'
+import { defaultPreferences, sessionWaitLimits, themeOptions } from '../shared/preferences.ts'
 import type { Preferences } from '../shared/preferences.ts'
 import { defaultPromptOptimizer } from '../shared/prompt-optimizer.ts'
 import type { PromptOptimizerSettings } from '../shared/prompt-optimizer.ts'
@@ -18,7 +18,7 @@ export function PreferencesView({ preferences, catalog, refresh, onSave }: {
   preferences: Preferences; catalog: Catalog; refresh: () => Promise<void>; onSave: (preferences: Preferences) => void
 }) {
   const [draft, setDraft] = useState<Preferences>(() => ({
-    ...preferences, theme: preferences.theme ?? 'auto',
+    ...preferences, theme: preferences.theme ?? 'auto', sessionWaitSeconds: preferences.sessionWaitSeconds ?? defaultPreferences.sessionWaitSeconds,
     defaultEngineId: hasExecutor(catalog, preferences.defaultEngineId) ? preferences.defaultEngineId : '',
   }))
   const [picking, setPicking] = useState(false)
@@ -53,6 +53,7 @@ export function PreferencesView({ preferences, catalog, refresh, onSave }: {
     try {
       const result = await request<Preferences>('/preferences', 'PUT', draft)
       if (!result.theme) throw new Error('当前 Front Day 服务版本较旧，请重启服务后再保存主题。')
+      if (result.sessionWaitSeconds === undefined) throw new Error('当前 Front Day 服务版本较旧，请重启服务后再保存会话响应等待时间。')
       setDraft(result)
       onSave(result)
       setSaved(true)
@@ -99,6 +100,10 @@ export function PreferencesView({ preferences, catalog, refresh, onSave }: {
               <option value="">由 Agent 根据目标判断</option><TaskTypeOptions />
             </select></Field>
           </div>
+          <Field label="会话响应等待时间（秒）" detail="用于本机任务创建、恢复或分支会话。默认 60 秒。"><input type="number" required
+            min={sessionWaitLimits.min} max={sessionWaitLimits.max} step={1} disabled={busy}
+            value={Number.isNaN(draft.sessionWaitSeconds) ? '' : draft.sessionWaitSeconds}
+            onChange={event => edit({ sessionWaitSeconds: event.target.valueAsNumber })} /></Field>
           <Field label="最近任务显示数量" detail="用于项目页和迭代页。默认显示 5 条。"><input type="number" required min={1} max={30} step={1} disabled={busy}
             value={Number.isNaN(draft.recentTaskLimit) ? '' : draft.recentTaskLimit} onChange={event => edit({ recentTaskLimit: event.target.valueAsNumber })} /></Field>
           <Check checked={draft.followOutput} onChange={followOutput => { if (!busy) edit({ followOutput }) }}>打开任务时跟随最新输出</Check>

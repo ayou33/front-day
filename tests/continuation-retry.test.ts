@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { conversation } from '../server/conversations.ts'
+import { preferencesSchema } from '../server/preferences.ts'
 import { Store } from '../server/storage.ts'
 import { Workflow } from '../server/workflow.ts'
 import { handoffRetrySource } from '../shared/continuations.ts'
@@ -74,4 +75,46 @@ test('显式续接失败后可在同一任务中用交接摘要开启新会话',
   const state = events.findLast(event => event.kind === 'state')?.data as RunState
   assert.equal(state.continuation?.mode, 'handoff')
   assert.equal(conversation(store, failed.id)?.branches.find(branch => branch.id === failed.id)?.source?.kind, 'handoff')
+  const recovered = store.history(next.id, 0).find(event => event.name === 'Agent 会话请求已响应')?.data
+  assert.match(JSON.stringify(recovered), /"method":"session\/load"/)
+  assert.match(JSON.stringify(recovered), /"historyUpdates":1/)
+})
+
+test('本机会话使用保存的等待时间并记录超时前的回放进度', async t => {
+  const h = await harness()
+  const store = new Store(':memory:')
+  const { sessionWaitSeconds: defaultSeconds, ...legacyPreferences } = defaultPreferences
+  const preferences = preferencesSchema.parse({ ...legacyPreferences, dataDirectory: h.dir })
+  assert.equal(defaultSeconds, 60)
+  assert.equal(preferences.sessionWaitSeconds, 60)
+  const workflow = new Workflow(store, () => preferences, () => '')
+  const envKey = 'FRONT_DAY_FIXTURE_RESTORE_STALL'
+  const previous = process.env[envKey]
+  process.env[envKey] = '1'
+  t.after(async () => {
+    if (previous === undefined) delete process.env[envKey]
+    else process.env[envKey] = previous
+    await workflow.close()
+    store.close()
+    await h.cleanup()
+  })
+  const project = store.saveConfig('projects', { name: '续改项目', directory: h.project, description: '', testCommand: null })
+  const engine = store.saveConfig('engines', { name: 'Cursor', provider: 'cursor', executable: h.wrappers.cursor, model: '', mode: 'agent' })
+  const input = { projectId: project.id, engineId: engine.id, brief: '', goal: '整理需求' }
+  const parent = await workflow.dispatch({ ...input, requestId: randomUUID() })
+  await workflow.waitForCleanup()
+  assert.equal(workflow.requireRun(parent.id).status, 'succeeded')
+
+  preferences.sessionWaitSeconds = 1
+  const child = await workflow.dispatch({ ...input, requestId: randomUUID(), continuation: { parentId: parent.id, mode: 'resume' } })
+  await workflow.waitForCleanup()
+  assert.equal(workflow.requireRun(child.id).error, 'Agent 请求超时 · session/load')
+  const events = store.history(child.id, 0)
+  assert.ok(events.some(event => event.name === '收到 Agent 历史回放'))
+  const timeout = events.find(event => event.name === 'Agent 会话请求超时')?.data as Record<string, unknown> | undefined
+  assert.equal(timeout?.method, 'session/load')
+  assert.equal(timeout?.timeoutMs, 1000)
+  assert.equal(timeout?.historyUpdates, 1)
+  assert.equal(typeof timeout?.lastUpdateMs, 'number')
+  assert.ok(!events.some(event => event.kind === 'input' || JSON.stringify(event.data).includes('旧会话回放标记')))
 })

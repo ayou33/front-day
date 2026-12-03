@@ -3,7 +3,7 @@ import type { ClientConnection, ClientRequestContext } from '@agentclientprotoco
 import type { TestResult } from '../shared/contracts.ts'
 import { CommandProcess } from './processes.ts'
 import type { Launch } from './processes.ts'
-import { object, RpcError } from './rpc.ts'
+import { object, RpcError, RpcTimeoutError } from './rpc.ts'
 import type { EngineRpc, JsonObject, Receiver, RpcId } from './rpc.ts'
 
 type InboundRequest = ReturnType<typeof Promise.withResolvers<JsonObject>> & { method: string }
@@ -67,7 +67,7 @@ export class AcpRpc implements EngineRpc {
     const signal = deadline ? AbortSignal.timeout(deadline) : undefined
     try { return object(await this.connection.agent.request(method, params, { cancellationSignal: signal, stopWaitingOnCancel: true })) }
     catch (error) {
-      if (signal?.aborted) throw new Error(`Agent 请求超时 · ${method}`)
+      if (signal?.aborted) throw new RpcTimeoutError(method)
       if (error instanceof RequestError) throw new RpcError(error.message, error.code)
       throw error
     }

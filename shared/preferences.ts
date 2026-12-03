@@ -2,6 +2,7 @@ import type { TaskType } from './context.ts'
 
 export const themes = ['auto', 'light', 'dark'] as const
 export type ThemeMode = (typeof themes)[number]
+export const sessionWaitLimits = { min: 1, max: 600 } as const
 
 export const themeOptions: { value: ThemeMode; label: string; hint: string }[] = [
   { value: 'auto', label: '跟随系统', hint: '随系统外观切换' },
@@ -15,9 +16,10 @@ export type Preferences = {
   defaultTaskType: '' | TaskType
   followOutput: boolean
   recentTaskLimit: number
+  sessionWaitSeconds: number
   theme: ThemeMode
 }
 
 export const defaultPreferences = {
-  dataDirectory: '', defaultEngineId: '', defaultTaskType: '', followOutput: true, recentTaskLimit: 5, theme: 'auto',
+  dataDirectory: '', defaultEngineId: '', defaultTaskType: '', followOutput: true, recentTaskLimit: 5, sessionWaitSeconds: 60, theme: 'auto',
 } satisfies Preferences

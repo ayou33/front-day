@@ -65,6 +65,8 @@ When **Read content at task start** is enabled on a URL resource, Front Day can 
 | `workbench.sqlite.lock` | `.front-day/`, ensures only one server process uses a given data directory |
 | `.front-day.preferences.json` | Repo root, stores preferences such as data directory, default executor, default task type, follow output, recent task limit, and theme |
 
+The session response timeout in Settings defaults to 60 seconds. It applies when a task on a local engine opens, restores, or forks a session. Changes apply on the next connection. The run timeline shows the request outcome, elapsed time, and ACP history replay progress.
+
 Before switching data directories, wait for running tasks and write operations to complete. Select an empty directory without existing Front Day data in **Settings** and save; Front Day copies the database and key to the new directory and activates it, leaving the old directory as a backup. For manual backups, stop the server first and back up both the database and any existing key file together. Include the preferences file if you also want to restore UI preferences.
 
 ## Desktop task notifications
