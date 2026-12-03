@@ -19,7 +19,7 @@ pnpm dev
 
 1. **登记项目**。在「项目」点「登记项目」，选择想让 Agent 处理的本地项目目录，并保存项目名称。
 2. **配置一种执行器**。打开「引擎与 API」，选择一种方式。
-   - **本机 Agent**。安装并登录 Cursor、Codex、Claude Code、GitHub Copilot 或 OpenCode 中的任意一个，然后在对应引擎卡片点「检查连接」。[安装与登录说明](docs/configuration.md#本机-agent)
+   - **本机 Agent**。安装并登录 Cursor、Codex、Claude Code、GitHub Copilot、OpenCode 或 Antigravity 中的任意一个，然后在对应引擎卡片点「检查连接」。[安装与登录说明](docs/configuration.md#本机-agent)
    - **厂商 API**。点「配置厂商 API」，选择厂商与模型，填写 API Key，用途选「执行与优化」或「仅任务执行」。保存后点「检查 API 连接」。
 3. **开始任务**。回到项目页点「新建任务」，填入下面的示例目标。在「执行设置（可选）」选中刚配置的执行器，保留「由 Agent 直接执行」，然后点「开始任务」。
 

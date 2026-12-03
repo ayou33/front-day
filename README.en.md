@@ -19,7 +19,7 @@ Open [http://127.0.0.1:4317](http://127.0.0.1:4317). The server listens on local
 
 1. **Register a project**. In **Projects**, click **Register Project**, select the local project directory you want the Agent to work in, and save the project name.
 2. **Configure an executor**. Open **Engines & APIs** and choose one of the following:
-   - **Local Agent**. Install and sign in to any of Cursor, Codex, Claude Code, GitHub Copilot, or OpenCode, then click **Check Connection** on the corresponding engine card. [Installation & sign-in notes](docs/configuration.en.md#local-agents)
+   - **Local Agent**. Install and sign in to Cursor, Codex, Claude Code, GitHub Copilot, OpenCode, or Antigravity, then click **Check Connection** on the corresponding engine card. [Installation & sign-in notes](docs/configuration.en.md#local-agents)
    - **Provider API**. Click **Configure Provider API**, choose a provider and model, enter your API key, and set the usage to **Execution & Optimization** or **Task Execution Only**. After saving, click **Check API Connection**.
 3. **Start a task**. Return to the project page, click **New Task**, and enter the sample goal below. Under **Execution Settings (Optional)**, select the executor you just configured, keep **Run directly with Agent**, and click **Start Task**.
 

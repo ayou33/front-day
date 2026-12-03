@@ -11,7 +11,7 @@ import type { Launch } from '../../processes.ts'
 const runWindowsPowerShell = promisify(execFile)
 let codexDesktopCache: { expiresAt: number; result: Promise<string | null> } | undefined
 
-export async function locateExecutable(names: string[], extraDirectories: string[] = []) {
+export async function locateExecutable(names: string[], extraDirectories: string[] = [], signal?: AbortSignal) {
   const windows = process.platform === 'win32'
   const dirs = [...new Set([...(process.env.PATH ?? '').split(delimiter), ...extraDirectories]
     .map(dir => dir.replace(/^"|"$/g, '')).filter(isAbsolute))]
@@ -20,6 +20,7 @@ export async function locateExecutable(names: string[], extraDirectories: string
     const suffixes = !windows || extname(name) ? [''] : ['.exe', '.cmd', '.bat', '']
     const candidates = isAbsolute(name) ? [name] : dirs.flatMap(dir => suffixes.map(suffix => join(dir, name + suffix)))
     for (const candidate of candidates) {
+      signal?.throwIfAborted()
       try {
         if (!(await stat(candidate)).isFile()) continue
         await access(candidate, constants.X_OK)
@@ -30,7 +31,7 @@ export async function locateExecutable(names: string[], extraDirectories: string
   return null
 }
 
-async function queryWindowsCodexDesktop() {
+async function queryWindowsCodexDesktop(signal?: AbortSignal) {
   const systemRoot = process.env.SystemRoot
   if (!systemRoot || !isAbsolute(systemRoot)) return null
   const powershell = join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -39,21 +40,22 @@ async function queryWindowsCodexDesktop() {
     + ' | Sort-Object { [version]$_.Version } -Descending | Select-Object -ExpandProperty InstallLocation'
   try {
     const { stdout } = await runWindowsPowerShell(powershell, ['-NoProfile', '-NonInteractive', '-Command', command],
-      { encoding: 'utf8', windowsHide: true, timeout: 5_000, maxBuffer: 64_000 })
+      { encoding: 'utf8', windowsHide: true, timeout: 5_000, maxBuffer: 64_000, signal })
     const executables = stdout.split(/\r?\n/).map(location => location.trim()).filter(isAbsolute)
       .map(location => join(location, 'app', 'resources', 'codex.exe'))
-    return locateExecutable(executables)
+    return locateExecutable(executables, [], signal)
   } catch { return null }
 }
 
-async function locateWindowsCodexDesktop() {
+async function locateWindowsCodexDesktop(refresh: boolean, signal?: AbortSignal) {
   const cached = codexDesktopCache
-  if (cached && cached.expiresAt > Date.now()) {
+  if (!refresh && cached && cached.expiresAt > Date.now()) {
     const executable = await cached.result
-    if (!executable || await locateExecutable([executable])) return executable
+    if (!executable || await locateExecutable([executable], [], signal)) return executable
     if (codexDesktopCache && codexDesktopCache !== cached) return codexDesktopCache.result
   }
 
+  if (signal) return queryWindowsCodexDesktop(signal)
   const result = queryWindowsCodexDesktop()
   codexDesktopCache = { result, expiresAt: Date.now() + 60_000 }
   return result
@@ -61,12 +63,13 @@ async function locateWindowsCodexDesktop() {
 
 const vendorDirectories: Partial<Record<Engine['provider'], () => string[]>> = {
   cursor: () => process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, 'cursor-agent')] : [],
+  antigravity: () => process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, 'agy', 'bin')] : [],
 }
-const vendorFallbacks: Partial<Record<Engine['provider'], () => Promise<string | null>>> = {
+const vendorFallbacks: Partial<Record<Engine['provider'], (refresh: boolean, signal?: AbortSignal) => Promise<string | null>>> = {
   codex: locateWindowsCodexDesktop,
 }
 
-export async function findExecutable(engine: Engine) {
+export async function findExecutable(engine: Engine, refreshDesktop = false, signal?: AbortSignal) {
   const home = homedir()
   const dirs = [join(home, '.local', 'bin'), join(home, '.opencode', 'bin')]
   if (process.env.APPDATA) dirs.push(join(process.env.APPDATA, 'npm'))
@@ -74,9 +77,9 @@ export async function findExecutable(engine: Engine) {
     dirs.push(join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'))
     dirs.push(...(vendorDirectories[engine.provider]?.() ?? []))
   }
-  const executable = await locateExecutable(engine.executable ? [engine.executable] : engineGuides[engine.provider].commands, dirs)
+  const executable = await locateExecutable(engine.executable ? [engine.executable] : engineGuides[engine.provider].commands, dirs, signal)
   if (executable || engine.executable || process.platform !== 'win32') return executable
-  return vendorFallbacks[engine.provider]?.() ?? executable
+  return vendorFallbacks[engine.provider]?.(refreshDesktop, signal) ?? executable
 }
 
 export function codexProfile(excludeEnv: string[]) {

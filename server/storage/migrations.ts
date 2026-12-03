@@ -1,4 +1,5 @@
-import { engineGuides, engineProviders } from '../../shared/engines.ts'
+import { engineGuides } from '../../shared/engines.ts'
+import type { Provider } from '../../shared/engines.ts'
 import { legacyIterationElements } from '../../shared/context.ts'
 import type { Iteration, IterationSnapshot, Run, RunEvent } from '../../shared/contracts.ts'
 import { isCursorExecutionError } from '../executors/local/output.ts'
@@ -49,16 +50,8 @@ export function initializeStorage(store: Store) {
   }
   migrateIterationElements(store)
   migrateIterationActivation(store)
-  const enginesVersion = 'additional-engines-v1'
-  if (!store.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(enginesVersion)) store.transaction(() => {
-    const configured = store.listConfig('engines')
-    for (const provider of engineProviders.slice(2)) {
-      if (!configured.some(engine => engine.provider === provider)) {
-        store.saveConfig('engines', { name: engineGuides[provider].name, provider, executable: '', model: '', mode: 'agent' }, `${provider}-default`)
-      }
-    }
-    store.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(enginesVersion, 'true')
-  })
+  seedEngines(store, 'additional-engines-v1', ['claude', 'copilot', 'opencode'])
+  seedEngines(store, 'antigravity-engine-v1', ['antigravity'])
   seedBuiltinTemplates(store)
   migrateFolderResources(store)
   migrateRunStart(store)
@@ -73,6 +66,20 @@ function migrateCursorExecutionErrors(store: Store) {
     const candidates = store.db.prepare(`SELECT runs.json FROM run_summaries JOIN runs USING (id)
       WHERE run_summaries.status = 'succeeded' AND instr(runs.json, 'Error: RetriableError: [') > 0`).all()
     const lastTurn = store.db.prepare(`SELECT seq, json FROM run_events WHERE run_id = ?
+function seedEngines(store: Store, version: string, providers: Provider[]) {
+  if (store.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(version)) return
+  store.transaction(() => {
+    const configured = store.listConfig('engines')
+    for (const provider of providers) {
+      const id = `${provider}-default`
+      if (!configured.some(engine => engine.provider === provider || engine.id === id)) {
+        store.saveConfig('engines', { name: engineGuides[provider].name, provider, executable: '', model: '', mode: 'agent' }, id)
+      }
+    }
+    store.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(version, 'true')
+  })
+}
+
       AND json_extract(json, '$.stageIndex') = ? AND json_extract(json, '$.attempt') = ?
       AND json_extract(json, '$.kind') = 'turn' AND json_extract(json, '$.name') = 'finished'
       ORDER BY seq DESC LIMIT 1`)

@@ -110,7 +110,8 @@ if (!terminalCommand()) createInterface({ input: process.stdin }).on('line', lin
       send({ id, error: { code: -32602, message: 'Unexpected project workspace' } })
       return
     }
-    if (provider === 'copilot' && process.env.FRONT_DAY_FIXTURE_COPILOT_AUTH === 'signed-out') {
+    if ((provider === 'copilot' && process.env.FRONT_DAY_FIXTURE_COPILOT_AUTH === 'signed-out')
+      || (provider === 'antigravity' && existsSync('antigravity-signed-out.flag'))) {
       send({ id, error: { code: -32000, message: 'Authentication required' } })
     } else {
       if (method === 'session/load') {
@@ -120,8 +121,11 @@ if (!terminalCommand()) createInterface({ input: process.stdin }).on('line', lin
         if (process.env.FRONT_DAY_FIXTURE_RESTORE_STALL) return
       }
       const supportedMode = process.env.FRONT_DAY_FIXTURE_MODE
+      const modeOptions = provider === 'antigravity' ? { currentValue: 'auto', options: [
+        { value: 'default', name: 'Default' }, { value: 'auto', name: 'Auto' }, { value: 'plan', name: 'Plan' },
+      ] } : supportedMode ? { currentValue: 'agent', options: [{ value: 'agent', name: 'Agent' }, { value: supportedMode, name: 'Read Only' }] } : {}
       result(id, { ...(method === 'session/new' && { sessionId }), configOptions: [{ id: 'mode', category: 'mode',
-        ...(supportedMode && { currentValue: 'agent', options: [{ value: 'agent', name: 'Agent' }, { value: supportedMode, name: 'Read Only' }] }) }, {
+        ...modeOptions }, {
         id: 'model', category: 'model', currentValue: 'fixture-model',
         options: [{ group: 'routing', name: '路由', options: [{ value: 'default[]', name: 'Auto' }] }, { value: 'fixture-model', name: 'Fixture' }],
       }] })

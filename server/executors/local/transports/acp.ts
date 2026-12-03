@@ -26,14 +26,16 @@ async function applyOption(rpc: EngineRpc, engine: Engine, session: JsonObject, 
     ...array(category === 'mode' ? legacy.availableModes : legacy.availableModels).map(object),
   ].map(entry => ({ id: string(entry.value ?? entry.modeId ?? entry.modelId ?? entry.id), name: string(entry.name) })).filter(item => item.id)
   const desired = category === 'mode' ? engine.mode : engine.model
-  const preferred = category === 'mode' ? (desired === 'ask' ? ['ask', 'read-only', 'plan'] : ['plan', 'read-only']) : [normalize(desired)]
+  const modeOptions = { agent: ['default'], ask: ['ask', 'read-only', 'plan'], plan: ['plan', 'read-only'] }
+  const preferred = category === 'mode' ? modeOptions[engine.mode] : [normalize(desired)]
   const exact = category === 'model' ? advertised.find(item => item.id === desired) : undefined
   const selected = exact ?? preferred.map(value => advertised.find(item => normalize(item.id) === value || normalize(item.name) === value)).find(Boolean)
-  const target = selected?.id ?? (category === 'mode' && engineGuides[engine.provider].model !== 'cursor' ? 'plan' : desired)
+  const target = selected?.id ?? (category === 'mode' && engineGuides[engine.provider].model !== 'cursor'
+    ? (engine.mode === 'agent' ? 'default' : 'plan') : desired)
   const current = descriptor?.currentValue ?? (category === 'mode' ? legacy.currentModeId : legacy.currentModelId)
   const label = category === 'mode' ? '运行模式' : '模型'
   if (category === 'mode' && advertised.length && !selected) {
-    throw new Error(`${engine.name} 未提供「${desired}」所需的只读模式`)
+    throw new Error(`${engine.name} 未提供「${desired}」所需的${engine.mode === 'agent' ? '开发' : '只读'}模式`)
   }
   if (target === current) return
   try {
@@ -64,7 +66,7 @@ export const acpTransport: LocalTransport = {
       { cwd, mcpServers: [], ...(options.resumeId && { sessionId: options.resumeId }) })
     const id = options.resumeId ?? string(session.sessionId)
     if (!id) throw new Error(`${engine.name} 未返回会话 ID`)
-    if (engine.mode !== 'agent') await applyOption(rpc, engine, session, id, 'mode')
+    if (engine.mode !== 'agent' || engine.provider === 'antigravity') await applyOption(rpc, engine, session, id, 'mode')
     if (engine.model) await applyOption(rpc, engine, session, id, 'model')
     return { id }
   },

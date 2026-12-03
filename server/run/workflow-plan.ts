@@ -34,11 +34,23 @@ export function taskIteration(store: Store, projectId: string, id?: string) {
   return iteration
 }
 
-async function defaultEngine(engines: Engine[], cwd: string, excludeEnv: string[]) {
-  const checks = await Promise.all(engines.map(async engine => ({ engine, health: await checkEngine(engine, cwd, excludeEnv, false) })))
-  const ready = checks.find(({ health }) => health.connected && health.auth === 'ready')
+export async function defaultEngine(engines: Engine[], cwd: string, excludeEnv: string[], probe = checkEngine) {
+  const controller = new AbortController()
+  const pending = engines.map(async engine => {
+    try { return { engine, health: await probe(engine, cwd, excludeEnv, false, undefined, undefined, controller.signal) } }
+    catch { return { engine, health: { installed: false, auth: 'unknown' as const, connected: false, sessionReady: false } } }
+  })
+  const checks: Awaited<(typeof pending)[number]>[] = []
+  for (const result of pending) {
+    const check = await result
+    if (check.health.connected && check.health.auth === 'ready') {
+      controller.abort()
+      return check.engine
+    }
+    checks.push(check)
+  }
   const connected = checks.find(({ health }) => health.sessionReady && health.auth === 'unknown')
-  if (ready || connected) return (ready ?? connected)!.engine
+  if (connected) return connected.engine
   const installed = checks.filter(({ health }) => health.installed)
   const names = installed.map(({ engine, health }) => `${engine.name}（${health.auth === 'required' ? '需要认证' : health.connected ? '认证待确认' : '连接失败'}）`).join('、')
   throw new HttpError(400, installed.length ? `暂无可自动使用的引擎。${names}。请在「引擎」检查连接。` : '本机未找到 Agent CLI，请在「引擎」查看安装指引或指定路径。')

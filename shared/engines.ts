@@ -1,4 +1,4 @@
-export const engineProviders = ['cursor', 'codex', 'claude', 'copilot', 'opencode'] as const
+export const engineProviders = ['cursor', 'codex', 'claude', 'copilot', 'opencode', 'antigravity'] as const
 export type Provider = typeof engineProviders[number]
 
 export const approvalModes = ['manual', 'auto-approve', 'auto-deny'] as const
@@ -8,7 +8,7 @@ export const approvalLabels: Record<ApprovalMode, string> = {
 }
 
 export const engineTransports = {
-  cursor: 'acp', codex: 'codex-app-server', claude: 'acp', copilot: 'acp', opencode: 'acp',
+  cursor: 'acp', codex: 'codex-app-server', claude: 'acp', copilot: 'acp', opencode: 'acp', antigravity: 'acp',
 } as const
 export type EngineTransport = typeof engineTransports[Provider]
 export const transportCapabilities: Record<EngineTransport, { fork: boolean; steer: boolean; desktopHandoff: boolean }> = {
@@ -33,4 +33,6 @@ export const engineGuides: Record<Provider, ProviderGuide> = {
     setup: '安装支持 ACP 的 GitHub Copilot CLI。可使用 CLI 登录或在本机配置 Copilot 支持的凭据。', login: 'copilot login' },
   opencode: { name: 'OpenCode', commands: ['opencode'], args: ['acp'], docs: 'https://opencode.ai/docs/cli/acp/',
     setup: '安装 OpenCode CLI，连接模型供应商并在 OpenCode 中配置可用模型。', login: 'opencode auth login', status: 'opencode auth list' },
+  antigravity: { name: 'Antigravity', commands: ['agy'], args: ['acp'], docs: 'https://antigravity.google/docs/cli/acp/',
+    setup: '单独安装支持 ACP 的 Google Antigravity CLI（1.5.0 或更新版本）。如需登录，请使用启动工作台的同一个系统账户。', login: 'agy acp --login' },
 }

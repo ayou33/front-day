@@ -37,6 +37,7 @@ Manage local CLIs in **Engines & APIs**. Front Day discovers CLIs from `PATH` an
 | Claude Code | Claude Agent ACP adapter `claude-agent-acp` | `claude auth login` |
 | GitHub Copilot | ACP-capable CLI via `copilot --acp --stdio` | `copilot login` |
 | OpenCode | `opencode acp` | `opencode auth login`, and configure available models in OpenCode |
+| Antigravity | Install [Antigravity CLI](https://antigravity.google/docs/cli/acp/) 1.5.0 or later separately, then use `agy acp` | `agy acp --login` |
 
 Entry points, installation guides, and status check commands are defined by the engine configuration. Codex uses the native App Server, while the other engines connect via the ACP SDK. [Engine Guide Configuration](../shared/engines.ts) · [Connection Implementation](../server/executors/local/connections.ts)
 

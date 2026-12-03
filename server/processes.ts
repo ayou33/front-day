@@ -45,14 +45,17 @@ export class CommandProcess {
   onExit(listener: (result: TestResult) => void) { this.events.once('exit', listener) }
 }
 
-export async function capture(launch: Launch, timeout = 10_000) {
+export async function capture(launch: Launch, timeout = 10_000, signal?: AbortSignal) {
+  signal?.throwIfAborted()
   let stdout = ''
   let stderr = ''
   const child = new CommandProcess(launch, (stream, text) => {
     if (stream === 'stdout') stdout = (stdout + text).slice(-16_000)
     else stderr = (stderr + text).slice(-16_000)
   })
-  const timer = setTimeout(() => child.stop(), timeout)
+  const stop = () => child.stop()
+  const timer = setTimeout(stop, timeout)
+  signal?.addEventListener('abort', stop, { once: true })
   try { return { ...await child.done, stdout, stderr } }
-  finally { clearTimeout(timer) }
+  finally { clearTimeout(timer); signal?.removeEventListener('abort', stop) }
 }

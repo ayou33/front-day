@@ -36,7 +36,7 @@ export function HelpView() {
               <ul className="help-list">
                 <li>本机需要 Node.js 24 或更高版本。在项目目录运行 <code>pnpm dev</code> 启动开发服务，或 <code>pnpm build</code> 后用 <code>pnpm start</code> 运行构建结果。</li>
                 <li>工作台默认运行在 <code>http://127.0.0.1:4317</code>，只接受本机访问；需要换端口时设置环境变量 <code>FRONT_DAY_PORT</code>。</li>
-                <li>至少登录一个 Agent CLI（Cursor、Codex、Claude Code、GitHub Copilot 或 OpenCode）。登录时要使用启动工作台的同一个系统账户和终端环境，否则工作台看不到登录状态。</li>
+                <li>至少登录一个 Agent CLI（Cursor、Codex、Claude Code、GitHub Copilot、OpenCode 或 Antigravity）。登录时要使用启动工作台的同一个系统账户和终端环境，否则工作台看不到登录状态。</li>
               </ul>
             </section>
             <ol className="help-steps">
@@ -432,7 +432,7 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
           <div className="help-body">
             <section className="help-subsection">
               <h3>本机 CLI</h3>
-              <p className="help-text">进入页面只查找 CLI 文件；点「检查连接」才会启动协议与认证诊断，并给出可复制的终端命令。安装路径不是默认位置时，可以手动填写可执行文件路径。</p>
+              <p className="help-text">页面会短暂复用最近一次 CLI 路径检查结果。刚安装或移动 CLI 后，点击「检查连接」会立即重新查找，并检查协议和认证状态。安装在自定义位置时，可以手动填写可执行文件路径。</p>
               <div className="help-table-wrap">
                 <table className="help-table">
                   <thead><tr><th scope="col">引擎</th><th scope="col">检查登录的命令</th></tr></thead>
@@ -448,12 +448,14 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
               <ul className="help-list">
                 <li><strong>模型</strong>。留空沿用 CLI 自身的设置。</li>
                 <li><strong>运行模式</strong>。Agent · 开发会实际修改代码；Plan · 规划只产出计划；Ask · 只读用于分析问答。模板的每个阶段可以单独覆盖。</li>
+                    <tr><td>Antigravity</td><td>单独安装 Google Antigravity CLI 1.5.0 或更新版本。需要登录时执行 <code>agy acp --login</code>，然后在「引擎」点击「检查连接」，通过后可在新任务中选择 Antigravity</td></tr>
                 <li><strong>授权模式</strong>。手动确认、自动允许本次操作、自动拒绝。任务执行中可以在「任务执行」栏临时切换。</li>
                 <li>自动派发优先选择已连接且认证就绪的引擎；手动指定的引擎始终优先。</li>
               </ul>
             </section>
             <section className="help-subsection">
               <h3>厂商 API</h3>
+                <li>Antigravity 的开发模式使用 CLI 的 <code>default</code> 模式，规划使用 <code>plan</code>。问答优先使用引擎声明的只读模式，缺少时使用 <code>plan</code>。</li>
               <ul className="help-list">
                 <li>厂商 API 保存模型、用途和加密的 API Key；每行提供编辑、检查连接和删除入口。用途决定它可以用于任务执行、提示词优化，或两者。</li>
                 <li>使用厂商 API 时，Front Day 自己驱动多轮工具调用，因此有固定限制：每阶段最多 16 轮，用量预算 120,000 tokens，输入上限 280,000 字符；单个文件不超过 2 MB，每次读取 16 KB，单次补丁 8 KB。任务详情的「API 用量与执行限制」会显示已用量。</li>
