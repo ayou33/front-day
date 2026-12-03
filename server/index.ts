@@ -16,6 +16,7 @@ import { workspaceAuthorized } from './workspace/sharing.ts'
 import { HttpError, errorMessage } from './errors.ts'
 import { api } from './http/api.ts'
 import type { ApiDeps } from './http/api.ts'
+import { allowsFetchMetadata } from './http/fetch-metadata.ts'
 import { json, send, staticPage } from './http/respond.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -118,13 +119,12 @@ server.on('request', (req, res) => {
     const currentPort = address && typeof address !== 'string' ? address.port : port
     const host = req.headers.host?.toLowerCase()
     const allowedHosts = [`127.0.0.1:${currentPort}`, `localhost:${currentPort}`]
-    const fetchSite = req.headers['sec-fetch-site']
-    if (!host || !allowedHosts.includes(host) || (req.headers.origin && req.headers.origin !== `http://${host}`)
-      || (fetchSite && fetchSite !== 'none' && fetchSite !== 'same-origin')) {
+    if (!host || !allowedHosts.includes(host) || (req.headers.origin && req.headers.origin !== `http://${host}`)) {
       throw new HttpError(403, '请从本机工作台地址访问')
     }
     if (!req.url?.startsWith('/') || req.url.startsWith('//')) throw new HttpError(400, '请求路径无效')
     const url = new URL(req.url, `http://${host}`)
+    if (!allowsFetchMetadata(req, url.pathname)) throw new HttpError(403, '请从本机工作台地址访问')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('X-Frame-Options', 'DENY')
     res.setHeader('Referrer-Policy', 'no-referrer')
