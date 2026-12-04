@@ -144,7 +144,7 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
           </section>}
           {projectError && <ErrorLine text={projectError} />}
           {iterationError && iterationError.id === iteration?.id && <ErrorLine text={iterationError.text} />}
-          <AgentGuidePanel key={iteration?.id ?? project.id} project={project} iteration={iteration} frozen={frozen} refresh={refresh} />
+          <AgentGuidePanel key={iteration ? `iteration-guide:${iteration.id}` : `project-guide:${project.id}`} project={project} iteration={iteration} frozen={frozen} refresh={refresh} />
           <section ref={elementsPanel} className="panel elements-panel"><div className="panel-header"><div><h2>{iteration ? '迭代要素' : '项目要素'}</h2>
             <p>{iteration ? '补充本次迭代特有的需求、设计和其他信息。' : '集中管理活动或项目的需求、设计、接口和交付信息。'}</p></div>
             {!frozen && <button className="button" onClick={() => openElement({ id: '', projectId: project.id, iterationId: iteration?.id, name: '', category: '需求', kind: 'text', value: '', prompt: '', fetch: false, accountId: '' })}><Plus size={16} />添加要素</button>}
