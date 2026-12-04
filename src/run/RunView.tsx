@@ -65,6 +65,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const [stageOverride, setStageOverride] = useState<number | null>(null)
   const [attemptOverride, setAttemptOverride] = useState<number | null>(null)
   const [tab, setTab] = useState<'overview' | 'timeline' | 'context' | 'files' | 'tools' | 'test' | 'native' | null>(null)
+  const [defaultTab, setDefaultTab] = useState<'overview' | 'timeline' | 'context'>()
   const executionPanel = useRef<HTMLElement>(null)
   const [actionError, setActionError] = useState('')
   const [busyAction, setBusyAction] = useState('')
@@ -107,6 +108,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     }
   }, [focusTurn, executionFocus, focusOverview])
   const liveStatus = run?.status
+  const statusTab = liveStatus === 'saved' ? 'context' : liveStatus && terminalStatuses.has(liveStatus) ? 'overview' : 'timeline'
   const targetInteraction = run?.pending.find(item => item.id === focusInteraction)?.id
   useEffect(() => {
     const atGate = focusInteraction === '' && liveStatus === 'waiting_stage'
@@ -124,17 +126,18 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     if (!liveStatus) return
     const previous = previousStatus.current
     previousStatus.current = liveStatus
-    if (!previous || previous === liveStatus || focusTurn || executionFocus || focusOverview) return
-    if (terminalStatuses.has(liveStatus)) {
+    if (!previous) {
+      setDefaultTab(statusTab)
+      return
+    }
+    if (previous === liveStatus || terminalStatuses.has(liveStatus) || focusTurn || executionFocus || focusOverview) return
+    if (previous === 'saved' || terminalStatuses.has(previous)) {
       setStageOverride(null)
       setAttemptOverride(null)
-      setTab('overview')
-    } else if (previous === 'saved' || terminalStatuses.has(previous)) {
-      setStageOverride(null)
-      setAttemptOverride(null)
+      setDefaultTab('timeline')
       setTab('timeline')
     }
-  }, [liveStatus, focusTurn, executionFocus, focusOverview])
+  }, [liveStatus, statusTab, focusTurn, executionFocus, focusOverview])
   const iterationArchived = !!run?.iteration && catalog.iterations.some(item => item.id === run.iteration?.id && item.archivedAt)
   const projectArchived = !!run && catalog.projects.some(item => item.id === run.project.id && item.archivedAt)
   const editable = !!run && !iterationArchived && !projectArchived && canEditTask(run)
@@ -169,7 +172,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     setBusyAction(action)
     setActionError('')
     try {
-      const updated = action === 'archive' || action === 'unarchive' ? await setArchived(id, action === 'archive') : await runAction(targetId, action, body)
+      const updated = action === 'unarchive' ? await setArchived(id, false) : await runAction(targetId, action, body)
       if (updated.id === id) accept(updated)
       return updated
     }
@@ -181,7 +184,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     <div className="run-heading"><div className="run-title-row"><h1>{archived.title}</h1>
       <span className="run-scope"><span>{archived.project.name}</span>{archived.iteration && <><span className="run-scope-sep">/</span><span>{archived.iteration.name}</span></>}</span>
       <span className="chip"><Archive size={13} />已归档</span></div>
-      <button className="button primary" disabled={busy} onClick={() => void action('unarchive')}><ArchiveRestore size={15} />恢复任务</button>
+      <button className="button compact primary" disabled={busy} onClick={() => void action('unarchive')}><ArchiveRestore size={15} />恢复任务</button>
     </div>
     <p className="caption">恢复任务后可以查看详情或继续操作。</p>
     <ErrorLine text={actionError} />
@@ -208,7 +211,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   }
   const visibleTabs = ([['overview', '任务概览'], ['timeline', '执行过程'], ['context', '任务上下文'], ['files', '文件变更'], ['test', '测试结果'], ['tools', '工具与日志'], ['native', '原始事件']] as const)
     .filter(([key]) => (key !== 'test' || stage.kind === 'test' || stage.acceptance === 'test') && (key !== 'files' || current))
-  const preferredTab = tab ?? (saved ? 'context' : executionFocus ? 'timeline' : terminalStatuses.has(status) ? 'overview' : 'timeline')
+  const preferredTab = tab ?? defaultTab ?? statusTab
   const activeTab = visibleTabs.some(([key]) => key === preferredTab) ? preferredTab : 'timeline'
   const liveStage = run.stages[run.stageIndex]
   const liveAttempt = status === 'queued' ? undefined : run.attempts[run.stageIndex]?.at(-1)
@@ -295,22 +298,21 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
         </span>
       </div>
       <div className="action-row">
-        {saved && !iterationArchived && !projectArchived && <button className="button primary" disabled={busy} onClick={() => { setStageOverride(null); setAttemptOverride(null); setTab('timeline'); void action('start', { revision }) }}><Play size={15} />开始任务</button>}
-        {canContinue && <button className="button primary" type="button" disabled={busy} onClick={() => {
+        {saved && !iterationArchived && !projectArchived && <button className="button compact primary" disabled={busy} onClick={() => { setStageOverride(null); setAttemptOverride(null); setTab('timeline'); void action('start', { revision }) }}><Play size={15} />开始任务</button>}
+        {canContinue && <button className="button compact primary" type="button" disabled={busy} onClick={() => {
           setActionError('')
           try { onContinue(run) } catch (error) { setActionError(message(error)) }
         }}><RotateCcw size={15} />继续修改</button>}
-        {!atBranchTip && <a className="button" href={`#/runs/${encodeURIComponent(branch!.latestRunId)}`}>查看本分支最新任务</a>}
+        {!atBranchTip && <a className="button compact" href={`#/runs/${encodeURIComponent(branch!.latestRunId)}`}>查看本分支最新任务</a>}
         {(run.started || run.attempts.some(attempts => attempts.length > 0)) && canArchiveTask(run)
           && catalog.projects.some(project => project.id === run.project.id && !project.archivedAt)
           && (!run.iteration || catalog.iterations.some(iteration => iteration.id === run.iteration?.id && !iteration.archivedAt))
           && <ExtractExperience key={run.id} run={run} catalog={catalog} focusTurn={selectedTurn?.id} />}
-        {editable && <button className="button" disabled={busy} onClick={() => onEdit(run)}><Pencil size={15} />编辑任务</button>}
-        {canArchiveTask(run) && !run.continuation && <button className="button" disabled={busy} onClick={() => void action('archive')}><Archive size={15} />归档任务</button>}
-        {actionable && <button className="button danger" disabled={busy} onClick={() => { if (window.confirm(`停止任务「${run.title}」？`)) void action('stop') }}><Square size={14} />停止</button>}
+        {editable && <button className="button compact" disabled={busy} onClick={() => onEdit(run)}><Pencil size={15} />编辑任务</button>}
+        {actionable && <button className="button compact danger" disabled={busy} onClick={() => { if (window.confirm(`停止任务「${run.title}」？`)) void action('stop') }}><Square size={14} />停止</button>}
         {retry && <><Check checked={refreshResources} onChange={setRefreshResources}>使用最新项目、迭代和要素</Check>
-          <button className={retryWithHandoff ? 'button' : 'button primary'} disabled={busy} onClick={() => retryRun()}><RotateCcw size={15} />{run.templateName ? '重试当前阶段' : '重试任务'}</button>
-          {retryWithHandoff && <button className="button primary" disabled={busy} onClick={() => retryRun('handoff')}>{continuationLabels.handoff}</button>}</>}
+          <button className={retryWithHandoff ? 'button compact' : 'button compact primary'} disabled={busy} onClick={() => retryRun()}><RotateCcw size={15} />{run.templateName ? '重试当前阶段' : '重试任务'}</button>
+          {retryWithHandoff && <button className="button compact primary" disabled={busy} onClick={() => retryRun('handoff')}>{continuationLabels.handoff}</button>}</>}
       </div>
     </div>
     <ErrorLine text={titleError} />

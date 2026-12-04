@@ -124,7 +124,7 @@
   flex: 1;
 }
 .run-exec-summary .status--running {
-  color: #12351f;
+  color: white;
   background: #55ef85;
   box-shadow: 0 0 9px 2px #55ef8560;
   font-weight: 650;
