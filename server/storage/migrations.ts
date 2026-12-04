@@ -45,6 +45,16 @@ export function initializeStorage(store: Store) {
     CREATE INDEX IF NOT EXISTS summary_scopes ON run_summaries(project_id, iteration_id, project_name, iteration_name);
     CREATE INDEX IF NOT EXISTS summary_by_root ON run_summaries(root_id, updated_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS summary_by_status ON run_summaries(status);
+    CREATE TABLE IF NOT EXISTS project_experiences (
+      id TEXT PRIMARY KEY, project_id TEXT NOT NULL, iteration_id TEXT, fingerprint TEXT NOT NULL,
+      updated_at TEXT NOT NULL, json TEXT NOT NULL, UNIQUE(project_id, fingerprint)
+    );
+    CREATE INDEX IF NOT EXISTS experiences_by_project ON project_experiences(project_id, updated_at DESC, id);
+    CREATE TABLE IF NOT EXISTS project_experience_feedback (
+      experience_id TEXT NOT NULL REFERENCES project_experiences(id) ON DELETE CASCADE,
+      run_id TEXT NOT NULL REFERENCES runs(id), revision INTEGER NOT NULL, value TEXT NOT NULL,
+      PRIMARY KEY(experience_id, run_id, revision)
+    );
   `)
   if (!store.db.prepare('SELECT 1 FROM settings WHERE key = ?').get('seed-v1')) {
     store.transaction(() => {

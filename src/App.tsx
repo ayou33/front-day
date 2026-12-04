@@ -20,6 +20,7 @@ const PlansView = lazy(() => import('./plans/PlansView.tsx').then(module => ({ d
 const PreferencesView = lazy(() => import('./preferences/PreferencesView.tsx').then(module => ({ default: module.PreferencesView })))
 const RunView = lazy(() => import('./run/RunView.tsx').then(module => ({ default: module.RunView })))
 const TaskHistory = lazy(() => import('./tasks/TaskHistory.tsx').then(module => ({ default: module.TaskHistory })))
+const ExperiencesView = lazy(() => import('./catalog/ExperiencesView.tsx').then(module => ({ default: module.ExperiencesView })))
 const HelpView = lazy(() => import('./HelpView.tsx').then(module => ({ default: module.HelpView })))
 const TaskDialog = lazy(() => import('./tasks/TaskDialog.tsx').then(module => ({ default: module.TaskDialog })))
 const ContinueTaskDialog = lazy(() => import('./tasks/TaskDialog.tsx').then(module => ({ default: module.ContinueTaskDialog })))
@@ -119,6 +120,7 @@ export function App() {
           {route.page === 'projects' && <ProjectsView catalog={catalog} refresh={refresh} projectId={route.id} iterationId={route.iterationId} focusElements={route.focusElements} select={(id, iterationId) => go('projects', id, iterationId)}
             startTask={(project, iteration) => void newTask(project, iteration)} runs={runs} openRun={openRun} />}
           {route.page === 'plans' && <PlansView key={preferences.dataDirectory} onChange={() => void refreshPlans().catch(() => {})} />}
+          {route.page === 'experiences' && <ExperiencesView key={preferences.dataDirectory} catalog={catalog} taskRunning={running} />}
           {route.page === 'runs' && <>
             {route.id && <RunView key={`${route.id}-${runVersion}`} id={route.id} followOutput={preferences.followOutput} setArchived={setArchived} onContinue={continueTask} onEdit={editTask} optimizer={catalog.promptOptimizer} catalog={catalog}
               focusTurn={route.turn} executionFocus={route.executionFocus} focusOverview={route.focusOverview} focusInteraction={route.interaction}

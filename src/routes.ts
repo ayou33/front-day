@@ -1,8 +1,9 @@
-import { Activity, Cable, CalendarRange, Folder, GitFork, KeyRound, LifeBuoy, Settings } from 'lucide-react'
+import { Activity, BookOpen, Cable, CalendarRange, Folder, GitFork, KeyRound, LifeBuoy, Settings } from 'lucide-react'
 
 export const pages = {
   projects: { label: '项目', icon: Folder },
   runs: { label: '任务记录', icon: Activity },
+  experiences: { label: '经验与学习', icon: BookOpen },
   plans: { label: '计划', icon: CalendarRange },
   settings: { label: '引擎与 API', icon: Cable },
   templates: { label: '流水线模板', icon: GitFork },

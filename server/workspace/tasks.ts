@@ -4,6 +4,7 @@ import { hasHiddenGuides } from '../../shared/agent-guides.ts'
 import { splitHandoff } from '../../shared/continuations.ts'
 import { excerpt } from '../run/continuation-context.ts'
 import { HttpError } from '../errors.ts'
+import { hasLocalExperienceContext } from '../project-experiences.ts'
 import type { Store } from '../storage/index.ts'
 import { workspaceGuideScope } from './context.ts'
 import type { workspaceContext } from './context.ts'
@@ -62,7 +63,7 @@ function attemptResult(attempt: Attempt, hideGuideDerivedText: boolean) {
 }
 
 function hiddenGuides(run: Run, context: Workspace) {
-  return hasHiddenGuides(run, workspaceGuideScope(run, [...run.resources, ...context.resources], context))
+  return hasLocalExperienceContext(run) || hasHiddenGuides(run, workspaceGuideScope(run, [...run.resources, ...context.resources], context))
 }
 
 function stageResults(run: Run, hideGuideDerivedText: boolean) {

@@ -11,6 +11,7 @@ import { createDesktopNotifier } from './desktop-notifications.ts'
 import { TaskNotificationDelivery } from './task-notification-delivery.ts'
 import { Workflow } from './run/workflow.ts'
 import { serveWorkspaceMcp } from './workspace/mcp.ts'
+import { ExperienceLearning } from './experience-learning.ts'
 import { AutomaticWorkspaceMcp } from './workspace/mcp-setup.ts'
 import { workspaceAuthorized } from './workspace/sharing.ts'
 import { HttpError, errorMessage } from './errors.ts'
@@ -43,6 +44,7 @@ let switchingDirectory = false
 let pendingWrites = 0
 let closing = false
 const eventStreams = new Set<ServerResponse>()
+const experienceLearning = new ExperienceLearning(() => store, () => switchingDirectory || closing || workflow.hasWork())
 const port = Number(process.env.FRONT_DAY_PORT ?? '4317')
 let desktopNoticeQueue = Promise.resolve()
 const desktopNotification = createDesktopNotifier()
@@ -76,7 +78,7 @@ async function refreshWorkspaceMcp(background = false) {
 
 const apiDeps: ApiDeps = {
   root, store: () => store, workflow: () => workflow,
-  automaticMcp, taskNotifications, eventStreams, refreshWorkspaceMcp, workbenchOrigin,
+  automaticMcp, taskNotifications, eventStreams, refreshWorkspaceMcp, workbenchOrigin, experienceLearning,
 }
 
 async function updatePreferences(next: Preferences) {
@@ -93,6 +95,7 @@ async function updatePreferences(next: Preferences) {
   try {
     const directory = await projectDirectory(next.dataDirectory)
     await workflow.waitForCleanup()
+    await experienceLearning.pause()
     if (closing) throw new HttpError(409, '服务正在退出')
     if (withinDirectory(dist, directory)) throw new HttpError(400, '请选择构建输出目录之外的位置')
     const updated = { ...next, dataDirectory: directory }
@@ -172,6 +175,7 @@ server.once('error', error => { console.error(`启动失败 · ${errorMessage(er
 server.listen(port, '127.0.0.1', () => {
   workflow.recover()
   try { automaticMcp.start(workbenchOrigin()) }
+  experienceLearning.start()
   catch (error) { console.error(`MCP 本机连接配置不可用 · ${errorMessage(error)}`) }
   void refreshWorkspaceMcp()
   workspaceScan = setInterval(() => { if (!switchingDirectory && !closing) void refreshWorkspaceMcp(true) }, 5000)
@@ -207,6 +211,7 @@ async function shutdown() {
   server.closeAllConnections()
   await vite?.close()
   store.close()
+  await experienceLearning.close()
 }
 
 process.on('SIGINT', () => { void shutdown() })

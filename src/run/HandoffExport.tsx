@@ -61,13 +61,13 @@ function HandoffExportDialog({ runId, close }: { runId: string; close: () => voi
         setNext(event.target.value)
         setCopyStatus('')
       }} /></Field>
-      {!!data?.sensitiveCount && <Check checked={includeSensitive} onChange={checked => {
+      {!!(data?.sensitiveCount || data?.privateExecution) && <Check checked={includeSensitive} onChange={checked => {
         if (loading) return
         setLoading(true)
         setError('')
         setCopyStatus('')
         setIncludeSensitive(checked)
-      }}>包含标记为敏感的要素内容（{data.sensitiveCount} 项）</Check>}
+      }}>包含{[data.sensitiveCount && `敏感要素内容（${data.sensitiveCount} 项）`, data.privateExecution && '可能包含项目经验的执行产出'].filter(Boolean).join('及')}</Check>}
       {loading ? <p className="caption" role="status">正在整理交接文档…</p> : data && <>
         <p className="caption">已索引 {data.elementCount} 项要素。在线资料保留原链接，文件按路径引用。</p>
         <Field label="Markdown 预览"><textarea className="mono" rows={12} readOnly value={markdown} /></Field>

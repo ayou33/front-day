@@ -1,18 +1,21 @@
 import { legacyIterationElements, projectFields, taskElements, taskFields } from '../../shared/context.ts'
-import { canEditTask, isApiExecutor } from '../../shared/contracts.ts'
+import { canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import type { Catalog, ContextDifference, Run } from '../../shared/contracts.ts'
 import type { Handoff } from '../../shared/continuations.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
+import type { AppliedExperience } from '../../shared/project-experiences.ts'
 import { AgentPrompt } from './AgentPrompt.tsx'
 import { RichTextContent } from '../rich-text/RichTextContent.tsx'
 import { taskGoalValue } from '../tasks/task-goal.ts'
 import { ContextScope } from '../tasks/ContextScope.tsx'
 import { HandoffSummary } from './Transcript.tsx'
+import { AppliedExperiences } from './RunExperiences.tsx'
 
-export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, optimizer, onSaved, difference, catalog }: {
+export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, optimizer, onSaved, difference, catalog, experiences }: {
   run: Run; stageIndex: number; sentPrompt: string; handoff?: Handoff; historical: boolean; optimizer?: PromptOptimizerSettings; onSaved: (run: Run) => void
   difference?: ContextDifference
   catalog: Catalog
+  experiences?: AppliedExperience[]
 }) {
   const editable = !historical && canEditTask(run)
     && !catalog.iterations.some(iteration => iteration.id === run.iteration?.id && iteration.archivedAt)
@@ -54,6 +57,7 @@ export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, o
         项目指引: run.savedContext.project.agentGuide, 迭代说明: run.savedContext.iteration?.description,
         迭代指引: run.savedContext.iteration?.agentGuide, 要素: run.savedContext.resources.map(({ name, value, prompt }) => ({ name, value, prompt })) }, null, 2)}</pre>
     </div></details>}
+    {!!experiences?.length && <AppliedExperiences runId={run.id} entries={experiences} allowFeedback={terminalStatuses.has(run.status)} />}
     {sentPrompt && <details className="event-item" open={historical || undefined}><summary>本次发送给 Agent 的提示词</summary><pre>{sentPrompt}</pre></details>}
     {handoff && <HandoffSummary handoff={handoff} />}
     {!sentPrompt && (run.stages[stageIndex]?.engine

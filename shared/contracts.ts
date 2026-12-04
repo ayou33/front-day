@@ -62,6 +62,8 @@ export type Attempt = {
   sessionId?: string; error?: string; test?: TestResult; analysisError?: string
   handoff?: Handoff; contextStamps?: ContextStamp[]; historyChars?: number; contextMode?: 'resume' | 'handoff' | 'fork'
   acceptance?: Acceptance; apiMetrics?: ApiMetrics; fileChanges?: AttemptFileChanges
+  projectExperiences?: import('./project-experiences.ts').AppliedExperience[]
+  localExperienceContext?: true
 }
 export type Interaction = {
   id: string; type: 'approval' | 'question' | 'form'; title: string; detail: string
@@ -73,7 +75,7 @@ export type Interaction = {
 }
 export type StageSnapshot = Stage & { engine: Executor | null; resourceIds: string[]; promptOverride?: string; projectTest?: boolean }
 export type AgentPromptPreview = { text: string; edited: boolean }
-export type HandoffExport = { heading: string; body: string; filename: string; elementCount: number; sensitiveCount: number }
+export type HandoffExport = { heading: string; body: string; filename: string; elementCount: number; sensitiveCount: number; privateExecution?: boolean }
 export type ContextSnapshot = Pick<Run, 'project' | 'iteration' | 'resources' | 'accounts' | 'stages'>
 export type ContextDifference = {
   changes: { label: string; kind: 'added' | 'removed' | 'updated'; before?: string; after?: string }[]

@@ -7,6 +7,7 @@ import { taskFields, taskTypeLabel } from '../../shared/context.ts'
 import { splitHandoff } from '../../shared/continuations.ts'
 import { applyApiRestrictions, sharing } from '../../shared/task-context.ts'
 import { projectEntries } from './continuation-context.ts'
+import { hasLocalExperienceContext } from '../project-experiences.ts'
 import { webUrl } from '../resources/index.ts'
 
 const git = promisify(execFile)
@@ -58,10 +59,11 @@ async function gitInfo(directory: string) {
   return [branch && `- **导出时的工作区分支** ${label(branch)}`, commit && `- **导出时的工作区提交** ${label(commit)}`]
 }
 
-function execution(run: Run) {
+function execution(run: Run, privateOutput: boolean) {
   const stages = run.stages.flatMap((stage, index) => {
     const attempt = run.attempts[index]?.at(-1)
     if (!attempt) return []
+    if (privateOutput) return [`### ${label(stage.name)} · 第 ${attempt.number} 次尝试\n\n- **状态** ${attemptLabels[attempt.status]}\n- 阶段产出可能包含本机项目经验。`]
     const { text, handoff } = splitHandoff(attempt.output ?? '')
     const summary = attempt.handoff ?? handoff
     const workspace = attempt.fileChanges
@@ -130,15 +132,17 @@ export async function buildHandoffExport(run: Run, context: ContextSnapshot, sou
   const texts = entries.flatMap(({ resource, number, sensitive }) => (includeSensitive || !sensitive) && resource.kind === 'text'
     ? [`### ${number}. ${label(resource.name)}\n\n${literal(resource.value)}`] : []).join('\n\n')
   const filename = run.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').slice(0, 60).replace(/[. ]+$/, '') || '任务'
+  const privateExecution = hasLocalExperienceContext(run)
   return {
     heading: `# ${label(run.title)}`,
     filename: `${filename}-交接.md`,
     elementCount: entries.length,
     sensitiveCount: entries.filter(entry => entry.sensitive).length,
+    ...(privateExecution && { privateExecution }),
     body: [
       intro,
       section('## 任务目标', goal),
-      section('## 执行进度', execution(run)),
+      section('## 执行进度', execution(run, !includeSensitive && privateExecution)),
       section('## 项目与迭代背景', contextText),
       section(`## 要素索引（${entries.length} 项）`, index || '当前范围内暂无要素。'),
       section('## 文本要素全文', texts),

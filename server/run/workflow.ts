@@ -28,6 +28,7 @@ import { workspaceIteration } from '../workspace/sharing.ts'
 
 import { contextDifference as storeContextDifference, contextSnapshot, latestContext, planRun, requireEditableRun as storeEditableRun, requireRun as storeRun, requireUnarchivedRun as storeUnarchivedRun, taskIteration as storeTaskIteration } from './workflow-plan.ts'
 import { effectiveApiRun, preparePrompts, readRunContext } from './workflow-context.ts'
+import { hasLocalExperienceContext } from '../project-experiences.ts'
 
 type Followup = { text: string; seq: number; delivered: Promise<boolean> }
 type Control = {
@@ -474,7 +475,7 @@ export class Workflow {
     }
     const executable = isApiExecutor(engine) ? undefined : await findExecutable(engine)
     if (!isApiExecutor(engine) && !executable) throw new Error(`未找到 ${engine.name} 的本地 CLI，请检查引擎设置`)
-    const { freshPrompt, resumePrompt, useResume, parent, source, fork, history, entries, shareHandoff } = await preparePrompts(this.store, this.origin, run, stage, abort.signal, testLogs)
+    const { freshPrompt, resumePrompt, useResume, parent, source, fork, history, entries, shareHandoff, experiences } = await preparePrompts(this.store, this.origin, run, stage, abort.signal, testLogs)
     this.store.append(run, 'system', isApiExecutor(engine) ? '连接 API' : '连接 Agent', { text: engine.name })
     const hooks: EngineHooks = {
       emit: (kind, name, data) => {
@@ -539,6 +540,10 @@ export class Workflow {
     attempt.contextMode = parent ? resumed ? fork ? 'fork' : 'resume' : 'handoff' : undefined
     const prompt = (!stage.promptOverride && resumed && resumePrompt) || freshPrompt(parent, shareHandoff)
     attempt.historyChars = (attempt.historyChars ?? 0) + prompt.length + (resumed ? history : 0)
+    if (!isApiExecutor(engine)) {
+      if (experiences.length) attempt.projectExperiences = experiences
+      if (experiences.length || hasLocalExperienceContext(run) || (parent && hasLocalExperienceContext(parent))) attempt.localExperienceContext = true
+    }
     this.save(run)
     this.store.append(run, 'input', run.goal ? '发送给 Agent 的任务上下文' : '阶段输入', { text: prompt })
     const output = await this.promptTurn(control, attempt, prompt, run.goal || run.title)

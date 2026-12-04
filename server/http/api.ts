@@ -8,11 +8,15 @@ import { accountWriteSchema, agentGuideWriteSchema, agentPromptWriteSchema, conf
 import { localPlanDate, pastPlanDateError } from '../../shared/plans.ts'
 import { approvalModes } from '../../shared/engines.ts'
 import { modelApiId } from '../../shared/prompt-optimizer.ts'
+import { experienceFeedbackSchema, experienceOriginSchema, experienceRuleSchema, experienceSettingsSchema, experienceUpdateSchema } from '../../shared/project-experience-schemas.ts'
 import { browseDirectories } from '../directories.ts'
 import { inspectEngine, localEngines } from '../executors/local/connections.ts'
 import { HttpError } from '../errors.ts'
 import { normalizeGuideFile } from '../resources/guide-files.ts'
 import { generateLocalText } from '../prompts/local.ts'
+import { deleteExperience, draftFromSource, experienceProject, experienceSources, experienceTurns, feedbackForRun, listProjectExperiences, saveExperienceFeedback, scanProjectExperiences, submitExperiences, suggestExperience, updateExperience } from '../project-experiences.ts'
+import { experienceGenerator, experienceSettings, saveExperienceSettings } from '../experience-learning.ts'
+import type { ExperienceLearning } from '../experience-learning.ts'
 import { agentPromptOptimizerSchema, generateModelText, inspectModelApi, modelApiProviderSchema, modelApiSettingsSchema, optimizeAgentPrompt, optimizePrompt, optimizerInputSchema, optimizerSettingsSchema } from '../executors/api/model.ts'
 import type { TextGenerator } from '../executors/api/model.ts'
 import { accountOrigin, localPath, projectDirectory, webUrl } from '../resources/index.ts'
@@ -34,6 +38,7 @@ export type ApiDeps = {
   eventStreams: Set<ServerResponse>
   refreshWorkspaceMcp: (background?: boolean) => Promise<void>
   workbenchOrigin: () => string
+  experienceLearning?: ExperienceLearning
 }
 
 function configuredOptimizer(store: Store, expectedExecutorId?: string): TextGenerator {
@@ -130,6 +135,37 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     if (req.method === 'POST') {
       const input = optimizerInputSchema.parse(await json(req))
       return send(res, await optimizePrompt(configuredOptimizer(store, input.executorId), input))
+    }
+  }
+  if (section === 'project-experiences' && id && !requestId) {
+    if (!action && req.method === 'GET') return send(res, listProjectExperiences(store, id))
+    if (action === 'scan' && req.method === 'POST') {
+      experienceProject(store, id, true)
+      const { engineId } = z.object({ engineId: z.string().min(1).max(100) }).parse(await json(req))
+      const engine = store.getConfig('engines', engineId)
+      if (!engine) throw new HttpError(404, '找不到选中的本机引擎')
+      const excludedEnv = store.listConfig('accounts').map(account => account.secretEnv)
+      return send(res, await scanProjectExperiences(store, id, (input, instructions) => generateLocalText(engine, excludedEnv, input, instructions)))
+    }
+    if (action && req.method === 'PUT') return send(res, updateExperience(store, id, action, experienceUpdateSchema.parse(await json(req))))
+  }
+  if (section === 'experiences' && !action) {
+    if (!id && req.method === 'GET') return send(res, listProjectExperiences(store))
+    if (id === 'scan' && req.method === 'POST' && deps.experienceLearning) {
+      return send(res, await deps.experienceLearning.runNow(store))
+    }
+    if (id === 'settings') {
+      if (req.method === 'GET') return send(res, { settings: experienceSettings(store), scan: deps.experienceLearning?.status(store) ?? { running: false } })
+      if (req.method === 'PUT') {
+        const settings = await saveExperienceSettings(store, experienceSettingsSchema.parse(await json(req)))
+        deps.experienceLearning?.configurationChanged()
+        return send(res, settings)
+      }
+    } else if (id && req.method === 'PUT') {
+      return send(res, updateExperience(store, undefined, z.uuid().parse(id), experienceUpdateSchema.parse(await json(req))))
+    } else if (id && req.method === 'DELETE') {
+      const { revision } = experienceUpdateSchema.pick({ revision: true }).parse(await json(req, 256))
+      return send(res, deleteExperience(store, z.uuid().parse(id), revision))
     }
   }
   if (req.method === 'GET' && section === 'directories' && parts.length === 2) {
@@ -269,6 +305,36 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     return send(res, await inspectEngine(engine, cwd, store.listConfig('accounts').map(account => account.secretEnv), project?.id))
   }
   if (section === 'runs') {
+    if (id && !requestId && action === 'experience-extraction') {
+      if (req.method === 'GET') return send(res, { turns: experienceTurns(store, id), executorId: experienceSettings(store).executorId })
+      if (req.method === 'POST') {
+        const { executorId, turn, allowExternal } = z.object({ executorId: z.string().min(1).max(100),
+          turn: experienceOriginSchema.shape.turn, allowExternal: z.boolean().optional() }).parse(await json(req))
+        const { generate, external } = experienceGenerator(store, executorId)
+        if (external && !allowExternal) throw new HttpError(409, '请确认允许将裁剪后的任务内容发送给所选厂商 API')
+        return send(res, await suggestExperience(store, id, turn, generate, external))
+      }
+      if (req.method === 'PUT') {
+        const { texts, ...origin } = experienceOriginSchema.extend({ texts: z.array(experienceRuleSchema.shape.text).min(1).max(5) }).parse(await json(req))
+        return send(res, submitExperiences(store, id, origin, texts))
+      }
+    }
+    if (id && !requestId && action === 'experience-sources') {
+      if (req.method === 'GET') return send(res, experienceSources(store, id).sources)
+      if (req.method === 'POST') {
+        const { seq, text } = z.object({ seq: z.number().int().positive().safe().optional(), text: experienceRuleSchema.shape.text }).parse(await json(req))
+        return send(res, await draftFromSource(store, { runId: id, seq }, text))
+      }
+    }
+    if (id && !requestId && action === 'experience-feedback') {
+      const run = workflow.requireUnarchivedRun(id)
+      if (req.method === 'GET') return send(res, feedbackForRun(store, id))
+      if (req.method === 'PUT') {
+        const { experienceId, revision, value } = z.object({ experienceId: z.uuid(), revision: z.number().int().positive().safe(),
+          value: experienceFeedbackSchema }).parse(await json(req))
+        return send(res, saveExperienceFeedback(store, run, experienceId, revision, value))
+      }
+    }
     if (req.method === 'GET' && !action) {
       const params = url.searchParams
       if (id === 'activity') return send(res, { active: store.hasActiveRuns() })

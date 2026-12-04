@@ -7,6 +7,7 @@ import { taskElements } from '../../shared/context.ts'
 import { applyApiRestrictions, sharing, usesProjectFiles } from '../../shared/task-context.ts'
 import { resolveGuideScope } from '../resources/guide-files.ts'
 import { HttpError, errorMessage } from '../errors.ts'
+import { hasLocalExperienceContext, matchingExperiences } from '../project-experiences.ts'
 import type { ReadLocalContext } from '../executors/api/session.ts'
 import { resolveResource, resolveResourcePage } from '../resources/index.ts'
 import type { Store } from '../storage/index.ts'
@@ -31,7 +32,7 @@ export function continuationOutputs(store: Store, run: Run, stage: StageSnapshot
   if (!parent.stages.some(item => item.kind === 'agent' && item.engine && item.engine.mode !== 'agent')) return []
   if (isApiExecutor(stage.engine)) {
     const source = effectiveApiRun(store, parent)
-    if (!usesProjectFiles(run.project, run) || !usesProjectFiles(source.project, source) || hasHiddenGuides(parent, source)
+    if (hasLocalExperienceContext(parent) || !usesProjectFiles(run.project, run) || !usesProjectFiles(source.project, source) || hasHiddenGuides(parent, source)
       || run.resources.some(resource => sharing(resource, run, stage) === 'excluded')
       || source.resources.some(resource => sharing(resource, source) === 'excluded')) return []
   }
@@ -99,9 +100,11 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
   missing.push(...guideFiles.warnings)
   if (!preview) for (const warning of guideFiles.warnings) store.append(run, 'system', '资料暂不可用', { text: warning })
   const entries = [...agentGuideEntries(run, guideFiles.versions), ...projectEntries(run)]
+  const experiences = !apiExecutor && !preview && !desktop && stage.engine && !stage.promptOverride ? matchingExperiences(store, run) : []
+  entries.push(...experiences.map(({ id, text }) => ({ id: `experience:${id}`, label: `项目经验 · ${text.slice(0, 40)}`, value: text })))
   const hiddenGuides = apiExecutor && hasHiddenGuides(snapshot, run)
-  const restricted = apiExecutor && (hiddenGuides || run.resources.some(resource => sharing(resource, run) === 'excluded'))
-  const parentHasHiddenGuides = apiExecutor && parent && hasHiddenGuides(parent, effectiveApiRun(store, parent))
+  const restricted = apiExecutor && (hiddenGuides || hasLocalExperienceContext(run) || run.resources.some(resource => sharing(resource, run) === 'excluded'))
+  const parentHasPrivateContext = apiExecutor && parent && (hasLocalExperienceContext(parent) || hasHiddenGuides(parent, effectiveApiRun(store, parent)))
   const resources = new Map(run.resources.map(resource => [resource.id, resource]))
   const ordered = stageResourceIds(stage, run).flatMap(id => resources.get(id) ?? [])
   const deferUrl = preview || !!stage.promptOverride || (!!parent && !compareContext)
@@ -171,5 +174,5 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
     origin, compareContext, preview, desktop,
     original: source?.attempt.contextStamps ?? (parent && source ? originalContext(parent, source.stage) : []),
   })
-  return { ...prompts, parent, source, fork, history, entries, shareHandoff: !restricted && !parentHasHiddenGuides }
+  return { ...prompts, parent, source, fork, history, entries, experiences, shareHandoff: !restricted && !parentHasPrivateContext }
 }

@@ -1,0 +1,318 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import type { ApiExecutor, Run } from '../shared/contracts.ts'
+import { defaultPreferences } from '../shared/preferences.ts'
+import { deleteExperience, draftFromSource, experienceSources, experienceTurns, feedbackForRun, listProjectExperiences, matchingExperiences,
+  saveExperienceFeedback, scanProjectExperiences, submitExperiences, suggestExperience, updateExperience } from '../server/project-experiences.ts'
+import { ExperienceLearning, experienceSettings, saveExperienceSettings } from '../server/experience-learning.ts'
+import { continuationOutputs, preparePrompts } from '../server/run/workflow-context.ts'
+import { stamp } from '../server/run/continuation-context.ts'
+import { Workflow } from '../server/run/workflow.ts'
+import { Store } from '../server/storage/index.ts'
+
+function fixture(t: import('node:test').TestContext) {
+  const store = new Store(':memory:')
+  const origin = () => 'http://127.0.0.1:4317'
+  const workflow = new Workflow(store, () => defaultPreferences, origin)
+  t.after(async () => { await workflow.close(); store.close() })
+  const project = store.saveConfig('projects', { name: '示例', directory: process.cwd(), description: '', testCommand: null,
+    agentGuide: { text: '修改功能后更新应用内帮助', mode: 'with-elements', share: 'shared' } })
+  const iteration = store.saveIteration({ projectId: project.id, name: '本期', description: '' })
+  const engine = store.saveConfig('engines', { name: '本地引擎', provider: 'codex', executable: '', model: '', mode: 'ask' })
+  async function completed(goal: string, input: Partial<Parameters<Workflow['dispatch']>[0]> = {}) {
+    const run = await workflow.dispatch({ requestId: randomUUID(), projectId: project.id, engineId: engine.id,
+      taskType: 'feature', goal, brief: '', start: false, ...input })
+    run.started = true
+    run.status = 'succeeded'
+    run.attempts = [[{ number: 1, status: 'succeeded', startedAt: run.createdAt, output: '执行产出', sessionId: randomUUID() }]]
+    store.saveRun(run)
+    return run
+  }
+  function correction(run: Run, text: string) {
+    const turn = store.append(run, 'turn', 'started', { text: run.goal })
+    return store.append(run, 'turn', 'supplement', { turn: turn.seq, text })
+  }
+  return { store, origin, workflow, project, iteration, completed, correction }
+}
+
+test('手工提炼保留已送达的来源，人工确认后匹配范围，停用后保留历史和反馈', async t => {
+  const { store, project, iteration, completed, correction } = fixture(t)
+  const run = await completed('新增功能入口', { iterationId: iteration.id })
+  store.append(run, 'input', '补充消息', { text: '还未送达的引导' })
+  const { seq } = correction(run, '修改功能后更新应用内帮助')
+  assert.deepEqual(experienceSources(store, run.id).sources.map(item => item.seq), [seq])
+  assert.equal((await draftFromSource(store, { runId: run.id, seq }, '修改功能后更新应用内帮助')).created, 1)
+  assert.equal((await draftFromSource(store, { runId: run.id, seq }, '修改功能后更新应用内帮助')).created, 0)
+  const [draft] = listProjectExperiences(store, project.id)
+  assert.equal(draft.status, 'pending')
+  assert.equal(draft.iterationId, iteration.id)
+  assert.match(draft.guideNote!, /项目指引已包含/)
+  assert.deepEqual(matchingExperiences(store, run), [])
+
+  updateExperience(store, project.id, draft.id, { ...draft, status: 'active' })
+  assert.throws(() => updateExperience(store, project.id, draft.id, { ...draft, status: 'disabled' }), /经验已变更/)
+  assert.deepEqual(matchingExperiences(store, { ...run, taskType: 'other' }), [])
+  assert.deepEqual(matchingExperiences(store, { ...run, iteration: undefined }), [])
+  const [applied] = matchingExperiences(store, run)
+  assert.equal(applied.id, draft.id)
+  assert.throws(() => saveExperienceFeedback(store, run, applied.id, applied.revision, 'helpful'), /未使用此版本/)
+  run.attempts[0][0].projectExperiences = [applied]
+  store.saveRun(run)
+  saveExperienceFeedback(store, run, applied.id, applied.revision, 'helpful')
+  saveExperienceFeedback(store, run, applied.id, applied.revision, 'inapplicable')
+  assert.equal(feedbackForRun(store, run.id)[`${applied.id}:${applied.revision}`], 'inapplicable')
+  updateExperience(store, project.id, draft.id, { ...draft, revision: applied.revision, status: 'disabled' })
+  assert.deepEqual(matchingExperiences(store, run), [])
+  assert.equal(store.getRun(run.id)!.attempts[0][0].projectExperiences?.[0].text, draft.text)
+  assert.deepEqual(listProjectExperiences(store, project.id)[0].feedback, { helpful: 0, inapplicable: 1 })
+})
+
+test('扫描要求来自独立续改链的真实引用并去重', async t => {
+  const { store, project, completed, correction } = fixture(t)
+  const root = await completed('创建入口 A')
+  correction(root, '入口变更需要更新说明')
+  const child = await completed('记得同步说明页', { continuation: { parentId: root.id, mode: 'handoff' } })
+  assert.equal(store.runRootId(child.id), root.id)
+  assert.deepEqual(await scanProjectExperiences(store, project.id, async () => assert.fail('同一条链不足以调用引擎')),
+    { created: 0, enoughEvidence: false })
+  const other = await completed('创建入口 B')
+  correction(other, '也要同步说明页')
+  const generate = async (input: string, instructions: string) => {
+    assert.match(instructions, /适用于一类问题的规则/)
+    assert.match(instructions, /正文已经归纳为一类问题/)
+    const { evidence } = JSON.parse(input) as { evidence: { rootId: string; index: number }[] }
+    const same = evidence.filter(item => item.rootId === root.id).map(item => item.index)
+    const distinct = [same[0], evidence.find(item => item.rootId === other.id)!.index]
+    return JSON.stringify([{ text: '同会话的建议', evidence: same }, { text: '未知来源', evidence: [0, 999] },
+      { text: '功能入口变化时同步说明页', evidence: distinct }])
+  }
+  assert.deepEqual(await scanProjectExperiences(store, project.id, generate), { created: 1, enoughEvidence: true })
+  assert.deepEqual(await scanProjectExperiences(store, project.id, generate), { created: 0, enoughEvidence: true })
+  const [item] = listProjectExperiences(store, project.id)
+  assert.equal(item.status, 'pending')
+  assert.equal(new Set(item.sources.map(source => source.rootId)).size, 2)
+})
+
+test('删除只允许当前版本的非启用经验，并保留任务当时使用的正文', async t => {
+  const { store, project, completed, correction } = fixture(t)
+  const run = await completed('核对使用记录')
+  const { seq } = correction(run, '记录验收结果')
+  for (const status of ['pending', 'dismissed', 'disabled'] as const) {
+    await draftFromSource(store, { runId: run.id, seq }, `验证 ${status} 的历史记录`)
+    let [item] = listProjectExperiences(store, project.id)
+    if (status === 'disabled') {
+      updateExperience(store, project.id, item.id, { ...item, status: 'active' })
+      item = listProjectExperiences(store, project.id)[0]
+      assert.throws(() => deleteExperience(store, item.id, item.revision), /先停用/)
+      const [applied] = matchingExperiences(store, run)
+      run.attempts[0][0].projectExperiences = [applied]
+      store.saveRun(run)
+      saveExperienceFeedback(store, run, item.id, applied.revision, 'helpful')
+    }
+    if (status !== 'pending') updateExperience(store, project.id, item.id, { ...item, status })
+    const [current] = listProjectExperiences(store, project.id)
+    assert.throws(() => deleteExperience(store, current.id, current.revision + 1), /经验已变更/)
+    assert.deepEqual(deleteExperience(store, current.id, current.revision), { ok: true })
+    assert.deepEqual(listProjectExperiences(store, project.id), [])
+  }
+  assert.equal(store.getRun(run.id)?.attempts[0][0].projectExperiences?.[0].text, '验证 disabled 的历史记录')
+})
+
+test('经验进入本机默认执行提示词，停用通知续改会话，外发交接默认隐藏相关产出', async t => {
+  const { store, origin, workflow, project, completed, correction } = fixture(t)
+  const run = await completed('确认示例流程')
+  const text = '记得同步项目验收说明'
+  const { seq } = correction(run, text)
+  await draftFromSource(store, { runId: run.id, seq }, text)
+  const [draft] = listProjectExperiences(store, project.id)
+  updateExperience(store, project.id, draft.id, { ...draft, status: 'active' })
+  const stage = run.stages[0]
+  const prepare = (entry: typeof stage, preview = false) => preparePrompts(store, origin, run, entry, AbortSignal.timeout(1000), undefined, preview)
+  const local = await prepare(stage)
+  assert.match(local.freshPrompt(), /已确认的项目经验[\s\S]*记得同步项目验收说明/)
+  assert.equal(local.experiences.length, 1)
+  assert.doesNotMatch((await prepare(stage, true)).freshPrompt(), /记得同步项目验收说明/)
+  assert.equal((await prepare({ ...stage, promptOverride: '自定义正文' })).freshPrompt(), '自定义正文')
+
+  run.attempts[0][0].projectExperiences = local.experiences
+  run.attempts[0][0].localExperienceContext = true
+  run.attempts[0][0].contextStamps = local.entries.map(stamp)
+  run.attempts[0][0].output = `执行产出：${text}`
+  store.saveRun(run)
+  const api = { ...stage, engine: { kind: 'api', mode: 'ask' } as ApiExecutor }
+  assert.doesNotMatch((await prepare(api)).freshPrompt(), /记得同步项目验收说明/)
+  assert.deepEqual(continuationOutputs(store, run, api, run), [])
+  assert.doesNotMatch((await workflow.handoffExport(run.id, false)).body, /执行产出：记得同步项目验收说明/)
+  assert.match((await workflow.handoffExport(run.id, true)).body, /执行产出：记得同步项目验收说明/)
+
+  updateExperience(store, project.id, draft.id, { ...draft, revision: local.experiences[0].revision, status: 'disabled' })
+  const continuation = await completed('继续核对流程', { continuation: { parentId: run.id, mode: 'resume' } })
+  const next = await preparePrompts(store, origin, continuation, continuation.stages[0], AbortSignal.timeout(1000))
+  assert.equal(next.useResume, true)
+  assert.match(next.resumePrompt!, /已移除或当前不可用的旧上下文\n项目经验/)
+  assert.deepEqual(next.experiences, [])
+})
+
+test('后台增量扫描自动启用明确的本地规则，跨项目建议需确认', async t => {
+  const { store, project, completed, correction } = fixture(t)
+  const other = store.saveConfig('projects', { name: '另一个项目', directory: process.cwd(), description: '', testCommand: null })
+  for (const projectId of [project.id, other.id]) {
+    for (const goal of ['任务 A', '任务 B']) {
+      const run = await completed(goal, { projectId })
+      correction(run, '完成后核对操作入口')
+      run.updatedAt = new Date(Date.now() - 1000).toISOString()
+      store.saveSummary(run)
+    }
+  }
+  const defaults = experienceSettings(store)
+  assert.equal(defaults.enabled, false)
+  await assert.rejects(saveExperienceSettings(store, { ...defaults, enabled: true, projects: [{ projectId: project.id, allowApi: false }] }), /执行器不可用/)
+  const settings = { ...defaults, enabled: true, executorId: 'fixture', projects: [project, other].map(item => ({ projectId: item.id, allowApi: false })) }
+  store.db.prepare('INSERT INTO settings VALUES (?, ?)').run('experience-learning', JSON.stringify(settings))
+  const rule = '完成后核对操作入口'
+  let calls = 0
+  let busy = true
+  const learning = new ExperienceLearning(() => store, () => busy, () => ({ external: false, generate: async () => {
+    ++calls
+    return JSON.stringify([{ text: rule, evidence: [0, 1], assessment: 'reusable' },
+      { text: '有冲突的规则', evidence: [0, 1], assessment: 'conflict' }])
+  } }))
+  await learning.tick()
+  assert.equal(calls, 0)
+  busy = false
+  await learning.tick()
+  assert.equal(calls, 2)
+  const candidates = listProjectExperiences(store)
+  assert.equal(candidates.filter(item => item.projectId && item.text === rule && item.status === 'active').length, 2)
+  assert.equal(candidates.find(item => !item.projectId && item.text === rule)?.status, 'pending')
+  assert.equal(candidates.filter(item => item.text === '有冲突的规则' && item.status === 'pending').length, 2)
+  assert.ok(learning.status(store).lastScan)
+  store.db.prepare('DELETE FROM settings WHERE key = ?').run('experience-learning-status')
+  await learning.tick()
+  assert.equal(calls, 2, '游标已持久化，下一次检查没有新任务时不调用执行器')
+  await saveExperienceSettings(store, { ...settings, enabled: false })
+  const task = await completed('新任务')
+  assert.ok(matchingExperiences(store, task).some(item => item.text === rule))
+  await learning.close()
+})
+
+test('手动从指定轮次提炼跨项目经验，反馈仅抑制对应项目和任务类型，修改正文开始新版本', async t => {
+  const { store, project, completed, correction } = fixture(t)
+  const other = store.saveConfig('projects', { name: '另一个项目', directory: process.cwd(), description: '', testCommand: null })
+  const source = await completed('第一项任务')
+  correction(source, '第一轮要求')
+  const { turn } = experienceSources(store, source.id).sources[0]
+  const turnId = `${source.id}-${turn}`
+  const text = '补上使用说明'
+  assert.deepEqual(await suggestExperience(store, source.id, turnId, async (input, instructions) => {
+    assert.match(instructions, /具体页面名.*留在来源记录里/)
+    assert.match(instructions, /保留对复用有用的组件类型和验证方法/)
+    const payload = JSON.parse(input)
+    assert.equal(payload.turns.length, 1)
+    assert.deepEqual(payload.turns[0].supplements, ['第一轮要求'])
+    assert.equal(payload.goal, undefined)
+    return JSON.stringify([text])
+  }, false), [text])
+  assert.equal(submitExperiences(store, source.id, { turn: turnId, scope: 'global', taskType: 'feature' }, [text]).created, 1)
+  await assert.rejects(suggestExperience(store, source.id, 'unknown-turn', async () => '[]', false), /找不到当前会话的该轮次/)
+
+  const a = await completed('项目甲使用')
+  const b = await completed('项目乙第一次使用', { projectId: other.id })
+  const c = await completed('项目乙第二次使用', { projectId: other.id })
+  const [applied] = matchingExperiences(store, b)
+  assert.equal(applied.text, text)
+  for (const run of [b, c]) {
+    run.attempts[0][0].projectExperiences = [applied]
+    store.saveRun(run)
+    saveExperienceFeedback(store, run, applied.id, applied.revision, 'inapplicable')
+    if (run === b) assert.equal(matchingExperiences(store, c)[0].id, applied.id)
+  }
+  assert.equal(matchingExperiences(store, a)[0].id, applied.id)
+  assert.deepEqual(matchingExperiences(store, c), [])
+  const [shared] = listProjectExperiences(store)
+  assert.equal(shared.projectId, '')
+  assert.equal(shared.sources[0].turn, turn)
+  updateExperience(store, undefined, shared.id, { ...shared, text: '补上当前功能的使用说明' })
+  assert.notEqual(matchingExperiences(store, c)[0]?.revision, applied.revision)
+  assert.deepEqual(listProjectExperiences(store, project.id), [])
+})
+
+test('提炼范围枚举同会话续改中的历史轮次，来源链接指向原任务', async t => {
+  const { store, completed, correction, project } = fixture(t)
+  const first = await completed('初次需求')
+  correction(first, '第一轮纠正')
+  const firstTurn = experienceTurns(store, first.id)[0].id
+  const current = await completed('继续修改', { continuation: { parentId: first.id, mode: 'resume' } })
+  Object.assign(current.attempts[0][0], { contextMode: 'resume', sessionId: first.attempts[0][0].sessionId })
+  store.saveRun(current)
+  correction(current, '续改的补充')
+  const separate = await completed('独立会话', { continuation: { parentId: first.id, mode: 'handoff' } })
+  correction(separate, '独立会话纠正')
+  const separateTurn = experienceTurns(store, separate.id)[0].id
+
+  const turns = experienceTurns(store, current.id)
+  assert.deepEqual(turns.map(item => item.label), ['初次需求', '继续修改'])
+  assert.deepEqual(experienceTurns(store, first.id), turns)
+  assert.equal(turns[0].id, firstTurn)
+  await assert.rejects(suggestExperience(store, current.id, separateTurn, async () => '[]', false), /找不到当前会话的该轮次/)
+  await suggestExperience(store, current.id, firstTurn, async input => {
+    const material = JSON.parse(input)
+    assert.equal(material.turns[0].input, '初次需求')
+    assert.deepEqual(material.turns[0].supplements, ['第一轮纠正'])
+    return '[]'
+  }, false)
+  await suggestExperience(store, current.id, undefined, async input => {
+    assert.deepEqual(JSON.parse(input).turns.map((turn: { input: string }) => turn.input), ['继续修改'])
+    return '[]'
+  }, false)
+  submitExperiences(store, current.id, { turn: firstTurn, scope: 'project' }, ['优先核对用户纠正'])
+  const [item] = listProjectExperiences(store, project.id)
+  assert.equal(item.sources[0].runId, first.id)
+  assert.equal(item.sources[0].turnId, firstTurn)
+})
+
+test('执行使用已保存的扫描配置，并与自动总结共享增量进度', async t => {
+  const { store, project, iteration, completed, correction } = fixture(t)
+  let finish!: (result: string) => void
+  const generation = new Promise<string>(resolve => { finish = resolve })
+  const calls: string[] = []
+  let taskRunning = false
+  const learning = new ExperienceLearning(() => store, () => taskRunning, (_store, executorId) => ({ external: false, generate: async input => {
+    calls.push(executorId)
+    assert.ok(JSON.parse(input).evidence.every((item: { iterationId?: string }) => item.iterationId === iteration.id))
+    return generation
+  } }))
+  const defaults = experienceSettings(store)
+  assert.throws(() => learning.runNow(store), /请先保存默认执行器和扫描范围/)
+  const settings = { ...defaults, executorId: 'saved-fixture', lookbackDays: 7, projects: [{ projectId: project.id, iterationId: iteration.id, allowApi: false }] }
+  await saveExperienceSettings(store, settings)
+  for (const goal of ['任务 A', '任务 B']) {
+    const run = await completed(goal, { iterationId: iteration.id })
+    correction(run, '核对验收记录')
+    run.updatedAt = new Date(Date.now() - 1000).toISOString()
+    store.saveSummary(run)
+  }
+  const oldRun = await completed('超过回看范围', { iterationId: iteration.id })
+  correction(oldRun, '旧记录')
+  oldRun.updatedAt = new Date(Date.now() - 10 * 86_400_000).toISOString()
+  store.saveSummary(oldRun)
+  taskRunning = true
+  assert.throws(() => learning.runNow(store), /请等当前任务/)
+  taskRunning = false
+  const pending = learning.runNow(store)
+  assert.equal(learning.status(store).running, true)
+  assert.throws(() => learning.runNow(store), /已有扫描正在进行/)
+  assert.equal(learning.tick(), undefined)
+  finish(JSON.stringify([{ text: '交付前核对验收记录', evidence: [0, 1], assessment: 'reusable' }]))
+  assert.deepEqual(await pending, { runs: 2, created: 1, more: false })
+  assert.deepEqual(experienceSettings(store), settings)
+  assert.ok(learning.status(store).lastScan)
+  assert.equal(learning.status(store).nextScan, undefined)
+  assert.deepEqual(await learning.runNow(store), { runs: 0, created: 0, more: false })
+  store.db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(JSON.stringify({ ...settings, enabled: true }), 'experience-learning')
+  await learning.tick()
+  assert.deepEqual(calls, ['saved-fixture'])
+  assert.ok(learning.status(store).nextScan)
+  await learning.close()
+})

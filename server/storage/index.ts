@@ -277,9 +277,11 @@ export class Store {
   deleteConfig(kind: ConfigKind, id: string) {
     this.transaction(() => {
       if (kind === 'projects') {
+        this.db.prepare('DELETE FROM project_experiences WHERE project_id = ?').run(id)
         this.db.prepare("DELETE FROM configs WHERE kind IN ('iterations', 'resources') AND json_extract(json, '$.projectId') = ?").run(id)
         this.db.prepare('DELETE FROM settings WHERE key = ?').run(`workspace-sharing:${id}`)
       } else if (kind === 'iterations') {
+        this.db.prepare('DELETE FROM project_experiences WHERE iteration_id = ?').run(id)
         this.db.prepare("DELETE FROM configs WHERE kind = 'resources' AND json_extract(json, '$.iterationId') = ?").run(id)
       } else if (kind === 'accounts') {
         this.db.prepare('DELETE FROM account_secrets WHERE account_id = ?').run(id)

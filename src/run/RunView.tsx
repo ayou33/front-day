@@ -20,6 +20,7 @@ import { RawEvents } from './RawEvents.tsx'
 import { RunAlertBanner } from './RunAlert.tsx'
 import { RunBorderRibbon } from './RunBorderRibbon.tsx'
 import { RunContext } from './RunContext.tsx'
+import { ExtractExperience } from './RunExperiences.tsx'
 import { RunOverview } from './RunOverview.tsx'
 import { ToolLogs } from './ToolLogs.tsx'
 import { Transcript } from './Transcript.tsx'
@@ -300,6 +301,10 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
           try { onContinue(run) } catch (error) { setActionError(message(error)) }
         }}><RotateCcw size={15} />继续修改</button>}
         {!atBranchTip && <a className="button" href={`#/runs/${encodeURIComponent(branch!.latestRunId)}`}>查看本分支最新任务</a>}
+        {(run.started || run.attempts.some(attempts => attempts.length > 0)) && canArchiveTask(run)
+          && catalog.projects.some(project => project.id === run.project.id && !project.archivedAt)
+          && (!run.iteration || catalog.iterations.some(iteration => iteration.id === run.iteration?.id && !iteration.archivedAt))
+          && <ExtractExperience key={run.id} run={run} catalog={catalog} focusTurn={selectedTurn?.id} />}
         {editable && <button className="button" disabled={busy} onClick={() => onEdit(run)}><Pencil size={15} />编辑任务</button>}
         {canArchiveTask(run) && !run.continuation && <button className="button" disabled={busy} onClick={() => void action('archive')}><Archive size={15} />归档任务</button>}
         {actionable && <button className="button danger" disabled={busy} onClick={() => { if (window.confirm(`停止任务「${run.title}」？`)) void action('stop') }}><Square size={14} />停止</button>}
@@ -392,7 +397,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
             </section>}
             {activeTab === 'timeline' && (messageFrames.length ? <Transcript frames={messageFrames} /> : <Empty icon={Activity} title="暂无执行消息">开始执行后将在这里显示进度。</Empty>)}
             {activeTab === 'context' && <RunContext run={run} stageIndex={stageIndex} sentPrompt={sentPrompt} handoff={current?.handoff ?? (savedOutput ? splitHandoff(savedOutput).handoff : undefined)} historical={historical} optimizer={optimizer}
-              onSaved={accept} difference={difference} catalog={catalog} />}
+              onSaved={accept} difference={difference} catalog={catalog} experiences={current?.projectExperiences} />}
             {activeTab === 'files' && current && <FileChanges key={`${run.id}:${stageIndex}:${current.number}`}
               attempt={current} runId={run.id} stage={stageIndex} />}
             {activeTab === 'tools' && <ToolLogs frames={toolFrames} />}
