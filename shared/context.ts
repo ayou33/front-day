@@ -45,6 +45,11 @@ export function taskElements(resources: Resource[], projectId: string, iteration
 
 export const taskTypes = {
   requirements: { label: '需求整理', hint: '整理目标、范围和验收标准。', guidance: '梳理目标、范围及排除项、依赖、疑问和可验证的验收标准，输出需求整理结果。此类任务以分析为主，保持代码原样。' },
+  feasibility: {
+    label: '可行性研究与方案探索',
+    hint: '评估目标是否可行，比较备选方案并给出建议。',
+    guidance: '明确要回答的问题、约束和判断标准，查阅现有实现及相关资料。比较有实际差异的备选方案，评估各方案的适用条件、依赖、成本、风险和验证方式。区分已验证事实、假设和待核实事项。给出可行性结论、推荐方案及理由，并列出下一步验证和关键决策；证据不足时说明结论成立的条件。默认保持项目代码原样，如任务明确要求原型或实验，将验证限制在约定范围内。',
+  },
   development: { label: '功能开发', hint: '实现页面或业务功能。', guidance: '定位受影响的入口和现有约定，制定与任务规模相符的实现和验证计划，完成目标范围内的开发，汇报变更及验证结果。' },
   design: { label: '设计还原', hint: '对照设计稿实现或校正界面。', guidance: '确认设计稿的目标页面和状态，核对布局、视觉样式、交互和响应式要求。复用项目组件和资产，在目标状态下验证还原效果。' },
   integration: { label: '接口联调', hint: '接入接口并核对数据和交互状态。', guidance: '核对接口契约、调用时机与响应结构，验证正常、空数据、加载和异常状态。记录实际联调结果和待确认的接口差异。' },
@@ -57,7 +62,7 @@ export const taskTypes = {
 export type TaskType = keyof typeof taskTypes
 
 export const taskTypeGroups = [
-  { label: '梳理与实现', types: ['requirements', 'development', 'design', 'integration', 'migration'] },
+  { label: '梳理与实现', types: ['requirements', 'feasibility', 'development', 'design', 'integration', 'migration'] },
   { label: '维护与验证', types: ['bugfix', 'refactor', 'verification'] },
 ] satisfies { label: string; types: TaskType[] }[]
 

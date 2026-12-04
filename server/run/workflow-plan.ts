@@ -63,9 +63,10 @@ export async function planRun(store: Store, preferences: Preferences, input: Dis
   const previousExecutor = parent && (sessionFrom(parent)?.engine ?? parent.stages[parent.stageIndex]?.engine)
   const reuseMode = input.continuation?.mode === 'resume' || input.continuation?.mode === 'fork'
   const configured = store.getExecutor(input.engineId || previousExecutor?.id || preferences.defaultEngineId)
+  const defaultMode = taskType === 'requirements' || taskType === 'feasibility' ? 'ask' : ''
   const directStage: Stage = {
     name: taskType ? taskTypeLabel(taskType) : '任务执行', kind: 'agent', prompt: '', engineId: '',
-    mode: input.continuation?.write ? 'agent' : reuseMode && previousExecutor ? previousExecutor.mode : taskType === 'requirements' ? 'ask' : '',
+    mode: input.continuation?.write ? 'agent' : reuseMode && previousExecutor ? previousExecutor.mode : defaultMode,
     resourceIds: [], allResources: true,
     advance: 'auto', testCommand: null, analyzeTest: false, acceptance: input.acceptance,
   }
