@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Cable, CircleCheck, CircleDashed, CircleHelp, CircleX, LoaderCircle, LogIn, Plus, Terminal, TriangleAlert, Unplug } from 'lucide-react'
-import { engineGuides, engineProviders } from '../../shared/engines.ts'
+import { engineGuides, engineHealthStatus, engineProviders } from '../../shared/engines.ts'
 import type { ApprovalMode } from '../../shared/engines.ts'
 import type { Engine, EngineAvailability, EngineHealth } from '../../shared/contracts.ts'
 import { request } from '../api.ts'
@@ -22,11 +22,7 @@ function engineStatus(check: EngineCheck | undefined): keyof typeof engineStatus
   if (!check) return 'idle'
   if (check === 'loading') return 'loading'
   if ('error' in check) return 'error'
-  if (!check.installed) return 'missing'
-  if (!check.connected) return 'disconnected'
-  if (check.auth === 'required') return 'login'
-  if (check.projectId && check.sessionReady === false) return 'error'
-  return check.auth === 'ready' ? 'ready' : 'unknown'
+  return engineHealthStatus(check)
 }
 
 function EngineCommand({ label, command, executable, codexHome }: {

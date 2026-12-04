@@ -1,5 +1,15 @@
+import type { EngineHealth } from './contracts.ts'
+
 export const engineProviders = ['cursor', 'codex', 'claude', 'copilot', 'opencode', 'antigravity'] as const
 export type Provider = typeof engineProviders[number]
+
+export function engineHealthStatus(check: EngineHealth) {
+  if (!check.installed) return 'missing'
+  if (!check.connected) return 'disconnected'
+  if (check.auth === 'required') return 'login'
+  if (check.projectId && check.sessionReady === false) return 'error'
+  return check.auth === 'ready' ? 'ready' : 'unknown'
+}
 
 export const approvalModes = ['manual', 'auto-approve', 'auto-deny'] as const
 export type ApprovalMode = typeof approvalModes[number]

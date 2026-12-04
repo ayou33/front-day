@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { Catalog } from '../../shared/contracts.ts'
 import { taskTypeDefinition, taskTypeLabel } from '../../shared/context.ts'
 import { experienceStatusLabels, experienceTextLimit } from '../../shared/project-experiences.ts'
@@ -197,8 +197,6 @@ function LearningSettings({ catalog, value, change, close, save }: {
   return <Dialog wide title="配置自动总结" onClose={close}>
     <EditForm onClose={close} submitLabel="保存设置" onSubmit={save} submitDisabled={value.enabled && !canScan(catalog, value)}>
       <Check checked={value.enabled} onChange={enabled => change({ ...value, enabled })} detail="关闭后停止后台扫描，已启用经验仍用于任务。">自动总结经验</Check>
-      <Field label="检查间隔（小时）"><input type="number" min={1} max={168} required value={value.intervalHours || ''}
-        onChange={event => change({ ...value, intervalHours: Number(event.target.value) })} /></Field>
       <ScanOptionsFields catalog={catalog} value={value} change={change} />
     </EditForm>
   </Dialog>
@@ -217,20 +215,49 @@ function canScan(catalog: Catalog, value: ExperienceSettings) {
 function ScanOptionsFields({ catalog, value, change }: {
   catalog: Catalog; value: ExperienceSettings; change: (value: ExperienceSettings) => void
 }) {
+  const executorLabel = useId()
+  const [checking, setChecking] = useState(false)
+  const [checked, setChecked] = useState<{ status: 'ready' | 'unknown'; message: string }>()
+  const [checkError, setCheckError] = useState('')
   const external = catalog.modelApis?.some(api => api.id === value.executorId)
   const projects = catalog.projects.filter(project => !project.archivedAt)
   const selectedId = new Set(value.projects.map(item => item.projectId))
   function editScope(projectId: string, patch: Partial<ExperienceSettings['projects'][number]>) {
     change({ ...value, projects: value.projects.map(item => item.projectId === projectId ? { ...item, ...patch } : item) })
   }
+  async function checkExecutor() {
+    setChecking(true)
+    setChecked(undefined)
+    setCheckError('')
+    try {
+      setChecked(await request<NonNullable<typeof checked>>('/experiences/check-executor', 'POST', { executorId: value.executorId }))
+    } catch (error) { setCheckError(message(error)) }
+    finally { setChecking(false) }
+  }
   return <>
+    <div className="field">
+      <span id={executorLabel}>默认执行器</span>
+      <div className="directory-address">
+        <select value={value.executorId} aria-labelledby={executorLabel} aria-describedby={`${executorLabel}-hint`} disabled={checking}
+          onChange={event => {
+            setChecked(undefined)
+            setCheckError('')
+            change({ ...value, executorId: event.target.value, projects: value.projects.map(item => ({ ...item, allowApi: false })) })
+          }}>
+          <option value="">选择 Agent 或 API</option><ExecutorOptions catalog={catalog} purpose="optimization" />
+        </select>
+        <button type="button" className="button" disabled={checking || !hasExecutor(catalog, value.executorId, 'optimization')}
+          onClick={() => void checkExecutor()}>{checking ? '检测中…' : '检测'}</button>
+      </div>
+      <small id={`${executorLabel}-hint`}>本机引擎也可能使用其连接的模型服务。</small>
+      {checked && <small role="status">{checked.status === 'ready' ? '检测通过' : '认证待确认'} · {checked.message}</small>}
+      <ErrorLine text={checkError} />
+    </div>
     <div className="form-columns">
-      <Field label="默认执行器" detail="本机引擎也可能使用其连接的模型服务。"><select value={value.executorId}
-        onChange={event => change({ ...value, executorId: event.target.value, projects: value.projects.map(item => ({ ...item, allowApi: false })) })}>
-        <option value="">选择 Agent 或 API</option><ExecutorOptions catalog={catalog} purpose="optimization" />
-      </select></Field>
       <Field label="回看范围（天）"><input type="number" min={1} max={90} required value={value.lookbackDays || ''}
         onChange={event => change({ ...value, lookbackDays: Number(event.target.value) })} /></Field>
+      <Field label="扫描间隔（小时）"><input type="number" min={1} max={168} required value={value.intervalHours || ''}
+        onChange={event => change({ ...value, intervalHours: Number(event.target.value) })} /></Field>
     </div>
       <div className="stack"><strong>参与扫描的项目</strong>
         {projects.map(project => {

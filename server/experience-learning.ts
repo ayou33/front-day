@@ -1,7 +1,9 @@
 import { isApiExecutor } from '../shared/contracts.ts'
+import { engineHealthStatus } from '../shared/engines.ts'
 import type { ExperienceScanResult, ExperienceScanState, ExperienceSettings } from '../shared/project-experiences.ts'
 import { HttpError } from './errors.ts'
-import { generateModelText } from './executors/api/model.ts'
+import { generateModelText, inspectModelApi } from './executors/api/model.ts'
+import { inspectEngine } from './executors/local/connections.ts'
 import { generateLocalText } from './prompts/local.ts'
 import { scanProjectExperiences } from './project-experiences.ts'
 import type { Store } from './storage/index.ts'
@@ -29,9 +31,14 @@ function scanState(store: Store) {
   return load<Omit<ExperienceScanState, 'running'>>(store, statusKey) ?? {}
 }
 
-export function experienceGenerator(store: Store, id: string, signal?: AbortSignal, probe = false) {
+function requireExperienceExecutor(store: Store, id: string) {
   const executor = store.getExecutor(id, 'optimization')
   if (!executor) throw new HttpError(409, '所选经验执行器不可用，请检查引擎或 API 配置')
+  return executor
+}
+
+export function experienceGenerator(store: Store, id: string, signal?: AbortSignal) {
+  const executor = requireExperienceExecutor(store, id)
   const excludedEnv = store.listConfig('accounts').map(account => account.secretEnv)
   const external = isApiExecutor(executor)
   // Capture credentials before starting any asynchronous operation against this Store.
@@ -39,12 +46,25 @@ export function experienceGenerator(store: Store, id: string, signal?: AbortSign
   return {
     external,
     generate: (input: string, instructions: string) => isApiExecutor(executor)
-      ? generateModelText(executor, key!, input, instructions, { signal, probe, tokens: probe ? 64 : 2400 })
+      ? generateModelText(executor, key!, input, instructions, { signal, tokens: 2400 })
       : generateLocalText(executor, excludedEnv, input, instructions, signal),
   }
 }
 
-export async function saveExperienceSettings(store: Store, next: ExperienceSettings) {
+export async function checkExperienceExecutor(store: Store, id: string, cwd: string) {
+  const executor = requireExperienceExecutor(store, id)
+  if (isApiExecutor(executor)) {
+    const health = await inspectModelApi(executor, store.modelApiKey(executor.id))
+    if (health.status !== 'ready') throw new HttpError(409, health.message)
+    return { status: 'ready' as const, message: health.message }
+  }
+  const health = await inspectEngine(executor, cwd, store.listConfig('accounts').map(account => account.secretEnv))
+  const status = engineHealthStatus(health)
+  if (status !== 'ready' && status !== 'unknown') throw new HttpError(409, health.message ?? '引擎连接检查失败')
+  return { status, message: health.message ?? '本机引擎已连接并通过认证。' }
+}
+
+export async function saveExperienceSettings(store: Store, next: ExperienceSettings, cwd: string) {
   const previous = experienceSettings(store)
   if (next.enabled && !next.projects.length) throw new HttpError(409, '至少选择一个参与扫描的项目')
   for (const entry of next.projects) {
@@ -54,12 +74,13 @@ export async function saveExperienceSettings(store: Store, next: ExperienceSetti
     if (entry.iterationId && (!iteration || iteration.projectId !== project.id)) throw new HttpError(409, '所选扫描迭代不属于该项目')
   }
   if (next.enabled) {
-    const { external, generate } = experienceGenerator(store, next.executorId, AbortSignal.timeout(30_000), true)
+    const executor = requireExperienceExecutor(store, next.executorId)
+    const external = isApiExecutor(executor)
     if (external && next.projects.some(entry => !entry.allowApi)) throw new HttpError(409, '使用厂商 API 时，需要授权发送所有参与项目的裁剪记录')
     if (!previous.enabled || previous.executorId !== next.executorId || scanState(store).error) {
-      try {
-        if (!(await generate('{}', '仅回复 OK，用于检查经验总结执行器是否可用。')).trim()) throw new Error('响应为空')
-      } catch { throw new HttpError(409, '默认经验执行器未通过可用性检查，请检查认证、网络和模型配置') }
+      await checkExperienceExecutor(store, executor.id, cwd)
+    } else if (external) {
+      store.modelApiKey(executor.id)
     }
   }
   if (JSON.stringify(experienceSettings(store)) !== JSON.stringify(previous)) throw new HttpError(409, '经验设置已变更，请刷新后重试')

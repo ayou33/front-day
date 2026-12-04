@@ -5,7 +5,7 @@ import type { ApiExecutor, Run } from '../shared/contracts.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
 import { deleteExperience, draftFromSource, experienceSources, experienceTurns, feedbackForRun, listProjectExperiences, matchingExperiences,
   saveExperienceFeedback, scanProjectExperiences, submitExperiences, suggestExperience, updateExperience } from '../server/project-experiences.ts'
-import { ExperienceLearning, experienceSettings, saveExperienceSettings } from '../server/experience-learning.ts'
+import { ExperienceLearning, checkExperienceExecutor, experienceSettings, saveExperienceSettings } from '../server/experience-learning.ts'
 import { continuationOutputs, preparePrompts } from '../server/run/workflow-context.ts'
 import { stamp } from '../server/run/continuation-context.ts'
 import { Workflow } from '../server/run/workflow.ts'
@@ -94,6 +94,36 @@ test('扫描要求来自独立续改链的真实引用并去重', async t => {
   assert.equal(new Set(item.sources.map(source => source.rootId)).size, 2)
 })
 
+test('扫描兼容常见执行器输出，坏条目不影响有效条目，无法读取时自动重试一次', async t => {
+  const { store, project, completed, correction } = fixture(t)
+  for (const goal of ['任务 A', '任务 B']) correction(await completed(goal), '交付前核对验收记录')
+  let calls = 0
+  const result = await scanProjectExperiences(store, project.id, async (_input, instructions) => {
+    assert.match(instructions, /"assessment":"reusable"/)
+    if (++calls === 1) return '以下是扫描结果，JSON 未生成完成。'
+    assert.match(instructions, /上次结果无法读取/)
+    const response = { experiences: [
+      { text: '检查任务验收记录', evidence: ['0', '1'], assessment: 'reusable', guideNote: null },
+      { text: '核对页面变化相关验收项', evidence: [0, 1], assessment: 'reusable|uncertain|conflict|covered' },
+      { text: '缺少证据的建议', evidence: [0] },
+      { text: '引用不存在的建议', evidence: [0, 100] },
+    ] }
+    return `提炼结果\n\`\`\`json\n${JSON.stringify(response)}\n\`\`\``
+  }, { automatic: true })
+  assert.deepEqual(result, { created: 2, enoughEvidence: true })
+  const items = listProjectExperiences(store, project.id)
+  assert.equal(items.find(item => item.text === '检查任务验收记录')?.status, 'active')
+  assert.equal(items.find(item => item.text === '核对页面变化相关验收项')?.status, 'pending')
+
+  calls = 0
+  await assert.rejects(scanProjectExperiences(store, project.id, async () => {
+    calls++
+    return '[{"text":"缺少证据的建议","evidence":[0]}]'
+  }), /执行器重试后仍未返回可读取的经验/)
+  assert.equal(calls, 2)
+  assert.equal(listProjectExperiences(store, project.id).length, 2)
+})
+
 test('删除只允许当前版本的非启用经验，并保留任务当时使用的正文', async t => {
   const { store, project, completed, correction } = fixture(t)
   const run = await completed('核对使用记录')
@@ -167,7 +197,7 @@ test('后台增量扫描自动启用明确的本地规则，跨项目建议需�
   }
   const defaults = experienceSettings(store)
   assert.equal(defaults.enabled, false)
-  await assert.rejects(saveExperienceSettings(store, { ...defaults, enabled: true, projects: [{ projectId: project.id, allowApi: false }] }), /执行器不可用/)
+  await assert.rejects(saveExperienceSettings(store, { ...defaults, enabled: true, projects: [{ projectId: project.id, allowApi: false }] }, process.cwd()), /执行器不可用/)
   const settings = { ...defaults, enabled: true, executorId: 'fixture', projects: [project, other].map(item => ({ projectId: item.id, allowApi: false })) }
   store.db.prepare('INSERT INTO settings VALUES (?, ?)').run('experience-learning', JSON.stringify(settings))
   const rule = '完成后核对操作入口'
@@ -191,7 +221,7 @@ test('后台增量扫描自动启用明确的本地规则，跨项目建议需�
   store.db.prepare('DELETE FROM settings WHERE key = ?').run('experience-learning-status')
   await learning.tick()
   assert.equal(calls, 2, '游标已持久化，下一次检查没有新任务时不调用执行器')
-  await saveExperienceSettings(store, { ...settings, enabled: false })
+  await saveExperienceSettings(store, { ...settings, enabled: false }, process.cwd())
   const task = await completed('新任务')
   assert.ok(matchingExperiences(store, task).some(item => item.text === rule))
   await learning.close()
@@ -286,7 +316,7 @@ test('执行使用已保存的扫描配置，并与自动总结共享增量进�
   const defaults = experienceSettings(store)
   assert.throws(() => learning.runNow(store), /请先保存默认执行器和扫描范围/)
   const settings = { ...defaults, executorId: 'saved-fixture', lookbackDays: 7, projects: [{ projectId: project.id, iterationId: iteration.id, allowApi: false }] }
-  await saveExperienceSettings(store, settings)
+  await saveExperienceSettings(store, settings, process.cwd())
   for (const goal of ['任务 A', '任务 B']) {
     const run = await completed(goal, { iterationId: iteration.id })
     correction(run, '核对验收记录')
@@ -315,4 +345,20 @@ test('执行使用已保存的扫描配置，并与自动总结共享增量进�
   assert.deepEqual(calls, ['saved-fixture'])
   assert.ok(learning.status(store).nextScan)
   await learning.close()
+})
+
+test('弹窗与启用经验总结使用厂商 API 的标准健康检查', async t => {
+  const { store, project } = fixture(t)
+  const model = store.saveModelApi({ provider: 'openai', model: 'fixture-model' }, 'fixture-key')
+  const inputs: unknown[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    inputs.push(body.input)
+    return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'OK' }] }] })
+  })
+  const result = await checkExperienceExecutor(store, model.id, process.cwd())
+  assert.equal(result.status, 'ready')
+  const settings = { ...experienceSettings(store), enabled: true, executorId: model.id, projects: [{ projectId: project.id, allowApi: true }] }
+  await saveExperienceSettings(store, settings, process.cwd())
+  assert.deepEqual(inputs, ['Ping', 'Ping'])
 })

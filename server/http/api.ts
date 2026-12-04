@@ -15,7 +15,7 @@ import { HttpError } from '../errors.ts'
 import { normalizeGuideFile } from '../resources/guide-files.ts'
 import { generateLocalText } from '../prompts/local.ts'
 import { deleteExperience, draftFromSource, experienceProject, experienceSources, experienceTurns, feedbackForRun, listProjectExperiences, saveExperienceFeedback, scanProjectExperiences, submitExperiences, suggestExperience, updateExperience } from '../project-experiences.ts'
-import { experienceGenerator, experienceSettings, saveExperienceSettings } from '../experience-learning.ts'
+import { checkExperienceExecutor, experienceGenerator, experienceSettings, saveExperienceSettings } from '../experience-learning.ts'
 import type { ExperienceLearning } from '../experience-learning.ts'
 import { agentPromptOptimizerSchema, generateModelText, inspectModelApi, modelApiProviderSchema, modelApiSettingsSchema, optimizeAgentPrompt, optimizePrompt, optimizerInputSchema, optimizerSettingsSchema } from '../executors/api/model.ts'
 import type { TextGenerator } from '../executors/api/model.ts'
@@ -151,13 +151,17 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
   }
   if (section === 'experiences' && !action) {
     if (!id && req.method === 'GET') return send(res, listProjectExperiences(store))
+    if (id === 'check-executor' && req.method === 'POST') {
+      const { executorId } = z.object({ executorId: z.string().trim().min(1).max(100) }).parse(await json(req, 512))
+      return send(res, await checkExperienceExecutor(store, executorId, deps.root))
+    }
     if (id === 'scan' && req.method === 'POST' && deps.experienceLearning) {
       return send(res, await deps.experienceLearning.runNow(store))
     }
     if (id === 'settings') {
       if (req.method === 'GET') return send(res, { settings: experienceSettings(store), scan: deps.experienceLearning?.status(store) ?? { running: false } })
       if (req.method === 'PUT') {
-        const settings = await saveExperienceSettings(store, experienceSettingsSchema.parse(await json(req)))
+        const settings = await saveExperienceSettings(store, experienceSettingsSchema.parse(await json(req)), deps.root)
         deps.experienceLearning?.configurationChanged()
         return send(res, settings)
       }
