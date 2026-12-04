@@ -111,7 +111,8 @@ export class Workflow {
     if (input.continuation?.write && template) throw new HttpError(400, '切换为写入模式需要直接执行')
     const selectedWorkspace = input.workspaceDirectory ?? parent?.workspaceDirectory
     project.directory = selectedWorkspace ? await resolveWorkspace(project, selectedWorkspace) : await projectDirectory(project.directory)
-    const iterationId = input.iterationId ?? (selectedWorkspace && !parent ? workspaceIteration(this.store, project.id, project.directory) : undefined)
+    const iterationId = input.iterationId === undefined && selectedWorkspace && !parent
+      ? workspaceIteration(this.store, project.id, project.directory) : input.iterationId ?? undefined
     const iteration = this.taskIteration(project.id, iterationId)
     input = { ...input, iterationId }
     if (parent && (!['succeeded', 'interrupted'].includes(parent.status) || parent.project.id !== project.id || parent.iteration?.id !== iteration?.id)) {
@@ -159,8 +160,9 @@ export class Workflow {
     if (project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
     const template = input.templateId ? this.store.getConfig('templates', input.templateId) : undefined
     if (input.templateId && !template) throw new HttpError(404, '所选流水线模板已删除')
-    this.taskIteration(project.id, input.iterationId)
-    if (run.continuation && (input.projectId !== run.project.id || input.iterationId !== run.iteration?.id)) {
+    const iterationId = input.iterationId ?? undefined
+    this.taskIteration(project.id, iterationId)
+    if (run.continuation && (input.projectId !== run.project.id || iterationId !== run.iteration?.id)) {
       throw new HttpError(400, '续改任务不能更换项目或迭代')
     }
     const selectedWorkspace = input.workspaceDirectory ?? (project.id === run.project.id ? run.workspaceDirectory : undefined)
@@ -179,7 +181,7 @@ export class Workflow {
       goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })) ?? run.goalImages,
       apiFiles: input.apiFiles, apiExcluded: input.apiExcluded, extraResourceIds: input.extraResourceIds ?? run.extraResourceIds,
       savedContext: run.savedContext ?? contextSnapshot(run),
-      project, iteration: this.taskIteration(project.id, input.iterationId), templateName: template?.name ?? '', templateId: template?.id,
+      project, iteration: this.taskIteration(project.id, iterationId), templateName: template?.name ?? '', templateId: template?.id,
       workspaceDirectory: selectedWorkspace ? project.directory : undefined,
       stages, resources, pending: [], error: undefined,
       accounts: catalog.accounts.filter(account => resources.some(resource => resource.accountId === account.id)),
@@ -538,12 +540,12 @@ export class Workflow {
     if (agent instanceof ModelApiSession) attempt.apiMetrics = agent.metrics
     attempt.contextStamps = stage.promptOverride ? [] : entries.map(stamp)
     attempt.contextMode = parent ? resumed ? fork ? 'fork' : 'resume' : 'handoff' : undefined
-    const prompt = (!stage.promptOverride && resumed && resumePrompt) || freshPrompt(parent, shareHandoff)
-    attempt.historyChars = (attempt.historyChars ?? 0) + prompt.length + (resumed ? history : 0)
     if (!isApiExecutor(engine)) {
       if (experiences.length) attempt.projectExperiences = experiences
       if (experiences.length || hasLocalExperienceContext(run) || (parent && hasLocalExperienceContext(parent))) attempt.localExperienceContext = true
     }
+    const prompt = (!stage.promptOverride && resumed && resumePrompt) || freshPrompt(parent, shareHandoff)
+    attempt.historyChars = (attempt.historyChars ?? 0) + prompt.length + (resumed ? history : 0)
     this.save(run)
     this.store.append(run, 'input', run.goal ? '发送给 Agent 的任务上下文' : '阶段输入', { text: prompt })
     const output = await this.promptTurn(control, attempt, prompt, run.goal || run.title)

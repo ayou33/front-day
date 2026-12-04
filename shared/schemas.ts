@@ -77,7 +77,7 @@ export const configSchemas = {
 export const accountWriteSchema = configSchemas.accounts.extend({ password: z.string().min(1).max(4000).optional() })
 
 export const dispatchSchema = z.object({
-  requestId: z.uuid(), projectId: id, iterationId: id.optional(), goal: notes.trim().min(1).optional(), title: name.optional(),
+  requestId: z.uuid(), projectId: id, iterationId: id.nullish(), goal: notes.trim().min(1).optional(), title: name.optional(),
   workspaceDirectory: path.optional(),
   goalImages: z.array(z.object({ id: z.uuid(), offset: z.number().int().min(0).max(100_000), content: z.object({ mimeType: z.enum(goalImageTypes),
     data: z.string().min(4).max(4 * Math.ceil(maxGoalImageBytes / 3)).base64(),

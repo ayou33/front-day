@@ -58,7 +58,7 @@ export async function defaultEngine(engines: Engine[], cwd: string, excludeEnv: 
 
 export async function planRun(store: Store, preferences: Preferences, input: Dispatch, project: Project, template: Template | undefined, parent?: Run) {
   const catalog = store.catalog()
-  const resources = taskElements(catalog.resources, project.id, input.iterationId)
+  const resources = taskElements(catalog.resources, project.id, input.iterationId ?? undefined)
   const taskType = input.taskType ?? preferences.defaultTaskType
   const previousExecutor = parent && (sessionFrom(parent)?.engine ?? parent.stages[parent.stageIndex]?.engine)
   const reuseMode = input.continuation?.mode === 'resume' || input.continuation?.mode === 'fork'

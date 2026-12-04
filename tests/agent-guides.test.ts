@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Dispatch } from '../shared/contracts.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
-import { agentGuideWriteSchema } from '../shared/schemas.ts'
+import { agentGuideWriteSchema, dispatchSchema } from '../shared/schemas.ts'
 import { normalizeGuideFile } from '../server/resources/guide-files.ts'
 import { Store } from '../server/storage/index.ts'
 import { Workflow } from '../server/run/workflow.ts'
@@ -62,6 +62,29 @@ test('任务按层级加载 Agent 指引，原稿按需读取或由任务和阶�
   f.store.saveAgentGuide('iterations', f.iteration.id, null)
   assert.doesNotMatch((await f.workflow.previewPrompt(run.id, 0)).text, /迭代 Agent 指引/)
   assert.match((await f.workflow.previewPrompt(run.id, 0)).text, /审核流程原稿全文/)
+})
+
+test('任务可以显式只归属项目，保留工作区并跳过默认迭代的资料', async t => {
+  const f = fixture()
+  t.after(f.close)
+  const input = {
+    workspaceDirectory: f.project.directory, projectId: f.project.id, engineId: 'codex-default',
+    goal: '核对项目通用约定', start: false,
+  }
+  const inherited = await f.workflow.dispatch(dispatchSchema.parse({ ...input, requestId: randomUUID() }))
+  assert.equal(inherited.iteration?.id, f.iteration.id)
+
+  const projectOnly = await f.workflow.dispatch(dispatchSchema.parse({ ...input, requestId: randomUUID(), iterationId: null }))
+  assert.equal(projectOnly.iteration, undefined)
+  assert.equal(projectOnly.workspaceDirectory, inherited.workspaceDirectory)
+  assert.deepEqual(projectOnly.resources.map(resource => resource.id), [f.projectElement.id])
+  const prompt = (await f.workflow.previewPrompt(projectOnly.id, 0)).text
+  assert.match(prompt, /项目长期约定/)
+  assert.doesNotMatch(prompt, /迭代验收规则|审核流程原稿全文/)
+
+  const edited = await f.workflow.update(projectOnly.id, dispatchSchema.parse({ ...input, requestId: projectOnly.id, goal: '改写项目任务目标' }))
+  assert.equal(edited.iteration, undefined)
+  assert.deepEqual(edited.resources.map(resource => resource.id), [f.projectElement.id])
 })
 
 test('厂商 API 的优先指引遵循同级资料权限，受限时回退到普通资料', async t => {

@@ -241,6 +241,7 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
             <section className="help-subsection">
               <h3>填写任务</h3>
               <ul className="help-list">
+                <li><strong>任务归属</strong>。从项目页新建时默认沿用工作区的「共享迭代」设置。如果默认归属某个迭代，可选择「仅归属项目」，本次任务使用项目级上下文。从迭代页新建时，任务归入该迭代。</li>
                 <li><strong>任务名称（可选）</strong>。用于任务记录和任务详情。留空时会从目标首行生成简短名称，跳过网页链接。保存为待开始后，可在「编辑任务」中修改名称。</li>
                 <li><strong>任务目标</strong>。在带边框的输入框中填写目标，可以粘贴文字和图片。开启提示词优化后，可以把目标交给执行器改写得更具体，再决定是否采用。</li>
                 <li><strong>任务类型</strong>。作为执行指引写入提示词，留空时由 Agent 根据目标判断，也可以填自定义类型。</li>

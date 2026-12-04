@@ -42,15 +42,16 @@ export function ContinueTaskDialog({ parent, close, onStart }: { parent: Run; cl
   </Dialog>
 }
 
-export function TaskDialog({ project, iteration, workspaceDirectory, run, catalog, preferences, close, onStart }: {
+export function TaskDialog({ project, iteration: defaultIteration, workspaceDirectory, chooseProjectScope, run, catalog, preferences, close, onStart }: {
   project: Project; iteration?: Iteration; catalog: Catalog; preferences: Preferences; close: () => void; onStart: (run: Run) => void
-  workspaceDirectory?: string; run?: Run
+  workspaceDirectory?: string; chooseProjectScope?: boolean; run?: Run
 }) {
   const runEngine = run?.stages.find(stage => stage.engine)?.engine?.id
   const [goal, setGoal] = useState(() => taskGoalValue(run))
   const preferredEngine = runEngine ?? preferences.defaultEngineId
   const knownType = run?.taskType && taskTypeDefinition(run.taskType) ? run.taskType : ''
-  const [form, setForm] = useState<Dispatch>(() => ({ requestId: run?.id ?? crypto.randomUUID(), projectId: project.id, iterationId: iteration?.id, brief: run?.brief ?? '',
+  const [form, setForm] = useState<Dispatch>(() => ({ requestId: run?.id ?? crypto.randomUUID(), projectId: project.id,
+    iterationId: defaultIteration?.id ?? (chooseProjectScope ? null : undefined), brief: run?.brief ?? '',
     workspaceDirectory, title: run?.title,
     details: run?.details, approvalMode: run?.approvalMode, engineId: hasExecutor(catalog, preferredEngine) ? preferredEngine : '',
     apiFiles: run?.apiFiles, apiExcluded: run?.apiExcluded, extraResourceIds: run?.extraResourceIds, acceptance: run?.stages[0]?.acceptance,
@@ -60,6 +61,7 @@ export function TaskDialog({ project, iteration, workspaceDirectory, run, catalo
   const [optimizing, setOptimizing] = useState(false)
   const [optimization, setOptimization] = useState<{ original: string; goal: string } | null>(null)
   const [optimizationError, setOptimizationError] = useState('')
+  const iteration = form.iterationId ? defaultIteration : undefined
   const resources = taskElements(catalog.resources, project.id, iteration?.id)
   const elements = resources.length
   const template = catalog.templates.find(item => item.id === form.templateId)
@@ -92,7 +94,12 @@ export function TaskDialog({ project, iteration, workspaceDirectory, run, catalo
     if (type === 'custom' && !customType.trim()) throw new Error('请输入自定义任务类型')
     if (!goal.text.trim() && !goal.images.length) throw new Error('请输入任务目标')
     const taskType = type === 'custom' ? customType : type
-    const task = { ...form, title: form.title?.trim() || undefined, taskType, ...await taskGoalPayload(goal) }
+    const resourceIds = new Set(resources.map(resource => resource.id))
+    const task = { ...form, title: form.title?.trim() || undefined, taskType, ...await taskGoalPayload(goal),
+      ...(form.iterationId === null && {
+        apiExcluded: form.apiExcluded?.filter(id => resourceIds.has(id)),
+        extraResourceIds: form.extraResourceIds?.filter(id => resourceIds.has(id)),
+      }) }
     onStart(run
       ? await request<Run>(`/runs/${run.id}`, 'PUT', { ...task, requestId: run.id, start: false })
       : await request<Run>('/runs', 'POST', { ...task, start }))
@@ -104,6 +111,11 @@ export function TaskDialog({ project, iteration, workspaceDirectory, run, catalo
         <div className="list-icon"><Folder size={18} /></div>
         <div><strong>{[project.name, iteration?.name].filter(Boolean).join(' / ')}</strong><p className="mono path">{workspaceDirectory ?? project.directory}</p></div>
       </div>
+      {chooseProjectScope && defaultIteration && <Field label="任务归属"><select value={form.iterationId ?? ''}
+        onChange={event => setForm({ ...form, iterationId: event.target.value || null })}>
+        <option value={defaultIteration.id}>{defaultIteration.name}</option>
+        <option value="">仅归属项目</option>
+      </select></Field>}
       <Field label="任务名称（可选）"><input maxLength={150} value={form.title ?? ''} placeholder="留空时从任务目标生成"
         onChange={event => setForm({ ...form, title: event.target.value })} /></Field>
       <RichTextInput autoFocus label="任务目标" value={goal} placeholder="例如：修复报名页重复提交的问题"

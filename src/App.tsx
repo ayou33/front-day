@@ -32,7 +32,7 @@ export function App() {
   const runs = useRecentRuns(route.page === 'projects' ? route.id : '', route.iterationId, preferences.recentTaskLimit, preferences.dataDirectory)
   const [error, setError] = useState('')
   const [runVersion, setRunVersion] = useState(0)
-  const [taskTarget, setTaskTarget] = useState<{ projectId: string; iterationId?: string; workspaceDirectory?: string; parent?: Run; edit?: Run } | null>(null)
+  const [taskTarget, setTaskTarget] = useState<{ projectId: string; iterationId?: string; workspaceDirectory?: string; chooseProjectScope?: boolean; parent?: Run; edit?: Run } | null>(null)
   const setArchived = useCallback((id: string, archived: boolean) => runAction(id, archived ? 'archive' : 'unarchive'), [])
 
   useEffect(() => {
@@ -73,7 +73,7 @@ export function App() {
     try {
       const selected = await request<Partial<WorkspaceOption>>(`/workspaces/${encodeURIComponent(project.id)}/default`)
       if (window.location.hash !== from) return
-      setTaskTarget({ projectId: project.id, iterationId: iteration?.id ?? selected.iterationId, workspaceDirectory: selected.directory })
+      setTaskTarget({ projectId: project.id, iterationId: iteration?.id ?? selected.iterationId, workspaceDirectory: selected.directory, chooseProjectScope: !iteration })
     } catch (error) {
       if (window.location.hash === from) setError(message(error))
     }
@@ -140,7 +140,7 @@ export function App() {
     </div>
     {taskProject && (!taskTarget?.iterationId || taskIteration) && <Suspense fallback={null}>{taskTarget?.parent
       ? <ContinueTaskDialog parent={taskTarget.parent} close={() => setTaskTarget(null)} onStart={taskReady} />
-      : <TaskDialog project={taskProject} iteration={taskIteration} workspaceDirectory={taskTarget?.workspaceDirectory} run={taskTarget?.edit} catalog={catalog}
+      : <TaskDialog project={taskProject} iteration={taskIteration} workspaceDirectory={taskTarget?.workspaceDirectory} chooseProjectScope={taskTarget?.chooseProjectScope} run={taskTarget?.edit} catalog={catalog}
         preferences={preferences} close={() => setTaskTarget(null)} onStart={taskReady} />}</Suspense>}
   </div>
 }
