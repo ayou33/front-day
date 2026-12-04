@@ -36,6 +36,7 @@ export function HelpView() {
               <h3>开始之前</h3>
               <ul className="help-list">
                 <li>本机需要 Node.js 24 或更高版本。在项目目录运行 <code>pnpm dev</code> 启动开发服务，或 <code>pnpm build</code> 后用 <code>pnpm start</code> 运行构建结果。</li>
+                <li>在交互式启动终端按 <kbd>Ctrl+C</kbd> 停止服务。若还有任务在执行、等待处理或排队，终端会提示确认。按 <kbd>Y</kbd> 中断任务并退出，按 <kbd>N</kbd> 或等待 10 秒可取消退出。没有待处理任务时会直接退出。</li>
                 <li>工作台默认运行在 <code>http://127.0.0.1:4317</code>，只接受本机访问；需要换端口时设置环境变量 <code>FRONT_DAY_PORT</code>。</li>
                 <li>至少登录一个 Agent CLI（Cursor、Codex、Claude Code、GitHub Copilot、OpenCode 或 Antigravity）。登录时要使用启动工作台的同一个系统账户和终端环境，否则工作台看不到登录状态。</li>
               </ul>

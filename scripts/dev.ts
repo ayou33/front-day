@@ -2,6 +2,7 @@ import { fork } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { watch } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { watchTerminalExit } from '../server/terminal-exit.ts'
 
 const entry = fileURLToPath(new URL('../server/index.ts', import.meta.url))
 let child: ChildProcess | undefined
@@ -14,10 +15,11 @@ function start() {
   clearTimeout(debounce)
   changed = false
   ready = false
-  const service = fork(entry, ['--dev', ...process.argv.slice(2)], { stdio: ['inherit', 'inherit', 'inherit', 'ipc'] })
+  const service = fork(entry, ['--dev', ...process.argv.slice(2)], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] })
   child = service
   service.on('error', error => { console.error(error.message) })
-  service.once('message', message => {
+  service.on('message', message => {
+    if (message === 'stopping') return stop()
     if (message !== 'ready') return
     ready = true
     if (changed) reload()
@@ -62,4 +64,9 @@ for (const watcher of watchers) {
 }
 process.on('SIGINT', stop)
 process.on('SIGTERM', stop)
+watchTerminalExit(key => {
+  if (stopping) return
+  if (child?.connected) child.send(key, () => {})
+  else if (key === 'interrupt') stop()
+})
 start()

@@ -9,9 +9,10 @@ import { projectDirectory, withinDirectory } from './resources/index.ts'
 import { Store } from './storage/index.ts'
 import { createDesktopNotifier } from './desktop-notifications.ts'
 import { TaskNotificationDelivery } from './task-notification-delivery.ts'
+import { terminalExitConfirmation, watchTerminalExit } from './terminal-exit.ts'
 import { Workflow } from './run/workflow.ts'
-import { serveWorkspaceMcp } from './workspace/mcp.ts'
 import { ExperienceLearning } from './experience-learning.ts'
+import { serveWorkspaceMcp } from './workspace/mcp.ts'
 import { AutomaticWorkspaceMcp } from './workspace/mcp-setup.ts'
 import { workspaceAuthorized } from './workspace/sharing.ts'
 import { HttpError, errorMessage } from './errors.ts'
@@ -43,8 +44,8 @@ let workspaceScan: NodeJS.Timeout | undefined
 let switchingDirectory = false
 let pendingWrites = 0
 let closing = false
-const eventStreams = new Set<ServerResponse>()
 const experienceLearning = new ExperienceLearning(() => store, () => switchingDirectory || closing || workflow.hasWork())
+const eventStreams = new Set<ServerResponse>()
 const port = Number(process.env.FRONT_DAY_PORT ?? '4317')
 let desktopNoticeQueue = Promise.resolve()
 const desktopNotification = createDesktopNotifier()
@@ -94,8 +95,8 @@ async function updatePreferences(next: Preferences) {
   switchingDirectory = true
   try {
     const directory = await projectDirectory(next.dataDirectory)
-    await workflow.waitForCleanup()
     await experienceLearning.pause()
+    await workflow.waitForCleanup()
     if (closing) throw new HttpError(409, '服务正在退出')
     if (withinDirectory(dist, directory)) throw new HttpError(400, '请选择构建输出目录之外的位置')
     const updated = { ...next, dataDirectory: directory }
@@ -174,8 +175,8 @@ server.on('request', (req, res) => {
 server.once('error', error => { console.error(`启动失败 · ${errorMessage(error)}`); process.exitCode = 1; void vite?.close(); store.close() })
 server.listen(port, '127.0.0.1', () => {
   workflow.recover()
-  try { automaticMcp.start(workbenchOrigin()) }
   experienceLearning.start()
+  try { automaticMcp.start(workbenchOrigin()) }
   catch (error) { console.error(`MCP 本机连接配置不可用 · ${errorMessage(error)}`) }
   void refreshWorkspaceMcp()
   workspaceScan = setInterval(() => { if (!switchingDirectory && !closing) void refreshWorkspaceMcp(true) }, 5000)
@@ -186,10 +187,14 @@ server.listen(port, '127.0.0.1', () => {
 })
 
 let reloadTimer: NodeJS.Timeout | undefined
+const exitConfirmation = terminalExitConfirmation(() => workflow.hasWork(), () => {
+  if (managedDev && process.connected) process.send?.('stopping', () => {})
+  void shutdown()
+})
 
 function reloadWhenIdle() {
   if (closing) return
-  if (switchingDirectory || pendingWrites || workflow.hasWork()) {
+  if (switchingDirectory || pendingWrites || exitConfirmation.pending || workflow.hasWork()) {
     if (!reloadTimer) console.log('后端有代码更新，等待当前任务和请求结束后重启')
     reloadTimer = setTimeout(reloadWhenIdle, 500)
     return
@@ -201,23 +206,29 @@ function reloadWhenIdle() {
 async function shutdown() {
   if (closing) return
   closing = true
+  exitConfirmation.clear()
   clearTimeout(reloadTimer)
   clearInterval(workspaceScan)
   automaticMcp.stop()
   server.close()
+  await experienceLearning.close()
   await workflow.close()
   unsubscribeTaskNotices()
   taskNotifications.reset()
   server.closeAllConnections()
   await vite?.close()
   store.close()
-  await experienceLearning.close()
 }
 
 process.on('SIGINT', () => { void shutdown() })
 process.on('SIGTERM', () => { void shutdown() })
+if (!managedDev) watchTerminalExit(key => { if (!closing) exitConfirmation.handle(key) })
 if (managedDev) {
-  process.on('message', message => { if (message === 'reload') reloadWhenIdle() })
+  process.on('message', message => {
+    if (closing) return
+    if (message === 'reload') reloadWhenIdle()
+    if (message === 'interrupt' || message === 'confirm-exit' || message === 'cancel-exit') exitConfirmation.handle(message)
+  })
   process.on('disconnect', () => { void shutdown() })
   process.channel?.unref()
   if (!process.connected) void shutdown()
