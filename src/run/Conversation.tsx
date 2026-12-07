@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronUp, Crosshair, GitFork, MessageSquare } from 'lucide-react'
 import type { Conversation, ConversationBranch, ConversationTurn } from '../../shared/contracts.ts'
-import { statusLabels } from '../../shared/contracts.ts'
 import { RichTextContent } from '../rich-text/RichTextContent.tsx'
 import { taskGoalValue } from '../tasks/task-goal.ts'
-import { dateTime, Empty } from '../components/ui.tsx'
+import { dateTime, Empty, Status } from '../components/ui.tsx'
 import { AgentResult, MessageText } from './Transcript.tsx'
 import { turnTitle } from './turn-title.ts'
 
@@ -80,7 +79,8 @@ export function ExecutionRecords({ conversation, branch, turns, activeTurnId, fo
                 <span>{title.parts.map(({ text, url }, index) => url
                   ? <span className="conversation-turn-url" key={index} title={url}>{text}</span> : text)}</span>
               </a></h3>
-              <span className="caption">{[turn.stageName, dateTime(turn.at), statusLabels[turn.status]].filter(Boolean).join(' · ')}</span>
+              <span className="caption">{[turn.stageName, dateTime(turn.at)].filter(Boolean).join(' · ')}</span>
+              <Status status={turn.status} />
             </div>
             <button type="button" className="conversation-turn-toggle" aria-expanded={expanded} aria-controls={detailsId}
               onClick={() => setExpansion(current => ({ activeTurnId, overrides: {

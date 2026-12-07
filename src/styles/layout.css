@@ -618,17 +618,17 @@ th.history-group { color: var(--ink-3); text-align: left; }
   color: var(--st-ink, var(--ink-3));
   border-radius: 999px;
 }
-.status { box-shadow: inset 0 0 0 1px var(--st-line, transparent); }
+.status { border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--st-line, transparent); }
 .status svg { flex: 0 0 auto; }
-.status-spin { animation: spin 1s linear infinite; }
 
-.status--queued { --st-soft: var(--surface-3); --st-ink: var(--muted); --st-line: var(--line); }
+.status--queued { background: transparent; color: var(--ink-3); outline: 1px dashed var(--muted); outline-offset: -1px; }
 .status--saved { --st-soft: var(--violet-soft); --st-ink: var(--violet); --st-line: var(--violet-line); }
-.status--running, .status--stopping { --st-soft: var(--info-soft); --st-ink: var(--info); --st-line: var(--info-line); }
-.status--succeeded { --st-soft: var(--ok-soft); --st-ink: var(--ok); --st-line: var(--ok-line); }
+.status--running { color: white; background: #55ef85; border-radius: 999px; box-shadow: 0 0 9px 2px #55ef8560; }
+.status--succeeded { background: transparent; color: var(--ok); }
 .status--waiting_approval, .status--waiting_input, .status--waiting_stage { --st-soft: var(--warn-soft); --st-ink: var(--warn); --st-line: var(--warn-line); }
-.status--failed, .status--interrupted { --st-soft: var(--danger-soft); --st-ink: var(--danger); --st-line: var(--danger-line); }
-.status--stopped { --st-soft: var(--surface-2); --st-ink: var(--muted-2); --st-line: var(--line-strong); }
+.status--failed { --st-soft: var(--danger-soft); --st-ink: var(--danger); --st-line: var(--danger-line); }
+.status--stopping, .status--interrupted { --st-soft: var(--alert-soft); --st-ink: var(--alert); --st-line: var(--alert-line); }
+.status--stopped { --st-soft: var(--surface-2); --st-ink: var(--ink-3); --st-line: var(--line-strong); }
 
 .chip { padding: 2px 8px; font-size: 11px; font-weight: 600; background: var(--surface-3); color: var(--ink-3); }
 .chip svg { opacity: .8; }

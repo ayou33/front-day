@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, CircleAlert, CircleCheck, CircleDashed, FlaskConical, Hourglass, LoaderCircle, MessageSquare, Pencil, Play, Radio, RotateCcw, Square, Terminal } from 'lucide-react'
-import { canArchiveTask, canEditTask, isApiExecutor, statusLabels, terminalStatuses } from '../../shared/contracts.ts'
+import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, CircleCheck, CircleDashed, FlaskConical, Hourglass, MessageSquare, Pencil, Play, Radio, RotateCcw, Square, Terminal } from 'lucide-react'
+import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { Catalog, ContextDifference, Conversation, Run, RunRecord } from '../../shared/contracts.ts'
 import { apiTaskLimits } from '../../shared/prompt-optimizer.ts'
@@ -225,9 +225,6 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const currentGuidanceUnavailable = !activeTurn ? '当前没有执行中的轮次。'
     : !liveStage.engine || isApiExecutor(liveStage.engine) || !engineCapabilities(liveStage.engine.provider).steer ? '当前执行器不支持追加到本轮。可切换为「下一轮处理」。' : undefined
   const executionState = acceptanceFailed ? 'failed' : status
-  const stopping = status === 'stopping'
-  const waiting = ['waiting_approval', 'waiting_input', 'waiting_stage', 'queued'].includes(status)
-  const StateIcon = status === 'running' ? Activity : stopping ? LoaderCircle : saved ? CircleDashed : waiting ? Hourglass : status === 'succeeded' ? CircleCheck : CircleAlert
   const pending = run.pending.find(item => item.id === pendingId) ?? run.pending[0]
   const hasInteractions = status === 'waiting_stage' || !!pending
   const needsReply = pending?.type === 'question' || pending?.type === 'form'
@@ -364,7 +361,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
           <h2>{stageHeading}</h2>
           {metaParts.length > 0 && <span className="run-exec-meta" title={timeTooltip}>{metaParts.join(' · ')}</span>}
           <div className="run-exec-status">
-            <span className={`status status--${status}`} role="status"><StateIcon className={stopping ? 'status-spin' : undefined} size={12} aria-hidden="true" />{statusLabels[status]}</span>
+            <Status status={status} announce />
             {sessionWait && <SessionWaitControl deadlineAt={sessionWait.deadlineAt} disabled={busy}
               reset={() => void action('reset-session-wait', { requestId: sessionWait.requestId })} />}
           </div>

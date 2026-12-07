@@ -123,12 +123,6 @@
   min-width: 0;
   flex: 1;
 }
-.run-exec-summary .status--running {
-  color: white;
-  background: #55ef85;
-  box-shadow: 0 0 9px 2px #55ef8560;
-  font-weight: 650;
-}
 .event-panel .panel-header h2 { font-size: 15px; white-space: nowrap; }
 .run-exec-meta { min-width: 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .run-exec-status { display: inline-flex; flex: none; align-items: center; gap: 6px; }
@@ -141,7 +135,6 @@
   font-variant-numeric: tabular-nums;
   box-shadow: none;
 }
-/* 表头里的提示胶囊：与任务状态同款（999px 圆角、内描边、柔和底色）。 */
 .run-exec-alert {
   display: flex;
   flex: 0 1 auto;

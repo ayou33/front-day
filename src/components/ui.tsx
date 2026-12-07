@@ -1,6 +1,6 @@
 import { Children, cloneElement, isValidElement, useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { AlertCircle, ArrowUpRight, CircleCheck, CircleDashed, CircleX, Clock, Hourglass, LoaderCircle, Square, TriangleAlert, X } from 'lucide-react'
+import { Activity, AlertCircle, ArrowUpRight, CircleCheck, CircleDashed, CirclePause, CircleX, Clock, MessageSquare, ShieldCheck, Square, TriangleAlert, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { taskTypeGroups, taskTypes } from '../../shared/context.ts'
 import { statusLabels } from '../../shared/contracts.ts'
@@ -26,15 +26,14 @@ export function formatDuration(ms?: number, format: 'text' | 'clock' = 'text') {
 }
 
 const statusIcons: Record<RunStatus, LucideIcon> = {
-  saved: CircleDashed, queued: Clock, running: LoaderCircle, stopping: LoaderCircle,
-  waiting_input: Hourglass, waiting_approval: Hourglass, waiting_stage: Hourglass,
+  saved: CircleDashed, queued: Clock, running: Activity, stopping: Square,
+  waiting_input: MessageSquare, waiting_approval: ShieldCheck, waiting_stage: CirclePause,
   succeeded: CircleCheck, failed: CircleX, stopped: Square, interrupted: TriangleAlert,
 }
 
-export function Status({ status }: { status: RunStatus }) {
+export function Status({ status, announce }: { status: RunStatus; announce?: boolean }) {
   const Icon = statusIcons[status]
-  const spinning = status === 'running' || status === 'stopping'
-  return <span className={`status status--${status}`}><Icon className={spinning ? 'status-spin' : undefined} size={12} aria-hidden="true" />{statusLabels[status]}</span>
+  return <span className={`status status--${status}`} role={announce ? 'status' : undefined}><Icon size={12} aria-hidden="true" />{statusLabels[status]}</span>
 }
 
 export function ErrorLine({ text }: { text: string }) {
