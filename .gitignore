@@ -6,3 +6,4 @@ workbench.sqlite*
 *.tsbuildinfo
 .env*
 .vite/
+/debug.log
