@@ -6,6 +6,47 @@ export const planMarkLabelMax = 24
 
 export type PlanDates = { startDate: string; endDate: string }
 
+export function deliveryDates(today: string) {
+  const date = new Date(`${today}T00:00:00Z`)
+  const day = () => date.toISOString().slice(0, 10)
+  date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() + 6) % 7)
+  const friday = day()
+  date.setTime(Date.parse(`${today}T00:00:00Z`))
+  date.setUTCDate(date.getUTCDate() + 1)
+  const tomorrow = day()
+  let remaining = 5
+  while (remaining) {
+    const weekday = date.getUTCDay()
+    if (weekday !== 0 && weekday !== 6) remaining--
+    if (remaining) date.setUTCDate(date.getUTCDate() + 1)
+  }
+  return { today, tomorrow, friday, fifthWorkday: day() }
+}
+
+export const planReportPresets = ['week', 'previous-week', 'month', 'custom'] as const
+export type PlanReportPreset = (typeof planReportPresets)[number]
+
+export function planReportDates(preset: Exclude<PlanReportPreset, 'custom'>, today: string, month: string): PlanDates {
+  const date = new Date(`${preset === 'month' ? `${month}-01` : today}T00:00:00Z`)
+  const day = () => date.toISOString().slice(0, 10)
+  if (preset === 'month') {
+    date.setUTCMonth(date.getUTCMonth() + 1, 0)
+    return { startDate: `${month}-01`, endDate: day() }
+  }
+  date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7)
+  if (preset === 'week') return { startDate: day(), endDate: today }
+  date.setUTCDate(date.getUTCDate() - 7)
+  const startDate = day()
+  date.setUTCDate(date.getUTCDate() + 6)
+  return { startDate, endDate: day() }
+}
+
+export const planReportFields = ['range', 'plans', 'completed', 'ongoing', 'next', 'summary'] as const
+export const planWorkbookMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+export const maxPlanWorkbookBytes = 1_000_000
+export type PlanReport = { markdown: string; filename: string; warning?: string }
+  & ({ format: 'xlsx'; workbook: string } | { format: 'markdown' })
+
 export function localPlanDate(date = new Date()) {
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${String(date.getFullYear()).padStart(4, '0')}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`

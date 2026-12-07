@@ -65,6 +65,7 @@ export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, o
       : <p className="caption">此阶段仅执行测试命令。可选择 Agent 阶段查看提示词。</p>)}
     {!historical && <dl className="project-facts">
       <div><dt>任务目标</dt><dd><RichTextContent value={run.goal || run.goalImages?.length ? taskGoalValue(run) : { text: run.title, images: [] }} /></dd></div>
+      {!run.iteration && run.dueDate && <div><dt>交付日期</dt><dd>{run.dueDate}</dd></div>}
       <div><dt>工作目录</dt><dd className="mono path">{project.directory}</dd></div>
       {project.description && <div><dt>项目说明</dt><dd>{project.description}</dd></div>}
       {projectFields.map(({ key, label }) => project.context?.[key]?.trim() && <div key={key}><dt>{label}</dt><dd>{project.context[key]}</dd></div>)}

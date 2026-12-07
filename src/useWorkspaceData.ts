@@ -71,7 +71,7 @@ export function useWorkspaceData() {
   }, [preferences.theme])
 
   const today = localPlanDate()
-  const briefing = useMemo(() => planBriefing(plans, today), [plans, today])
+  const briefing = useMemo(() => planBriefing(plans, today, catalog.iterations), [plans, today, catalog.iterations])
   return { catalog, preferences, running, service: connection.status, serviceError: connection.error, briefing,
     refresh, refreshPlans, acceptPreferences, markRunning }
 }

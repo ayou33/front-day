@@ -120,7 +120,7 @@ export function App() {
         {service === 'loading' ? <div className="loading" role="status">正在连接工作台…</div> : <PageBoundary key={route.page} label={pages[route.page].label}>
           {route.page === 'projects' && <ProjectsView catalog={catalog} refresh={refresh} projectId={route.id} iterationId={route.iterationId} focusElements={route.focusElements} select={(id, iterationId) => go('projects', id, iterationId)}
             startTask={(project, iteration) => void newTask(project, iteration)} runs={runs} openRun={openRun} />}
-          {route.page === 'plans' && <PlansView key={preferences.dataDirectory} onChange={() => void refreshPlans().catch(() => {})} />}
+          {route.page === 'plans' && <PlansView key={preferences.dataDirectory} catalog={catalog} openRun={openRun} onChange={() => void refreshPlans().catch(() => {})} />}
           {route.page === 'experiences' && <ExperiencesView key={preferences.dataDirectory} catalog={catalog} taskRunning={running} />}
           {route.page === 'runs' && <>
             {route.id && <RunView key={`${route.id}-${runVersion}`} id={route.id} followOutput={preferences.followOutput} setArchived={setArchived} onContinue={continueTask} onEdit={editTask} optimizer={catalog.promptOptimizer} catalog={catalog}

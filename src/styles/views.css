@@ -162,6 +162,11 @@
 .external { display: inline-flex; align-items: center; gap: 4px; }
 .task-project { display: flex; align-items: center; gap: 10px; padding: 11px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .task-project p { margin-top: 2px; color: var(--muted); font-size: 11.5px; }
+.task-delivery-row { display: flex; align-items: end; gap: 8px; min-width: 0; }
+.task-delivery-row > .field { flex: 0 1 176px; }
+.task-delivery-row input[type=date] { padding-inline: clamp(5px, 1.5vw, 11px); }
+.task-delivery-row > .action-row { flex-wrap: nowrap; gap: clamp(3px, 1vw, 8px); }
+.task-delivery-row .button.compact { min-height: 38px; padding-inline: clamp(4px, 1.5vw, 11px); white-space: nowrap; }
 
 /* ==========================================================================
    Templates

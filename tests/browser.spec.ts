@@ -1083,7 +1083,7 @@ test('保存和编辑任务提示词后启动，并在浏览器批准 API 写入
   assert.deepEqual(errors, [])
 })
 
-test('月历支持日期标记、框选和拖动计划起止日期', { timeout: 30_000 }, async t => {
+test('月历保留日期标记和已有计划操作，隐藏新建入口', { timeout: 30_000 }, async t => {
   const h = await harness()
   const app = await serve(h.dir)
   const browserPath = process.env.FRONT_DAY_BROWSER || [
@@ -1106,10 +1106,16 @@ test('月历支持日期标记、框选和拖动计划起止日期', { timeout: 
     .find(candidate => new Date(Date.UTC(candidate, 10, 30)).getUTCDay() === 1)!
   const nov = (day: number) => `${year}-11-${day}`
   const dec = (day: number) => `${year}-12-0${day}`
+  const planNotes = '先联调接口\n发布后检查日志'
+  for (const plan of [
+    { name: '结果复核', startDate: nov(27), endDate: nov(27), status: 'in-progress', notes: '', order: 0 },
+    { name: '跨日发布', startDate: nov(27), endDate: nov(29), status: 'in-progress', notes: planNotes, order: 1 },
+    { name: '框选计划', startDate: nov(28), endDate: nov(30), status: 'planned', notes: '', order: 0 },
+  ]) await app.api('/config/plan-items', 'POST', plan)
   await page.clock.setFixedTime(new Date(`${nov(27)}T12:00:00+08:00`))
   await page.goto(`${app.baseUrl}/#/plans`)
   const calendar = page.getByRole('region', { name: '任务排期月历' })
-  const day = (date: string) => calendar.getByRole('button', { name: `在 ${date} 添加计划项`, exact: true })
+  const day = (date: string) => calendar.locator(`.plan-day[data-date="${date}"]`)
   const dateButton = (date: string) => calendar.getByRole('button', { name: `标记日期 ${date}`, exact: true })
   const dayNumber = (date: string) => dateButton(date).getByRole('time')
   const event = (name: string) => calendar.getByRole('button', { name: new RegExp(`^编辑计划项 ${name}，`) })
@@ -1147,7 +1153,8 @@ test('月历支持日期标记、框选和拖动计划起止日期', { timeout: 
   await page.waitForFunction(() => localStorage.getItem('front-day-plan-wheel-inverted') === '1')
   await wheelToggle.uncheck()
   await page.waitForFunction(() => localStorage.getItem('front-day-plan-wheel-inverted') === '0')
-  assert.equal(await calendar.getByRole('button', { name: `${nov(26)} 已过去`, exact: true }).isDisabled(), true)
+  assert.equal(await page.getByRole('button', { name: /添加计划项/ }).count(), 0)
+  assert.equal(await day(nov(26)).evaluate(element => element.tagName), 'SPAN')
   assert.equal(await dateButton(nov(26)).isEnabled(), true)
   const markedDay = dateButton(nov(28))
   const number = dayNumber(nov(28))
@@ -1182,24 +1189,6 @@ test('月历支持日期标记、框选和拖动计划起止日期', { timeout: 
   await chips.nth(0).hover()
   await tooltip.waitFor({ state: 'hidden' })
 
-  const planNotes = '先联调接口\n发布后检查日志'
-  for (const [name, end] of [['结果复核', nov(27)], ['跨日发布', nov(29)]]) {
-    await day(nov(27)).click({ position: { x: 70, y: 84 } })
-    const start = editor.getByLabel('开始日期')
-    assert.equal(await start.inputValue(), nov(27))
-    assert.equal(await editor.getByLabel('结束日期').inputValue(), nov(28))
-    await start.fill(nov(26))
-    assert.equal(await start.evaluate(input => (input as HTMLInputElement).validity.rangeUnderflow), true)
-    await start.fill(nov(28))
-    assert.equal(await editor.getByLabel('结束日期').inputValue(), nov(29))
-    await start.fill(nov(27))
-    assert.equal(await editor.getByLabel('状态').inputValue(), 'in-progress')
-    await editor.getByLabel('名称').fill(name)
-    await editor.getByLabel('结束日期').fill(end)
-    if (name === '跨日发布') await editor.getByLabel('备注', { exact: true }).fill(planNotes)
-    await editor.getByRole('button', { name: '保存', exact: true }).click()
-    await editor.waitFor({ state: 'hidden' })
-  }
   const short = await event('结果复核').boundingBox()
   await page.waitForFunction(() => document.querySelector('.plan-brief')?.textContent?.replace(/\s+/g, '').includes('今天1'))
   const briefText = (await page.locator('.plan-brief').textContent() ?? '').replace(/\s+/g, '')
@@ -1226,11 +1215,8 @@ test('月历支持日期标记、框选和拖动计划起止日期', { timeout: 
   await tooltip.waitFor({ state: 'hidden' })
 
   await dayNumber(nov(30)).dragTo(dayNumber(nov(28)))
-  assert.equal(await editor.getByLabel('开始日期').inputValue(), nov(28))
-  assert.equal(await editor.getByLabel('结束日期').inputValue(), nov(30))
-  await editor.getByLabel('名称').fill('框选计划')
-  await editor.getByRole('button', { name: '保存', exact: true }).click()
-  await editor.waitFor({ state: 'hidden' })
+  assert.equal(await editor.count(), 0)
+  assert.equal((await app.api<PlanItem[]>('/config/plan-items')).length, 3)
 
   const patch = () => page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/api/config/plan-items/'))
   const waitForRange = (start: string, end: string) => calendar.getByRole('button', { name: `编辑计划项 跨日发布，${start} 至 ${end}，进行中`, exact: true }).waitFor()

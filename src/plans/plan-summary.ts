@@ -1,4 +1,4 @@
-import type { PlanItem } from '../../shared/contracts.ts'
+import type { Iteration, PlanItem } from '../../shared/contracts.ts'
 
 export type PlanBriefing = {
   pending: { today: number; tomorrow: number; week: number; fiveWorkdays: number }
@@ -21,12 +21,13 @@ function fifthWorkday(today: string) {
   return date
 }
 
-export function planBriefing(items: PlanItem[], today: string): PlanBriefing {
+export function planBriefing(items: PlanItem[], today: string, iterations: readonly Pick<Iteration, 'schedule'>[] = []): PlanBriefing {
   const tomorrow = addDays(today, 1)
   const monday = addDays(today, -((utcDate(today).getUTCDay() + 6) % 7))
   const sunday = addDays(monday, 6)
   const workdayEnd = fifthWorkday(today)
-  const pending = items.filter(item => item.status !== 'done' && item.endDate >= today)
+  const plans = [...items, ...iterations.flatMap(({ schedule }) => schedule ? [schedule] : [])]
+  const pending = plans.filter(item => item.status !== 'done' && item.endDate >= today)
   const due = (limit: string) => pending.filter(item => item.endDate <= limit).length
   return {
     pending: {
@@ -35,6 +36,6 @@ export function planBriefing(items: PlanItem[], today: string): PlanBriefing {
       week: due(sunday),
       fiveWorkdays: due(workdayEnd),
     },
-    active: items.filter(item => item.status === 'in-progress').length,
+    active: plans.filter(item => item.status === 'in-progress').length,
   }
 }

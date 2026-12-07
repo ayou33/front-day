@@ -122,7 +122,7 @@
 .plan-day.sunday { border-inline-end: 0; }
 .plan-day.weekend, .plan-day.outside-month { background: var(--surface-inset); }
 .plan-day:enabled:hover:not(.move-preview) { background: var(--surface-hover); }
-.plan-day:disabled { opacity: 1; color: var(--muted-2); background: var(--surface-inset); }
+.plan-day.past { opacity: 1; color: var(--muted-2); background: var(--surface-inset); }
 .plan-day:focus-visible { outline-offset: -2px; }
 
 .plan-date-header {

@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { isApiExecutor, statusLabels } from '../../shared/contracts.ts'
 import type { Config, ConfigKind } from '../../shared/contracts.ts'
-import { accountWriteSchema, agentGuideWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, planDatePatchSchema, planDateSchema, planDatesSchema, projectActionSchema, runFollowupSchema, runTitleSchema } from '../../shared/schemas.ts'
+import { accountWriteSchema, agentGuideWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, planDatePatchSchema, planDateSchema, planDatesSchema, planReportSchema, projectActionSchema, runFollowupSchema, runTitleSchema } from '../../shared/schemas.ts'
 import { localPlanDate, pastPlanDateError } from '../../shared/plans.ts'
 import { approvalModes } from '../../shared/engines.ts'
 import { modelApiId } from '../../shared/prompt-optimizer.ts'
@@ -14,6 +14,7 @@ import { inspectEngine, localEngines } from '../executors/local/connections.ts'
 import { HttpError } from '../errors.ts'
 import { normalizeGuideFile } from '../resources/guide-files.ts'
 import { generateLocalText } from '../prompts/local.ts'
+import { buildPlanReport } from '../plan-report.ts'
 import { deleteExperience, draftFromSource, experienceProject, experienceSources, experienceTurns, feedbackForRun, listProjectExperiences, saveExperienceFeedback, scanProjectExperiences, submitExperiences, suggestExperience, updateExperience } from '../project-experiences.ts'
 import { checkExperienceExecutor, experienceGenerator, experienceSettings, saveExperienceSettings } from '../experience-learning.ts'
 import type { ExperienceLearning } from '../experience-learning.ts'
@@ -59,6 +60,12 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
   const workflow = deps.workflow()
   const { automaticMcp, taskNotifications, eventStreams } = deps
   const [, section, id, action, requestId] = parts
+  if (section === 'plans' && id === 'tasks' && parts.length === 3 && req.method === 'GET') {
+    return send(res, store.scheduledTasks(planDatesSchema.parse(Object.fromEntries(url.searchParams))))
+  }
+  if (section === 'plans' && id === 'report' && parts.length === 3 && req.method === 'POST') {
+    return send(res, await buildPlanReport(store, planReportSchema.parse(await json(req)), deps.workbenchOrigin()))
+  }
   if (req.method === 'GET' && section === 'ping' && parts.length === 2) return send(res, { ready: true })
   if (section === 'task-notifications' && parts.length === 3) {
     if (req.method === 'GET' && id === 'events') return taskNoticeEvents(res, z.uuid().parse(url.searchParams.get('client')), taskNotifications, eventStreams)

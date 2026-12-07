@@ -20,3 +20,18 @@ test('计划概览按今天、明天、本周和五个工作日统计待交付�
   assert.deepEqual(briefing.pending, { today: 1, tomorrow: 1, week: 3, fiveWorkdays: 4 })
   assert.equal(briefing.active, 2)
 })
+
+test('计划概览合并迭代排期，并随结束日期、状态和移除变化', () => {
+  const today = '2026-11-27'
+  const manual = [item('manual', 'planned', today, today)]
+  const schedule = { status: 'in-progress' as const, startDate: today, endDate: today }
+  assert.deepEqual(planBriefing(manual, today, [{ schedule }]), {
+    pending: { today: 2, tomorrow: 0, week: 2, fiveWorkdays: 2 }, active: 1,
+  })
+  assert.deepEqual(planBriefing(manual, today, [{ schedule: { ...schedule, endDate: '2026-11-28' } }]), {
+    pending: { today: 1, tomorrow: 1, week: 2, fiveWorkdays: 2 }, active: 1,
+  })
+  for (const iteration of [{ schedule: { ...schedule, status: 'done' as const } }, { schedule: null }]) {
+    assert.deepEqual(planBriefing(manual, today, [iteration]), planBriefing(manual, today))
+  }
+})

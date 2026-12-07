@@ -21,6 +21,7 @@ export function initializeStorage(store: Store) {
     CREATE TABLE IF NOT EXISTS account_secrets (account_id TEXT PRIMARY KEY, sealed TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, json TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS runs_by_directory ON runs(json_extract(json, '$.project.directory'));
+    CREATE INDEX IF NOT EXISTS runs_by_due_date ON runs(json_extract(json, '$.dueDate')) WHERE json_extract(json, '$.dueDate') IS NOT NULL;
     CREATE TABLE IF NOT EXISTS goal_images (run_id TEXT NOT NULL REFERENCES runs(id), id TEXT NOT NULL, mime TEXT NOT NULL,
       bytes BLOB NOT NULL, PRIMARY KEY (run_id, id));
     CREATE TABLE IF NOT EXISTS run_file_previews (run_id TEXT NOT NULL REFERENCES runs(id), stage INTEGER NOT NULL,

@@ -2,8 +2,11 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronDown, ChevronUp, Folder, FolderOpen, KeyRound, Link2, Milestone, Pencil, Plus, Terminal } from 'lucide-react'
 import { elementTypeGroups, elementTypeHints, projectFields, taskElements, taskTypeLabel } from '../../shared/context.ts'
 import type { Account, Iteration, IterationAction, Project, ProjectAction, Resource, RunGroup } from '../../shared/contracts.ts'
+import { localPlanDate, planStatuses, planStatusLabels } from '../../shared/plans.ts'
+import type { PlanStatus } from '../../shared/plans.ts'
 import { request } from '../api.ts'
 import { taskHistoryHash } from '../routes.ts'
+import { DeliveryShortcuts } from '../plans/DeliveryShortcuts.tsx'
 import { DirectoryPicker } from '../components/DirectoryPicker.tsx'
 import { ContextScope } from '../tasks/ContextScope.tsx'
 import { blankAccount, httpOrigin, ResourceAccountEditor } from './ResourceAccountEditor.tsx'
@@ -264,6 +267,22 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
       onSaved={item => select(item.projectId, item.id)} prepare={() => ({ ...iterationEdit, agentGuide: undefined })}>
       <Field label="迭代名称"><input required value={iterationEdit.name} onChange={event => setIterationEdit({ ...iterationEdit, name: event.target.value })} /></Field>
       <Field label="说明"><textarea rows={3} value={iterationEdit.description} onChange={event => setIterationEdit({ ...iterationEdit, description: event.target.value })} /></Field>
+      {schedule ? <>
+        <div className="form-columns">
+          <Field label="计划开始日期"><input type="date" required value={schedule.startDate}
+            onChange={event => setIterationEdit({ ...iterationEdit, schedule: { ...schedule, startDate: event.target.value } })} /></Field>
+          <Field label="计划结束日期"><input type="date" required min={schedule.startDate} value={schedule.endDate}
+            onChange={event => setIterationEdit({ ...iterationEdit, schedule: { ...schedule, endDate: event.target.value } })} /></Field>
+        </div>
+        <DeliveryShortcuts value={schedule.endDate} earliest={schedule.startDate} onSelect={endDate =>
+          setIterationEdit({ ...iterationEdit, schedule: { ...schedule, startDate: schedule.startDate || localPlanDate(), endDate } })} />
+        <Field label="计划状态"><select value={schedule.status}
+          onChange={event => setIterationEdit({ ...iterationEdit, schedule: { ...schedule, status: event.target.value as PlanStatus } })}>
+          {planStatuses.map(status => <option value={status} key={status}>{planStatusLabels[status]}</option>)}
+        </select></Field>
+        <button type="button" className="button compact" onClick={() => setIterationEdit({ ...iterationEdit, schedule: null })}>移除迭代排期</button>
+      </> : <button type="button" className="button compact" onClick={() => setIterationEdit({ ...iterationEdit,
+        schedule: { startDate: '', endDate: '', status: 'planned' } })}>设置迭代排期</button>}
     </Editor>}
     {frozen && resourceEdit?.id && resourceEdit.projectId === project?.id && resourceEdit.iterationId === iteration?.id &&
       <Dialog title={resourceEdit.name} onClose={() => setResourceEdit(null)}>

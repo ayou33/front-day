@@ -4,7 +4,8 @@ import { AlertTriangle, Check, CircleDashed, LoaderCircle, Plus } from 'lucide-r
 import type { PlanDayMark, PlanItem } from '../../shared/contracts.ts'
 import { pastPlanDateError, isPlanOverdue, planStatusLabels } from '../../shared/plans.ts'
 import type { PlanDates } from '../../shared/plans.ts'
-import { calendarWeeks, layoutWeek, planLaneHeight, shiftPlan, weekdays, byPlanOrder } from './plan-calendar.ts'
+import { calendarWeeks, isDerivedPlan, layoutWeek, planLaneHeight, shiftPlan, weekdays, byPlanOrder } from './plan-calendar.ts'
+import type { CalendarPlan } from './plan-calendar.ts'
 import { PlanMarkChip } from './PlanDateMarks.tsx'
 import { PlanTooltip } from './PlanTooltip.tsx'
 import type { PlanTooltipContent } from './PlanTooltip.tsx'
@@ -35,9 +36,9 @@ function dateAt(calendar: HTMLElement, event: PointerEvent) {
 }
 
 export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd, onEdit, onMove, onReorder, onMarkDate, onContextMenu }: {
-  month: string; today: string; items: PlanItem[]; movingId: string
+  month: string; today: string; items: CalendarPlan[]; movingId: string
   marksByDate: ReadonlyMap<string, PlanDayMark[]>; onMarkDate: (date: string) => void
-  onAdd: (startDate: string, endDate?: string) => void; onEdit: (item: PlanItem) => void; onMove: (item: PlanItem, dates: PlanDates) => void
+  onAdd?: (startDate: string, endDate?: string) => void; onEdit: (item: CalendarPlan) => void; onMove: (item: PlanItem, dates: PlanDates) => void
   onReorder: (item: PlanItem, targetIndex: number) => void
   onContextMenu: (item: PlanItem, point: { x: number; y: number }) => void
 }) {
@@ -52,7 +53,7 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
     const sorted = [...items].sort((a, b) => a.startDate.localeCompare(b.startDate) || byPlanOrder(a, b))
     return calendarWeeks(month).map(days => ({ days, ...layoutWeek(days, sorted) }))
   }, [items, month])
-  const groupOf = (item: PlanItem) => items.filter(entry => entry.startDate === item.startDate).sort(byPlanOrder)
+  const groupOf = (item: PlanItem) => items.filter(entry => !isDerivedPlan(entry) && entry.startDate === item.startDate).sort(byPlanOrder)
 
   function showTooltip(anchor: HTMLElement, notes?: string, key?: string) {
     if (drag.current || movingId) return
@@ -126,7 +127,7 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
     const { operation } = current
     if (operation.kind === 'select') {
       // Open the dialog after the browser finishes releasing the captured pointer.
-      requestAnimationFrame(() => onAdd(dates.startDate, dates.endDate))
+      if (onAdd) requestAnimationFrame(() => onAdd(dates.startDate, dates.endDate))
     } else if (operation.item.startDate !== dates.startDate || operation.item.endDate !== dates.endDate) onMove(operation.item, dates)
   }
 
@@ -151,19 +152,20 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
         const dropTarget = rangePreview && date === preview?.target
         const past = date < today
         const outside = date.startsWith(month) ? '' : ' outside-month'
+        const dayClass = `plan-day${weekend}${sunday}${outside}${past ? ' past' : ''}${rangePreview ? ' move-preview' : ''}${dropTarget ? ' drop-target' : ''}`
         const label = past ? `${date} 已过去` : `在 ${date} 添加计划项`
         const marks = marksByDate.get(date) ?? []
         return <Fragment key={date}>
-          <button className={`plan-day${weekend}${sunday}${outside}${rangePreview ? ' move-preview' : ''}${dropTarget ? ' drop-target' : ''}`}
+          {onAdd ? <button className={dayClass}
             style={style} type="button" data-date={date} aria-label={label} title={past ? label : `${label}，拖动可框选日期`}
             disabled={past} onPointerDown={event => begin(event, { kind: 'select' }, date)}
             onClick={event => { if (!suppressClick.current || event.detail === 0) onAdd(date) }}>
             <Plus className="plan-day-add" size={13} aria-hidden="true" />
-          </button>
+          </button> : <span className={dayClass} style={style} data-date={date} aria-hidden="true" />}
           <div className={`plan-date-header${outside}${past ? ' past' : ''}`} style={style}>
             <button className="plan-date-trigger" type="button" aria-label={`标记日期 ${date}`}
               aria-description={marks.length ? marks.map(mark => mark.label).join('、') : undefined}
-              aria-current={date === today ? 'date' : undefined} onPointerDown={event => begin(event, { kind: 'select' }, date)}
+              aria-current={date === today ? 'date' : undefined} onPointerDown={onAdd ? event => begin(event, { kind: 'select' }, date) : undefined}
               onClick={event => { if (!suppressClick.current || event.detail === 0) onMarkDate(date) }}>
               <time dateTime={date} title={date}>{date === today ? '今' : Number(date.slice(8))}</time>
               {marks.map((mark, index) => <PlanMarkChip key={index} mark={mark}
@@ -175,6 +177,7 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
         </Fragment>
       })}
       {segments.map(({ item, start, end, lane, startsBefore, endsAfter }) => {
+        const derived = isDerivedPlan(item)
         const range = item.startDate === item.endDate ? item.startDate : `${item.startDate} 至 ${item.endDate}`
         const overdue = isPlanOverdue(item, today)
         const status = overdue ? '已逾期' : planStatusLabels[item.status]
@@ -183,7 +186,8 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
         const inactive = preview?.id === item.id || movingId === item.id || orderPreview?.id === item.id
         return <button key={item.id} type="button" className={`plan-event plan-status--${item.status}${overdue ? ' plan-overdue' : ''}${inactive ? ' moving' : ''}${orderPreview?.id === item.id ? ' reordering' : ''}${startsBefore ? ' continues-from' : ''}${endsAfter ? ' continues-to' : ''}`}
           style={{ gridColumn: `${start + 1} / ${end + 2}`, gridRow: lane + 2, ...(orderPreview?.id === item.id && { transform: `translateY(${orderPreview.dy}px)` }) }}
-          aria-label={`编辑计划项 ${item.name}，${range}，${status}`} aria-describedby={tooltip?.key === tooltipKey ? tooltipId : undefined} aria-keyshortcuts="Shift+F10"
+          aria-label={`${item.runId ? '查看排期任务' : item.iterationId ? '查看迭代计划' : '编辑计划项'} ${item.name}，${range}，${status}`}
+          aria-describedby={tooltip?.key === tooltipKey ? tooltipId : undefined} aria-keyshortcuts={derived ? undefined : 'Shift+F10'}
           onPointerEnter={event => { if (event.pointerType !== 'touch') showTooltip(event.currentTarget, item.notes, tooltipKey) }}
           onPointerLeave={event => hideTooltip(event.currentTarget)}
           onFocus={event => { if (event.currentTarget.matches(':focus-visible')) showTooltip(event.currentTarget, item.notes, tooltipKey) }}
@@ -191,7 +195,7 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
           onContextMenu={event => {
             event.preventDefault()
             event.stopPropagation()
-            if (movingId) return
+            if (movingId || derived) return
             setTooltip(null)
             onContextMenu(item, { x: event.clientX, y: event.clientY })
           }}
@@ -199,12 +203,13 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
             if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
             event.preventDefault()
             event.stopPropagation()
-            if (movingId) return
+            if (movingId || derived) return
             setTooltip(null)
             const bounds = event.currentTarget.getBoundingClientRect()
             onContextMenu(item, { x: bounds.right - 8, y: bounds.bottom })
           }}
           onPointerDown={event => {
+            if (derived) { suppressClick.current = false; return }
             const edge = (event.target as HTMLElement).closest<HTMLElement>('[data-plan-edge]')?.dataset.planEdge
             const kind = edge === 'start' || edge === 'end' ? edge : 'move'
             begin(event, { kind, item })
@@ -214,9 +219,9 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
             setTooltip(null)
             onEdit(item)
           }}>
-          {!startsBefore && <span className="plan-event-edge" data-plan-edge="start" aria-hidden="true" />}
+          {!derived && !startsBefore && <span className="plan-event-edge" data-plan-edge="start" aria-hidden="true" />}
           <StatusIcon className="plan-event-icon" size={12} aria-hidden="true" /><span className="plan-event-label">{item.name}</span>
-          {!endsAfter && <span className="plan-event-edge" data-plan-edge="end" aria-hidden="true" />}
+          {!derived && !endsAfter && <span className="plan-event-edge" data-plan-edge="end" aria-hidden="true" />}
         </button>
       })}
     </div>)}

@@ -126,6 +126,7 @@ export class Workflow {
     if (parent) this.requireUnarchivedRun(parent.id)
     const run: Run = {
       id: input.requestId, title: input.title || defaultTaskTitle(input.goal), hasCustomTitle: !!input.title, brief: input.brief,
+      dueDate: parent || iterationId ? undefined : input.dueDate ?? undefined,
       goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })),
       goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode, project,
       iteration: this.taskIteration(project.id, iterationId), templateName: template?.name ?? '', templateId: template?.id, stages, resources,
@@ -172,6 +173,7 @@ export class Workflow {
     }
     const updated: Run = {
       ...run, title: input.title || defaultTaskTitle(input.goal), hasCustomTitle: !!input.title,
+      dueDate: run.continuation || input.dueDate === undefined ? run.dueDate : iterationId ? undefined : input.dueDate ?? undefined,
       brief: input.brief, goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode,
       goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })) ?? run.goalImages,
       apiFiles: input.apiFiles, apiExcluded: input.apiExcluded, extraResourceIds: input.extraResourceIds ?? run.extraResourceIds,

@@ -8,6 +8,7 @@ import type { ApprovalMode } from '../../shared/engines.ts'
 import type { Preferences } from '../../shared/preferences.ts'
 import { maxOptimizationInput } from '../../shared/prompt-optimizer.ts'
 import { request } from '../api.ts'
+import { DeliveryShortcuts } from '../plans/DeliveryShortcuts.tsx'
 import { ContextScope } from './ContextScope.tsx'
 import { RichTextInput } from '../rich-text/RichTextInput.tsx'
 import { taskGoalPayload, taskGoalValue } from './task-goal.ts'
@@ -52,7 +53,7 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
   const knownType = run?.taskType && taskTypeDefinition(run.taskType) ? run.taskType : ''
   const [form, setForm] = useState<Dispatch>(() => ({ requestId: run?.id ?? crypto.randomUUID(), projectId: project.id,
     iterationId: defaultIteration?.id ?? (chooseProjectScope ? null : undefined), brief: run?.brief ?? '',
-    workspaceDirectory, title: run && explicitTaskTitle(run),
+    workspaceDirectory, title: run && explicitTaskTitle(run), dueDate: run?.dueDate,
     details: run?.details, approvalMode: run?.approvalMode, engineId: hasExecutor(catalog, preferredEngine) ? preferredEngine : '',
     apiFiles: run?.apiFiles, apiExcluded: run?.apiExcluded, extraResourceIds: run?.extraResourceIds, acceptance: run?.stages[0]?.acceptance,
     templateId: run?.templateId ?? catalog.templates.find(template => template.name === run?.templateName)?.id }))
@@ -95,7 +96,8 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
     if (!goal.text.trim() && !goal.images.length) throw new Error('请输入任务目标')
     const taskType = type === 'custom' ? customType : type
     const resourceIds = new Set(resources.map(resource => resource.id))
-    const task = { ...form, title: form.title?.trim() || undefined, taskType, ...await taskGoalPayload(goal),
+    const task = { ...form, dueDate: form.iterationId ? undefined : form.dueDate,
+      title: form.title?.trim() || undefined, taskType, ...await taskGoalPayload(goal),
       ...(form.iterationId === null && {
         apiExcluded: form.apiExcluded?.filter(id => resourceIds.has(id)),
         extraResourceIds: form.extraResourceIds?.filter(id => resourceIds.has(id)),
@@ -113,11 +115,16 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
       </div>
       {chooseProjectScope && defaultIteration && <Field label="任务归属"><select value={form.iterationId ?? ''}
         onChange={event => setForm({ ...form, iterationId: event.target.value || null })}>
-        <option value={defaultIteration.id}>{defaultIteration.name}</option>
-        <option value="">仅归属项目</option>
+        <option value={defaultIteration.id}>迭代-{defaultIteration.name}</option>
+        <option value="">项目</option>
       </select></Field>}
       <Field label="任务名称（可选）"><input maxLength={150} value={form.title ?? ''} placeholder="留空时从任务目标生成"
         onChange={event => setForm({ ...form, title: event.target.value })} /></Field>
+      {!form.iterationId && !run?.continuation && <div className="task-delivery-row">
+        <Field label="交付日期（可选）"><input type="date" value={form.dueDate ?? ''}
+          onChange={event => setForm({ ...form, dueDate: event.target.value || null })} /></Field>
+        <DeliveryShortcuts value={form.dueDate} onSelect={dueDate => setForm({ ...form, dueDate })} />
+      </div>}
       <RichTextInput autoFocus label="任务目标" value={goal} placeholder="例如：修复报名页重复提交的问题"
         onChange={value => { setGoal(value); setOptimization(null); setOptimizationError('') }} />
       {catalog.promptOptimizer?.enabled && <div className="goal-optimizer">

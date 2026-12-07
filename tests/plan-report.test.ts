@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import ExcelJS from 'exceljs'
+import type { Run } from '../shared/contracts.ts'
+import { deliveryDates, planReportDates } from '../shared/plans.ts'
+import { defaultPreferences } from '../shared/preferences.ts'
+import { dispatchSchema, planReportSchema } from '../shared/schemas.ts'
+import { buildPlanReport } from '../server/plan-report.ts'
+import { Workflow } from '../server/run/workflow.ts'
+import { Store } from '../server/storage/index.ts'
+
+test('总结范围支持本周截至今天、上周和所选月份', () => {
+  assert.deepEqual(planReportDates('week', '2026-01-02', '2025-12'), { startDate: '2025-12-29', endDate: '2026-01-02' })
+  assert.deepEqual(planReportDates('previous-week', '2026-01-02', '2025-12'), { startDate: '2025-12-22', endDate: '2025-12-28' })
+  assert.deepEqual(planReportDates('month', '2026-01-02', '2024-02'), { startDate: '2024-02-01', endDate: '2024-02-29' })
+})
+
+test('交付快捷日期按日历周五和从明天起的五个工作日计算', () => {
+  assert.deepEqual(deliveryDates('2026-12-04'), {
+    today: '2026-12-04', tomorrow: '2026-12-05', friday: '2026-12-04', fifthWorkday: '2026-12-11',
+  })
+  assert.deepEqual(deliveryDates('2026-12-06'), {
+    today: '2026-12-06', tomorrow: '2026-12-07', friday: '2026-12-04', fifthWorkday: '2026-12-11',
+  })
+})
+
+test('仅归属项目的待开始任务可保存、保留和清空交付日期', async t => {
+  const store = new Store(':memory:')
+  const workflow = new Workflow(store, () => defaultPreferences, () => 'http://127.0.0.1:4317')
+  t.after(async () => { await workflow.close(); store.close() })
+  const project = store.saveConfig('projects', { name: '报名项目', directory: process.cwd(), description: '', testCommand: null })
+  const iteration = store.saveIteration({ projectId: project.id, name: '当前迭代', description: '' })
+  const input = { requestId: randomUUID(), projectId: project.id, workspaceDirectory: project.directory, iterationId: null,
+    engineId: 'codex-default', goal: '项目直属交付', start: false }
+  const range = { startDate: '2026-12-01', endDate: '2026-12-31' }
+  const run = await workflow.dispatch(dispatchSchema.parse({ ...input, dueDate: '2026-12-07' }))
+  assert.equal(run.iteration, undefined)
+  assert.equal(store.scheduledTasks(range)[0].dueDate, '2026-12-07')
+  await workflow.update(run.id, dispatchSchema.parse(input))
+  assert.equal(store.getRun(run.id)?.dueDate, '2026-12-07')
+  await workflow.update(run.id, dispatchSchema.parse({ ...input, dueDate: null }))
+  assert.equal(store.getRun(run.id)?.dueDate, undefined)
+  const iterationTask = await workflow.dispatch(dispatchSchema.parse({ ...input, requestId: randomUUID(), iterationId: iteration.id, dueDate: '2026-12-09' }))
+  assert.equal(iterationTask.dueDate, undefined)
+  assert.deepEqual(store.scheduledTasks(range), [])
+})
+
+test('按日期汇总相交迭代及关联会话，保留跨周进展和确定的验收结果', async t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const project = store.saveConfig('projects', { name: '报名项目', directory: process.cwd(), description: '', testCommand: null })
+  const iteration = store.saveIteration({ projectId: project.id, name: '跨周迭代', description: '',
+    schedule: { startDate: '2026-03-01', endDate: '2026-03-13', status: 'in-progress' } })
+  const unplanned = store.saveIteration({ projectId: project.id, name: '无排期迭代', description: '' })
+  const stage = { ...store.getConfig('templates', 'requirements-brief')!.stages[0], engine: null }
+  const before = new Date('2026-03-06T12:00:00').toISOString()
+  const during = new Date('2026-03-10T12:00:00').toISOString()
+  const after = new Date('2026-03-14T12:00:00').toISOString()
+  const write = (id: string, title: string, overrides: Partial<Run> = {}) => {
+    const run: Run = { id, title, brief: '', goal: title, project, iteration, templateName: '', stages: [stage], status: 'succeeded',
+      stageIndex: 0, attempts: [[{ number: 1, status: 'succeeded', startedAt: before, endedAt: during,
+        test: { code: 0, signal: null, ms: 50 }, acceptance: { status: 'passed', message: '' } }]], pending: [], resources: [], accounts: [],
+      createdAt: before, updatedAt: during, ...overrides }
+    store.writeRun(run)
+    return run
+  }
+  write('root', '报名规则', { dueDate: '2026-03-10' })
+  write('follow-up', '处理剩余边界', { createdAt: during, continuation: { parentId: 'root', mode: 'handoff', parentTitle: '报名规则' } })
+  write('old', '上周已完成', { updatedAt: before, attempts: [[{ number: 1, status: 'succeeded', startedAt: before, endedAt: before }]] })
+  write('without-schedule', '独立草稿', { iteration: unplanned })
+  write('archived', '归档任务', { archivedAt: during })
+  write('project-task', '项目直属交付', { iteration: undefined, dueDate: '2026-03-11' })
+  write('ongoing', '等待接口确认', { status: 'waiting_input', attempts: [[{ number: 1, status: 'running', startedAt: before }]] })
+  const later = write('later', '下周完成的事项', { updatedAt: after,
+    attempts: [[{ number: 1, status: 'succeeded', startedAt: before, endedAt: after }]] })
+  store.db.prepare('INSERT INTO run_events (run_id, json) VALUES (?, ?)').run(later.id, JSON.stringify({
+    at: during, kind: 'state', data: { status: 'running' },
+  }))
+
+  const input = planReportSchema.parse({ startDate: '2026-03-09', endDate: '2026-03-11' })
+  assert.deepEqual(store.scheduledTasks(input).map(({ runId, dueDate }) => ({ runId, dueDate })), [
+    { runId: 'project-task', dueDate: '2026-03-11' },
+  ])
+  const origin = 'http://127.0.0.1:4317'
+  const report = await buildPlanReport(store, input, origin)
+  assert.match(report.markdown, /报名项目 \/ 跨周迭代/)
+  assert.match(report.markdown, /已完成事项及验证结果[\s\S]*报名规则\].*follow-up\).*验收通过.*测试退出码 0/)
+  assert.equal(report.markdown.split('报名规则').length, 2)
+  assert.match(report.markdown, /项目直属交付\].*2026-03-11 交付/)
+  const ongoing = report.markdown.split('## 进行中与阻塞事项')[1].split('## 下一步')[0]
+  assert.match(ongoing, /等待接口确认/)
+  assert.match(ongoing, /下周完成的事项/)
+  assert.doesNotMatch(report.markdown, /上周已完成|独立草稿|归档任务/)
+  assert.equal(report.format, 'xlsx')
+  assert.match(report.filename, /\.xlsx$/)
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.load(Uint8Array.from(Buffer.from(report.workbook, 'base64')).buffer)
+  assert.equal(workbook.getWorksheet('任务总结')?.getCell('B5').value?.valueOf(), new Date('2026-03-09T00:00:00Z').valueOf())
+  assert.equal(workbook.getWorksheet('任务总结')?.getCell('C8').value, 2)
+  const taskSheet = workbook.getWorksheet('任务明细')!
+  assert.ok(taskSheet.getColumn(2).values.some(value => value && typeof value === 'object' && 'hyperlink' in value && value.hyperlink.endsWith('/project-task')))
+
+  const custom = await buildPlanReport(store, { ...input, template: '# 周报\n\n{{completed}}', executorId: 'unavailable' }, origin)
+  assert.match(custom.markdown, /^# 周报\n\n- \[报名规则\]/)
+  assert.equal(custom.format, 'markdown')
+  assert.ok(custom.warning)
+  const userTemplate = new ExcelJS.Workbook()
+  const userSheet = userTemplate.addWorksheet('周报')
+  userSheet.getCell('A1').value = '{{range}}'
+  userSheet.getCell('A2').value = '{{completed}}'
+  userSheet.getCell('A2').font = { bold: true }
+  const workbookTemplate = Buffer.from(await userTemplate.xlsx.writeBuffer()).toString('base64')
+  const customXlsx = await buildPlanReport(store, planReportSchema.parse({ ...input, workbookTemplate }), origin)
+  assert.equal(customXlsx.format, 'xlsx')
+  const reopened = new ExcelJS.Workbook()
+  await reopened.xlsx.load(Uint8Array.from(Buffer.from(customXlsx.workbook, 'base64')).buffer)
+  const week = reopened.getWorksheet('周报')!
+  assert.equal(week.getCell('A1').value, '2026-03-09 至 2026-03-11')
+  assert.match(String(week.getCell('A2').value), /报名规则.*验收通过/)
+  assert.equal(week.getCell('A2').font.bold, true)
+  await assert.rejects(() => buildPlanReport(store, { ...input, template: '没有占位符' }, origin), /内容占位符/)
+  assert.match((await buildPlanReport(store, { ...input, iterationId: unplanned.id }, origin)).markdown, /本期没有迭代排期/)
+
+  const model = store.saveModelApi({ provider: 'openai', model: 'fixture-model' }, 'fixture-key')
+  const requests: { input: string; instructions: string }[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)))
+    return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '按项目生成的摘要' }] }] })
+  })
+  const summaryPrompt = '按项目归纳成果，突出等待接口确认的阻塞。'
+  const withSummary = await buildPlanReport(store, { ...input, executorId: model.id, summaryPrompt }, origin)
+  assert.match(withSummary.markdown, /按项目生成的摘要/)
+  assert.match(withSummary.markdown, /验收通过.*测试退出码 0/)
+  assert.equal(JSON.parse(requests[0].input).summaryPrompt, summaryPrompt)
+  assert.match(requests[0].instructions, /只根据所给事实归纳/)
+  await buildPlanReport(store, { ...input, summaryPrompt }, origin)
+  assert.equal(requests.length, 1)
+})

@@ -87,6 +87,7 @@ export type Run = {
   goalImages?: InlineImage[]
   id: string; title: string; brief: string; goal?: string; taskType?: string; details?: Dispatch['details']; project: Project; templateName: string; templateId?: string
   hasCustomTitle?: boolean
+  dueDate?: string
   workspaceDirectory?: string
   iteration?: IterationSnapshot
   stages: StageSnapshot[]; resources: Resource[]; accounts: Account[]
@@ -164,5 +165,7 @@ export const statusLabels: Record<RunStatus, string> = {
 
 export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs' | 'continuation' | 'sessionWait'> & {
   error?: string | null; archivedAt?: string | null; context?: ContextSnapshot & Pick<Run, 'savedContext'>
-  task?: Pick<Run, 'title' | 'hasCustomTitle' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded' | 'extraResourceIds' | 'workspaceDirectory'>
+  task?: Pick<Run, 'title' | 'hasCustomTitle' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded' | 'extraResourceIds' | 'workspaceDirectory' | 'dueDate'>
 }
+
+export type ScheduledTask = { rootId: string; runId: string; title: string; projectId: string; dueDate: string; status: RunStatus; complete: boolean }

@@ -3,9 +3,10 @@ import { goalImageTypes, maxGoalImageBytes, maxGoalImages } from './goal-images.
 
 import { approvalModes, engineProviders } from './engines.ts'
 import { continuationModes } from './continuations.ts'
-import { planMarkLabelMax, planMarkStyles, planStatuses } from './plans.ts'
+import { maxPlanWorkbookBytes, planMarkLabelMax, planMarkStyles, planStatuses } from './plans.ts'
 import { runFollowupMaxLength } from './contracts.ts'
 import { agentGuideModes, agentGuideTextLimit } from './agent-guides.ts'
+import { maxOptimizationInput } from './prompt-optimizer.ts'
 const modes = ['agent', 'plan', 'ask'] as const
 const name = z.string().trim().min(1, '请输入名称').max(150)
 export const runTitleSchema = z.object({ title: name })
@@ -39,9 +40,16 @@ const planDateFields = z.object({ startDate: planDateSchema, endDate: planDateSc
 export const planDatePatchSchema = planDateFields.partial().refine(dates => dates.startDate || dates.endDate, '请填写要修改的起止日期')
 export const planDatesSchema = planDateFields
   .refine(item => item.startDate <= item.endDate, { path: ['endDate'], message: '结束日期不能早于开始日期' })
-export const iterationWriteSchema = z.object({ projectId: id, name, description: notes.default(''), agentGuide })
+export const iterationWriteSchema = z.object({ projectId: id, name, description: notes.default(''), agentGuide,
+  schedule: planDatesSchema.safeExtend({ status: z.enum(planStatuses) }).nullish(),
+})
 export const iterationActionSchema = z.enum(['activate', 'archive', 'restore'])
 export const projectActionSchema = z.enum(['archive', 'restore'])
+export const planReportSchema = planDatesSchema.safeExtend({
+  projectId: id.optional(), iterationId: id.optional(), executorId: id.optional(), template: z.string().trim().min(1).max(40_000).optional(),
+  summaryPrompt: z.string().trim().max(maxOptimizationInput).optional(),
+  workbookTemplate: z.base64().min(4).max(4 * Math.ceil(maxPlanWorkbookBytes / 3)).optional(),
+}).refine(input => !input.template || !input.workbookTemplate, '请选择一种任务总结模板')
 
 export const configSchemas = {
   'plan-items': planDatesSchema.safeExtend({ name, status: z.enum(planStatuses), notes: notes.default(''), order: z.number().int().nonnegative().optional() }),
@@ -79,6 +87,7 @@ export const accountWriteSchema = configSchemas.accounts.extend({ password: z.st
 export const dispatchSchema = z.object({
   requestId: z.uuid(), projectId: id, iterationId: id.nullish(), goal: notes.trim().min(1).optional(), title: name.optional(),
   workspaceDirectory: path.optional(),
+  dueDate: planDateSchema.nullish(),
   goalImages: z.array(z.object({ id: z.uuid(), offset: z.number().int().min(0).max(100_000), content: z.object({ mimeType: z.enum(goalImageTypes),
     data: z.string().min(4).max(4 * Math.ceil(maxGoalImageBytes / 3)).base64(),
   }).optional() })).max(maxGoalImages).refine(images => new Set(images.map(image => image.id)).size === images.length, '图片重复').optional(),

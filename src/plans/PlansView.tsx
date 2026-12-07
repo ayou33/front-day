@@ -1,27 +1,50 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { AlertTriangle, CalendarRange, Check, ChevronLeft, ChevronRight, CircleDashed, LoaderCircle, Plus } from 'lucide-react'
-import type { PlanDayMarks, PlanItem } from '../../shared/contracts.ts'
+import { AlertTriangle, CalendarRange, Check, ChevronLeft, ChevronRight, CircleDashed, Download, LoaderCircle, Plus } from 'lucide-react'
+import type { Catalog, Iteration, PlanDayMarks, PlanItem, RunGroup, ScheduledTask } from '../../shared/contracts.ts'
 import { isPlanOverdue, localPlanDate, pastPlanDateError, planCompleteBlockedReason, planStartBlockedReason, planStatuses, planStatusLabels } from '../../shared/plans.ts'
 import type { PlanDates } from '../../shared/plans.ts'
-import { request, saveConfig } from '../api.ts'
+import { read, request, saveConfig } from '../api.ts'
+import { pollVisible } from '../poll-visible.ts'
+import { DeliveryShortcuts } from './DeliveryShortcuts.tsx'
 import { PlanCalendar } from './PlanCalendar.tsx'
 import { PlanContextMenu } from './PlanContextMenu.tsx'
 import type { PlanAction, PlanMenuPoint } from './PlanContextMenu.tsx'
 import { PlanDateMarksEditor } from './PlanDateMarks.tsx'
-import { earliestDate, latestDate, moveMonth, nextPlanDate, byPlanOrder } from './plan-calendar.ts'
-import { Dialog, Empty, ErrorLine, Field, SectionHeading, message } from '../components/ui.tsx'
+import { PlanReportDialog } from './PlanReportDialog.tsx'
+import { calendarWeeks, earliestDate, latestDate, moveMonth, nextPlanDate, byPlanOrder } from './plan-calendar.ts'
+import type { CalendarPlan } from './plan-calendar.ts'
+import { Dialog, Empty, ErrorLine, Field, SectionHeading, Status, message } from '../components/ui.tsx'
 import '../styles/plans.css'
 
 const earliestMonth = earliestDate.slice(0, 7)
 const latestMonth = latestDate.slice(0, 7)
 const planStatusIcons = { planned: CircleDashed, 'in-progress': LoaderCircle, done: Check }
 const planMonthLabel = (month: string) => `${Number(month.slice(0, 4))} 年 ${Number(month.slice(5))} 月`
+const showManualPlanCreation = false
 
-export function PlansView({ onChange }: { onChange?: () => void }) {
+export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; onChange?: () => void; openRun: (id: string) => void }) {
   const today = localPlanDate()
   const [month, setMonth] = useState(() => today.slice(0, 7))
   const [items, setItems] = useState<PlanItem[] | null>(null)
+  const [report, setReport] = useState<{ iterationId?: string } | null>(null)
+  const [planIterationId, setPlanIterationId] = useState('')
+  const [taskSchedule, setTaskSchedule] = useState<{ month: string; tasks: ScheduledTask[] }>()
+  const [taskScheduleError, setTaskScheduleError] = useState('')
+  const planIteration = catalog.iterations.find(item => item.id === planIterationId)
+  const calendarItems = useMemo<CalendarPlan[]>(() => {
+    const projectNames = new Map(catalog.projects.map(item => [item.id, item.name]))
+    const iterations = catalog.iterations.flatMap(item => item.schedule ? [{
+      ...item.schedule, id: `iteration:${item.id}`, iterationId: item.id,
+      name: `${projectNames.get(item.projectId) ?? '项目'} / ${item.name}`, notes: item.description,
+    }] : [])
+    const tasks = taskSchedule?.month === month ? taskSchedule.tasks : []
+    return [...(items ?? []), ...iterations, ...tasks.map((task): CalendarPlan => ({
+      id: `task:${task.rootId}`, runId: task.runId, startDate: task.dueDate, endDate: task.dueDate,
+      status: task.complete ? 'done' : task.status === 'saved' || task.status === 'queued' ? 'planned' : 'in-progress',
+      name: `${projectNames.get(task.projectId) ?? '项目'} / ${task.title}`, notes: '',
+    }))]
+  }, [items, catalog.iterations, catalog.projects, taskSchedule, month])
   const [editing, setEditing] = useState<{ item: PlanItem; autoEnd?: boolean } | null>(null)
   const [markDate, setMarkDate] = useState('')
   const [marks, setMarks] = useState<PlanDayMarks[] | null>(null)
@@ -40,6 +63,19 @@ export function PlansView({ onChange }: { onChange?: () => void }) {
   const [loadAttempt, setLoadAttempt] = useState(0)
   const calendarPanel = useRef<HTMLElement>(null)
   const marksByDate = useMemo(() => new Map(marks?.map(entry => [entry.id, entry.marks])), [marks])
+
+  useEffect(() => {
+    const dates = calendarWeeks(month).flat().filter((date): date is string => !!date)
+    const query = new URLSearchParams({ startDate: dates[0], endDate: dates[dates.length - 1] })
+    return pollVisible(async signal => {
+      try {
+        const tasks = await read<ScheduledTask[]>(`/plans/tasks?${query}`, signal)
+        if (!signal.aborted) { setTaskSchedule({ month, tasks }); setTaskScheduleError('') }
+      } catch (error) {
+        if (!signal.aborted) setTaskScheduleError(`读取任务排期失败。${message(error)}`)
+      }
+    })
+  }, [month])
 
   useEffect(() => {
     let active = true
@@ -217,10 +253,12 @@ export function PlansView({ onChange }: { onChange?: () => void }) {
 
   return <>
     <SectionHeading title="任务排期">
-      <button className="button primary" type="button" disabled={!items || !!movingId}
-        onClick={() => add(month <= today.slice(0, 7) ? today : `${month}-01`)}><Plus size={17} />添加计划项</button>
+      <button className="button" type="button" onClick={() => setReport({})}><Download size={17} />导出任务总结</button>
+      {showManualPlanCreation && <button className="button primary" type="button" disabled={!items || !!movingId}
+        onClick={() => add(month <= today.slice(0, 7) ? today : `${month}-01`)}><Plus size={17} />添加计划项</button>}
     </SectionHeading>
     {error && <ErrorLine text={error} />}
+    {taskScheduleError && <ErrorLine text={taskScheduleError} />}
     <section className="panel" aria-label="任务排期月历" ref={calendarPanel} title="滚动鼠标滚轮切换月份">
       <div className="panel-header plan-toolbar">
         <div className="plan-month-controls">
@@ -261,14 +299,22 @@ export function PlansView({ onChange }: { onChange?: () => void }) {
           return <li className={`plan-status--${status}`} key={status}><Icon className="plan-legend-icon" size={12} aria-hidden="true" />{planStatusLabels[status]}</li>
         })}<li className="plan-status--overdue"><AlertTriangle className="plan-legend-icon" size={12} aria-hidden="true" />已逾期</li></ul>
       </div>
-      {items ? <PlanCalendar key={month} month={month} today={today} items={items} movingId={movingId} marksByDate={marksByDate}
-        onAdd={add} onMarkDate={setMarkDate} onReorder={(item, targetIndex) => void reorder(item, targetIndex)}
-        onEdit={item => { if (!movingId) setEditing({ item }) }} onMove={(item, dates) => void move(item, dates)}
+      {items ? <PlanCalendar key={month} month={month} today={today} items={calendarItems} movingId={movingId} marksByDate={marksByDate}
+        onAdd={showManualPlanCreation ? add : undefined} onMarkDate={setMarkDate} onReorder={(item, targetIndex) => void reorder(item, targetIndex)}
+        onEdit={item => {
+          if (movingId) return
+          if (item.runId) { openRun(item.runId); return }
+          if (item.iterationId) setPlanIterationId(item.iterationId)
+          else setEditing({ item })
+        }} onMove={(item, dates) => void move(item, dates)}
         onContextMenu={(item, point) => { if (!movingId) setMenu({ item, ...point }) }} /> :
         error ? <Empty icon={CalendarRange} title="无法读取计划项" action={<button className="button" type="button" onClick={() => {
           setError(''); setLoadAttempt(attempt => attempt + 1)
         }}>重试</button>} /> : <div className="loading" role="status">正在读取计划项…</div>}
     </section>
+    {planIteration && <IterationPlanDialog key={planIteration.id} iteration={planIteration} close={() => setPlanIterationId('')}
+      onReport={() => { setPlanIterationId(''); setReport({ iterationId: planIteration.id }) }} />}
+    {report && <PlanReportDialog catalog={catalog} month={month} today={today} initialIteration={report.iterationId} close={() => setReport(null)} />}
     {editing && <PlanItemEditor item={editing.item} defaultEnd={editing.autoEnd ?? false} today={today}
       close={() => setEditing(null)} onSave={saved} onDelete={id => {
       setItems(list => list?.filter(item => item.id !== id) ?? [])
@@ -289,6 +335,32 @@ export function PlansView({ onChange }: { onChange?: () => void }) {
       </div>
     </Dialog>)}
   </>
+}
+
+function IterationPlanDialog({ iteration, close, onReport }: { iteration: Iteration; close: () => void; onReport: () => void }) {
+  const [records, setRecords] = useState<RunGroup[]>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    const query = new URLSearchParams({ projectId: iteration.projectId, iterationId: iteration.id, limit: '30' })
+    void request<RunGroup[]>(`/runs/recent-groups?${query}`, 'GET', undefined, controller.signal)
+      .then(setRecords).catch(error => { if (!controller.signal.aborted) setError(message(error)) })
+    return () => controller.abort()
+  }, [iteration.projectId, iteration.id])
+  const href = `#/projects/${encodeURIComponent(iteration.projectId)}/iterations/${encodeURIComponent(iteration.id)}`
+  return <Dialog title={iteration.name} note={iteration.schedule ? `${iteration.schedule.startDate} 至 ${iteration.schedule.endDate}` : undefined} onClose={close}>
+    <div className="dialog-body">
+      <h3>最近关联任务</h3>
+      <ErrorLine text={error} />
+      {!records ? !error && <p className="caption" role="status">正在读取任务…</p> : !records.length ? <p className="caption">暂无关联任务。</p>
+        : <ul>{records.map(({ source, runs }) => {
+          const latest = runs[0] ?? source
+          return <li key={source.id}><a href={`#/runs/${encodeURIComponent(latest.id)}`}>{source.title}</a> <Status status={latest.status} /></li>
+        })}</ul>}
+    </div>
+    <div className="dialog-footer"><a className="button" href={href}>打开迭代</a>
+      <button className="button primary" type="button" onClick={onReport}><Download size={16} />导出任务总结</button></div>
+  </Dialog>
 }
 
 function PlanItemEditor({ item, defaultEnd, today, close, onSave, onDelete }: {
@@ -341,6 +413,10 @@ function PlanItemEditor({ item, defaultEnd, today, close, onSave, onDelete }: {
             set('endDate', event.target.value)
           }} required min={draft.startDate > endMinimum ? draft.startDate : endMinimum} max={latestDate} disabled={busy} /></Field>
         </div>
+        <DeliveryShortcuts value={draft.endDate} earliest={draft.startDate} disabled={busy} onSelect={date => {
+          setAutoEnd(false)
+          set('endDate', date)
+        }} />
         <Field label="状态"><select value={draft.status} onChange={event => { setStatusTouched(true); set('status', event.target.value as PlanItem['status']) }} disabled={busy}>
           {planStatuses.map(status => <option key={status} value={status}>{planStatusLabels[status]}</option>)}
         </select></Field>

@@ -1,6 +1,9 @@
 import type { PlanItem } from '../../shared/contracts.ts'
 import type { PlanDates } from '../../shared/plans.ts'
 
+export type CalendarPlan = PlanItem & { iterationId?: string; runId?: string }
+export const isDerivedPlan = (item: CalendarPlan) => !!(item.iterationId || item.runId)
+
 export const earliestDate = '0001-01-01'
 export const latestDate = '9999-12-31'
 export const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
@@ -35,7 +38,7 @@ export function calendarWeeks(month: string) {
   }))
 }
 
-export function layoutWeek(days: (string | null)[], sortedItems: PlanItem[]) {
+export function layoutWeek<T extends PlanItem>(days: (string | null)[], sortedItems: T[]) {
   const first = days.find(date => date !== null)!
   const last = days.findLast(date => date !== null)!
   const laneEnds: number[] = []
