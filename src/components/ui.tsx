@@ -111,18 +111,33 @@ export function Dialog({ title, note, onClose, children, wide }: { title: string
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  return <dialog ref={ref} aria-labelledby={titleId} className={wide ? 'dialog dialog-wide' : 'dialog'} onCancel={event => { event.preventDefault(); onClose() }}>
+  return <dialog ref={ref} aria-labelledby={titleId} className={wide ? 'dialog dialog-wide' : 'dialog'} onCancel={event => {
+    event.preventDefault()
+    event.stopPropagation()
+    onClose()
+  }} onKeyDownCapture={event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
+      (event.target as Element).closest('dialog') !== event.currentTarget) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) onClose()
+  }}>
     <div className="dialog-header"><div><h2 id={titleId}>{title}</h2>{note && <p>{note}</p>}</div><button type="button" className="icon-button" aria-label="关闭" onClick={onClose}><X size={19} /></button></div>
     {children}
   </dialog>
 }
 
-export function EditForm({ onSubmit, onSave, onClose, children, submitLabel = '保存配置', saveLabel = '保存', submitDisabled = false, saveDisabled = false }: {
+type FormShortcut = 'Control+Enter' | 'Control+Shift+Enter'
+
+export function EditForm({ onSubmit, onSave, onClose, children, submitLabel = '保存配置', saveLabel = '保存', submitDisabled = false, saveDisabled = false, shortcuts }: {
   onSubmit: () => Promise<void>; onSave?: () => Promise<void>; onClose: () => void; children: ReactNode
   submitLabel?: string; saveLabel?: string; submitDisabled?: boolean; saveDisabled?: boolean
+  shortcuts?: { submit?: FormShortcut; save?: FormShortcut }
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const submitButton = useRef<HTMLButtonElement>(null)
+  const saveButton = useRef<HTMLButtonElement>(null)
   async function invoke(task: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -135,11 +150,21 @@ export function EditForm({ onSubmit, onSave, onClose, children, submitLabel = '�
     if (submitDisabled) return
     await invoke(onSubmit)
   }
-  return <form onSubmit={submit} className="edit-form">
+  return <form onSubmit={submit} className="edit-form" onKeyDownCapture={shortcuts && (event => {
+    if (event.key !== 'Enter' || !event.ctrlKey || event.altKey || event.metaKey ||
+      event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || !event.currentTarget.contains(event.target as Node)) return
+    const shortcut = event.shiftKey ? 'Control+Shift+Enter' : 'Control+Enter'
+    const button = shortcuts.submit === shortcut ? submitButton.current : shortcuts.save === shortcut ? saveButton.current : null
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) button?.click()
+  })}>
     <div className="dialog-body">{children}<ErrorLine text={error} /></div>
     <div className="dialog-footer"><button type="button" className="button" onClick={onClose}>取消</button>
-      {onSave && <button type="button" className="button" disabled={busy || saveDisabled} onClick={() => void invoke(onSave)}>{busy ? '正在提交…' : saveLabel}</button>}
-      <button className="button primary" disabled={busy || submitDisabled}>{busy ? '正在提交…' : submitLabel}</button></div>
+      {onSave && <button ref={saveButton} type="button" className="button" aria-keyshortcuts={shortcuts?.save}
+        disabled={busy || saveDisabled} onClick={() => void invoke(onSave)}>{busy ? '正在提交…' : saveLabel}</button>}
+      <button ref={submitButton} className="button primary" aria-keyshortcuts={shortcuts?.submit}
+        disabled={busy || submitDisabled}>{busy ? '正在提交…' : submitLabel}</button></div>
   </form>
 }
 

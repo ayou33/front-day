@@ -32,8 +32,13 @@ export function ContinueTaskDialog({ parent, close, onStart }: { parent: Run; cl
     } satisfies Dispatch))
   }
 
-  return <Dialog title="继续修改" onClose={close}>
+  const shortcutHint = write ? 'Esc 取消' : canResume
+    ? 'Ctrl+Enter 继续当前会话 · Ctrl+Shift+Enter 使用交接开启新会话 · Esc 取消'
+    : 'Ctrl+Shift+Enter 使用交接开启新会话 · Esc 取消'
+
+  return <Dialog title="继续修改" note={shortcutHint} onClose={close}>
     <EditForm onClose={close} submitLabel={write ? '开启写入会话' : continuationLabels[canResume ? 'resume' : 'handoff']} submitDisabled={empty}
+      shortcuts={write ? {} : canResume ? { submit: 'Control+Enter', save: 'Control+Shift+Enter' } : { submit: 'Control+Shift+Enter' }}
       onSubmit={() => start(canResume ? 'resume' : 'handoff')}
       onSave={canResume ? () => start('handoff') : undefined} saveLabel={continuationLabels.handoff} saveDisabled={empty}>
       <RichTextInput autoFocus label="任务目标" value={goal} placeholder="说明这次要修改什么" onChange={setGoal} />

@@ -810,9 +810,13 @@ test('在项目和迭代中配置资料、启动任务并使用流水线', { tim
   await continuation.getByRole('textbox', { name: '任务目标' }).waitFor()
   assert.equal(await continuation.getByRole('textbox').count(), 1)
   assert.equal(await continuation.getByLabel('任务目标').textContent(), '')
+  await continuation.getByLabel('任务目标').fill('取消这次续改')
+  await page.keyboard.press('Escape')
+  await continuation.waitFor({ state: 'hidden' })
+  await click('继续修改')
   await continuation.getByLabel('任务目标').fill('修改聚焦失败时的提示')
   const beforeResume = new URL(page.url()).hash
-  await continuation.getByRole('button', { name: '继续当前会话' }).click()
+  await page.keyboard.press('Control+Enter')
   await page.waitForURL(url => url.hash !== beforeResume)
   const secondContinuationId = new URL(page.url()).hash.split('/').at(-1)!
   await waitForRun(app.api, secondContinuationId, 'succeeded')
