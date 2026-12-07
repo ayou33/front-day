@@ -28,6 +28,7 @@ import type { Workflow } from '../run/workflow.ts'
 import type { AutomaticWorkspaceMcp } from '../workspace/mcp-setup.ts'
 import { createWorkspaceConnection, defaultWorkspace, revokeWorkspaceConnections, saveWorkspaceSharing, workspaceSharing } from '../workspace/sharing.ts'
 import { conversation } from '../run/conversation-branches.ts'
+import { sessionContextUsage } from '../run/session-context-usage.ts'
 import { events, json, publicRun, send, taskNoticeEvents, taskRequestLimit } from './respond.ts'
 
 export type ApiDeps = {
@@ -394,6 +395,9 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       return send(res, store.relatedRuns(id))
     }
     if (id && req.method === 'GET' && action === 'context-difference') return send(res, workflow.contextDifference(id))
+    if (id && req.method === 'GET' && action === 'session-context-usage' && parts.length === 4) {
+      return send(res, sessionContextUsage(store, workflow.requireUnarchivedRun(id)))
+    }
     if (id && req.method === 'GET' && action === 'desktop-prompt') {
       const stage = z.coerce.number().int().min(0).parse(url.searchParams.get('stage') ?? 0)
       return send(res, await workflow.desktopPrompt(id, stage))

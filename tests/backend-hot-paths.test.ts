@@ -12,6 +12,7 @@ import { api } from '../server/http/api.ts'
 import type { ApiDeps } from '../server/http/api.ts'
 import { inspectEngine, localEngines } from '../server/executors/local/connections.ts'
 import { Workflow } from '../server/run/workflow.ts'
+import { sessionContextUsage } from '../server/run/session-context-usage.ts'
 import { defaultEngine } from '../server/run/workflow-plan.ts'
 import { changedWorkspaceFiles, workspaceContents } from '../server/run/file-acceptance.ts'
 import { resolveResourcePage } from '../server/resources/index.ts'
@@ -92,6 +93,44 @@ test('已有事件可补建轮次部分索引，并保留旧版原生轮次事�
   const plan = store.db.prepare(`EXPLAIN QUERY PLAN SELECT seq, json FROM run_events
     WHERE run_id = ? AND (${conversationEventFilter}) ORDER BY seq`).all(item.id)
   assert.match(plan.map(row => row.detail).join('\n'), /run_conversation_events/)
+})
+
+test('会话上下文用量读取当前阶段和尝试中的最新有效会话上报', async t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const engine: Engine = { id: 'codex', name: 'Codex', provider: 'codex', executable: '', model: '', mode: 'agent' }
+  const stage: Run['stages'][number] = { name: '开发', kind: 'agent', engineId: engine.id, engine, mode: '',
+    prompt: '', resourceIds: [], allResources: true, advance: 'auto', testCommand: null, analyzeTest: false }
+  const attempt = { number: 1, startedAt: date, status: 'succeeded', sessionId: 'thread', historyChars: 600 } as const
+  const item = run('session-usage', { stages: [stage, stage], attempts: [[attempt], [attempt]], stageIndex: 1 })
+  store.saveRun(item)
+  const append = (target: Run, threadId: string, used: unknown) => store.append(target, 'native', 'thread/tokenUsage/updated', {
+    threadId, tokenUsage: { last: { totalTokens: used }, total: { totalTokens: 200_000 }, modelContextWindow: 100_000 },
+  })
+  append(item, 'thread', 90_000)
+  append(item, 'thread', 15_000)
+  append(item, 'thread', null)
+  append(item, 'child-thread', 99_000)
+  append({ ...item, stageIndex: 0 }, 'thread', 99_000)
+  append({ ...item, attempts: [[attempt], [attempt, { ...attempt, number: 2 }]] }, 'thread', 99_000)
+
+  const url = new URL(`http://localhost/api/runs/${item.id}/session-context-usage`)
+  const req = { method: 'GET' } as IncomingMessage
+  let result: unknown
+  const res = { writeHead() {}, end(body: string) { result = JSON.parse(body) } } as unknown as ServerResponse
+  const deps = { store: () => store, workflow: () => new Workflow(store, () => defaultPreferences, () => '') } as ApiDeps
+  await api(deps, req, res, url, ['api', 'runs', item.id, 'session-context-usage'])
+  assert.deepEqual(result, { source: 'reported', used: 15_000, limit: 100_000 })
+
+  const cursor = run('acp-usage', { stages: [{ ...stage, engine: { ...engine, provider: 'cursor' } }], attempts: [[attempt]] })
+  store.saveRun(cursor)
+  assert.deepEqual(sessionContextUsage(store, cursor), { source: 'estimated', used: 200 })
+  store.append(cursor, 'native', 'session/update', { sessionId: 'thread', update: { sessionUpdate: 'usage_update', used: 95_000, size: 100_000 } })
+  store.append(cursor, 'native', 'session/update', { sessionId: 'other', update: { sessionUpdate: 'usage_update', used: 1, size: 100 } })
+  assert.deepEqual(sessionContextUsage(store, cursor), { source: 'reported', used: 95_000, limit: 100_000 })
+  store.append(cursor, 'native', 'session/update', { sessionId: 'thread', update: { sessionUpdate: 'usage_update', used: 0, size: 0 } })
+  assert.deepEqual(sessionContextUsage(store, cursor), { source: 'reported', used: 0 })
+  assert.deepEqual(sessionContextUsage(store, { ...cursor, status: 'interrupted' }), { source: 'unavailable' })
 })
 
 test('目录复用 CLI 探测结果，过期和手动检查可发现文件变化', async t => {

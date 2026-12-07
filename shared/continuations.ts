@@ -2,6 +2,11 @@ import type { Run } from './contracts.ts'
 
 export const continuationModes = ['auto', 'resume', 'handoff', 'fork'] as const
 export type ContinuationMode = typeof continuationModes[number]
+export type SessionContextUsage =
+  | { source: 'reported'; used: number; limit?: number }
+  | { source: 'estimated'; used: number }
+  | { source: 'unavailable' }
+
 export const continuationLabels: Record<ContinuationMode, string> = {
   auto: '自动选择', resume: '继续当前会话', handoff: '用交接摘要开启新会话', fork: '从此轮创建分支',
 }

@@ -49,6 +49,7 @@
 | `GET /api/runs/recent-groups?projectId=…&iterationId=…&limit=…` | 按会话读取项目或迭代的最近任务。每组返回会话来源、范围内的最近任务和分支数。迭代可省略，默认返回 5 组 |
 | `POST /api/config/plan-items/reorder` | 传入同一开始日期的全部计划 ID，按数组顺序一次保存。计划集合已变化时返回 409 |
 | `GET /api/runs/:id/context-difference` | 查看待开始任务的资料差异 |
+| `GET /api/runs/:id/session-context-usage` | 读取续接会话最近上报的上下文用量，缺少上报时按已记录历史估算 |
 | `GET /api/runs/:id/context/:entryId?stage=N` | 按需读取上下文条目全文，`stage` 从 0 开始 |
 | `GET/PUT /api/runs/:id/prompt?stage=N` | 预览、保存或恢复自动生成的阶段提示词 |
 | `POST /api/runs/:id/optimize-prompt?stage=N` | 为当前提示词正文生成优化建议 |

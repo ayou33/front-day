@@ -678,6 +678,17 @@ export class Store {
       ORDER BY seq`).all(runId).map(row => ({ ...parse<RunEvent>(row), seq: Number(row.seq) }))
   }
 
+  *sessionUsageEvents(runId: string, stage: number, attempt: number) {
+    const rows = this.db.prepare(`SELECT json FROM run_events WHERE run_id = ?
+      AND json_extract(json, '$.stageIndex') = ? AND json_extract(json, '$.attempt') = ?
+      AND json_extract(json, '$.kind') = 'native'
+      AND (json_extract(json, '$.name') = 'thread/tokenUsage/updated'
+        OR (json_extract(json, '$.name') = 'session/update'
+          AND json_extract(json, '$.data.update.sessionUpdate') = 'usage_update'))
+      ORDER BY seq DESC`).iterate(runId, stage, attempt)
+    for (const row of rows) yield parse<RunEvent>(row)
+  }
+
   attemptHistorySize(runId: string, stage: number, attempt: number) {
     const row = this.db.prepare(`SELECT COALESCE(SUM(length(json)), 0) AS size FROM run_events WHERE run_id = ?
       AND json_extract(json, '$.stageIndex') = ? AND json_extract(json, '$.attempt') = ?

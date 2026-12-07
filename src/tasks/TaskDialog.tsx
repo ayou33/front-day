@@ -1,13 +1,14 @@
-import { useState } from 'react'
-import { Folder, Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Folder, Sparkles, TriangleAlert } from 'lucide-react'
 import { explicitTaskTitle, projectFields, taskElements, taskFields, taskTypeDefinition } from '../../shared/context.ts'
 import { continuationLabels, sessionFrom } from '../../shared/continuations.ts'
+import type { SessionContextUsage } from '../../shared/continuations.ts'
 import { isApiExecutor } from '../../shared/contracts.ts'
 import type { Catalog, Dispatch, Iteration, Project, Run } from '../../shared/contracts.ts'
 import type { ApprovalMode } from '../../shared/engines.ts'
 import type { Preferences } from '../../shared/preferences.ts'
 import { maxOptimizationInput } from '../../shared/prompt-optimizer.ts'
-import { request } from '../api.ts'
+import { read, request } from '../api.ts'
 import { DeliveryShortcuts } from '../plans/DeliveryShortcuts.tsx'
 import { ContextScope } from './ContextScope.tsx'
 import { RichTextInput } from '../rich-text/RichTextInput.tsx'
@@ -37,10 +38,50 @@ export function ContinueTaskDialog({ parent, close, onStart }: { parent: Run; cl
       onSave={canResume ? () => start('handoff') : undefined} saveLabel={continuationLabels.handoff} saveDisabled={empty}>
       <RichTextInput autoFocus label="任务目标" value={goal} placeholder="说明这次要修改什么" onChange={setGoal} />
       {readOnly && <Check checked={write} onChange={setWrite} detail="使用已保存的只读产出，在新会话中按本次目标写入工作区。">允许写入工作区</Check>}
-      {!write && <p className="caption">{canResume ? '续接会在当前 Agent 会话追加一轮。选用交接摘要会创建独立会话。'
-        : '将使用交接摘要和最新项目资料开启新会话。'}</p>}
+      {canResume && <SessionContext key={parent.id} runId={parent.id} />}
+      {!write && !canResume && <p className="caption">将使用交接摘要和最新项目资料开启新会话。</p>}
     </EditForm>
   </Dialog>
+}
+
+function formatContextTokens(tokens: number) {
+  if (tokens < 1_000) return String(tokens)
+  return `${(tokens / 1_000).toLocaleString('en-US', { maximumFractionDigits: 1, useGrouping: false })}K`
+}
+
+function SessionContext({ runId }: { runId: string }) {
+  const [usage, setUsage] = useState<SessionContextUsage>()
+  useEffect(() => {
+    const controller = new AbortController()
+    void read<SessionContextUsage>(`/runs/${encodeURIComponent(runId)}/session-context-usage`, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setUsage(value) })
+      .catch(() => { if (!controller.signal.aborted) setUsage({ source: 'unavailable' }) })
+    return () => controller.abort()
+  }, [runId])
+
+  const ratio = usage?.source === 'reported' && usage.limit ? usage.used / usage.limit : undefined
+  const percent = ratio === undefined ? undefined : Math.min(100, Math.floor(ratio * 100))
+  const high = ratio !== undefined && ratio >= 0.85
+  let detail = '正在读取用量…'
+  if (usage?.source === 'unavailable') detail = '暂无用量记录'
+  if (usage?.source === 'estimated') detail = `已记录历史折算约 ${formatContextTokens(usage.used)} tokens · 窗口容量未知`
+  if (usage?.source === 'reported') {
+    const used = formatContextTokens(usage.used)
+    detail = usage.limit ? `最近上报 ${used} / ${formatContextTokens(usage.limit)} tokens` : `最近上报 ${used} tokens · 窗口容量未知`
+  }
+  return <div className={`continuation-context${high ? ' continuation-context--warning' : ''}`}>
+    <div className="continuation-context-heading">
+      <strong>当前会话上下文</strong>
+      {percent !== undefined && <strong>{percent}%</strong>}
+    </div>
+    {percent !== undefined && <progress aria-label="当前会话上下文使用比例" value={percent} max={100} />}
+    <p className="caption" role="status">
+      {detail}
+      {high && <span className="continuation-context-warning">
+        <TriangleAlert size={15} aria-hidden="true" />上下文余量较少，建议用交接摘要开启新会话。
+      </span>}
+    </p>
+  </div>
 }
 
 export function TaskDialog({ project, iteration: defaultIteration, workspaceDirectory, chooseProjectScope, run, catalog, preferences, close, onStart }: {
