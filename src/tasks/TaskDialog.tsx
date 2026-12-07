@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Folder, Sparkles } from 'lucide-react'
-import { projectFields, taskElements, taskFields, taskTypeDefinition } from '../../shared/context.ts'
+import { explicitTaskTitle, projectFields, taskElements, taskFields, taskTypeDefinition } from '../../shared/context.ts'
 import { continuationLabels, sessionFrom } from '../../shared/continuations.ts'
 import { isApiExecutor } from '../../shared/contracts.ts'
 import type { Catalog, Dispatch, Iteration, Project, Run } from '../../shared/contracts.ts'
@@ -52,7 +52,7 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
   const knownType = run?.taskType && taskTypeDefinition(run.taskType) ? run.taskType : ''
   const [form, setForm] = useState<Dispatch>(() => ({ requestId: run?.id ?? crypto.randomUUID(), projectId: project.id,
     iterationId: defaultIteration?.id ?? (chooseProjectScope ? null : undefined), brief: run?.brief ?? '',
-    workspaceDirectory, title: run?.title,
+    workspaceDirectory, title: run && explicitTaskTitle(run),
     details: run?.details, approvalMode: run?.approvalMode, engineId: hasExecutor(catalog, preferredEngine) ? preferredEngine : '',
     apiFiles: run?.apiFiles, apiExcluded: run?.apiExcluded, extraResourceIds: run?.extraResourceIds, acceptance: run?.stages[0]?.acceptance,
     templateId: run?.templateId ?? catalog.templates.find(template => template.name === run?.templateName)?.id }))

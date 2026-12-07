@@ -1,4 +1,4 @@
-import type { IterationSnapshot, Resource } from './contracts.ts'
+import type { IterationSnapshot, Resource, Run } from './contracts.ts'
 
 export const projectFields = [
   { key: 'scope', label: '项目范围', hint: '覆盖的业务、模块和明确排除的范围' },
@@ -41,6 +41,16 @@ export function legacyIterationElements(iteration?: IterationSnapshot) {
 
 export function taskElements(resources: Resource[], projectId: string, iterationId?: string) {
   return resources.filter(resource => resource.projectId === projectId && (!resource.iterationId || resource.iterationId === iterationId))
+}
+
+export function defaultTaskTitle(goal?: string) {
+  if (!goal) return '图片任务'
+  const firstLine = goal.split(/\r?\n/, 1)[0].replace(/https?:\/\/\S+/gi, '').trim()
+  return (firstLine.length > 60 ? `${firstLine.slice(0, 60)}…` : firstLine).toWellFormed() || '任务执行'
+}
+
+export function explicitTaskTitle({ title, goal, hasCustomTitle }: Pick<Run, 'title' | 'goal' | 'hasCustomTitle'>) {
+  return (hasCustomTitle ?? (title !== defaultTaskTitle(goal))) ? title : undefined
 }
 
 export const taskTypes = {

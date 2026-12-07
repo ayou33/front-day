@@ -2,13 +2,14 @@ import { realpath } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import type { Attempt, ContextDifference, ContextSnapshot, Dispatch, FileChange, FileChangePreview, Run, RunFollowupDelivery, RunStatus, StageSnapshot } from '../../shared/contracts.ts'
+import { defaultTaskTitle } from '../../shared/context.ts'
 import { handoffRetrySource } from '../../shared/continuations.ts'
 import { sharing, usesProjectFiles } from '../../shared/task-context.ts'
 import { approvalLabels } from '../../shared/engines.ts'
 import type { ApprovalMode } from '../../shared/engines.ts'
 import type { Preferences } from '../../shared/preferences.ts'
 import { findExecutable } from '../executors/local/discovery.ts'
-import { compatibleSession, excerpt, saveHandoff, stamp } from './continuation-context.ts'
+import { compatibleSession, saveHandoff, stamp } from './continuation-context.ts'
 import { forkSource } from './conversation-branches.ts'
 import { EngineSession } from '../executors/local/session.ts'
 import type { EngineHooks } from '../executors/local/types.ts'
@@ -41,13 +42,6 @@ const runningStatuses = new Set<RunStatus>(['running', 'waiting_input', 'waiting
 const time = () => new Date().toISOString()
 const maxRecordedFiles = 200
 const maxAttemptPreviewBytes = 512 * 1024
-function taskTitle({ title, goal }: Pick<Dispatch, 'title' | 'goal'>) {
-  if (title) return title
-  if (!goal) return '图片任务'
-  const firstLine = goal.split(/\r?\n/, 1)[0].replace(/https?:\/\/\S+/gi, '')
-  return excerpt(firstLine, 60).toWellFormed() || '任务执行'
-}
-
 export class Workflow {
   private active = new Map<string, Control>()
   private closing = false
@@ -131,7 +125,7 @@ export class Workflow {
     if (this.closing) throw new HttpError(503, '服务正在退出')
     if (parent) this.requireUnarchivedRun(parent.id)
     const run: Run = {
-      id: input.requestId, title: taskTitle(input), brief: input.brief,
+      id: input.requestId, title: input.title || defaultTaskTitle(input.goal), hasCustomTitle: !!input.title, brief: input.brief,
       goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })),
       goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode, project,
       iteration: this.taskIteration(project.id, iterationId), templateName: template?.name ?? '', templateId: template?.id, stages, resources,
@@ -177,7 +171,8 @@ export class Workflow {
       if (stage.engine && prior?.kind === stage.kind && (!template || prior.name === stage.name)) stage.promptOverride = prior.promptOverride
     }
     const updated: Run = {
-      ...run, title: taskTitle(input), brief: input.brief, goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode,
+      ...run, title: input.title || defaultTaskTitle(input.goal), hasCustomTitle: !!input.title,
+      brief: input.brief, goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode,
       goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })) ?? run.goalImages,
       apiFiles: input.apiFiles, apiExcluded: input.apiExcluded, extraResourceIds: input.extraResourceIds ?? run.extraResourceIds,
       savedContext: run.savedContext ?? contextSnapshot(run),

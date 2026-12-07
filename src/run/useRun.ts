@@ -33,7 +33,7 @@ export function useRun(id: string) {
         if (!isCurrent(state, latest) || !('attempts' in latest)) return latest
         const { context, task, error, archivedAt, ...status } = state
         if (archivedAt) return archivedRun({ ...latest, ...status }, archivedAt)
-        const updatedTask = task && { title: task.title, goal: task.goal, goalImages: task.goalImages, taskType: task.taskType, brief: task.brief, details: task.details,
+        const updatedTask = task && { title: task.title, hasCustomTitle: task.hasCustomTitle, goal: task.goal, goalImages: task.goalImages, taskType: task.taskType, brief: task.brief, details: task.details,
           apiFiles: task.apiFiles, apiExcluded: task.apiExcluded, extraResourceIds: task.extraResourceIds, workspaceDirectory: task.workspaceDirectory }
         return { ...latest, ...context, ...updatedTask, ...status, error: error ?? undefined, approvalMode: state.approvalMode, archivedAt: undefined }
       }, current))

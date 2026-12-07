@@ -258,13 +258,13 @@ test('继续修改可复用原生会话和资料差异，也可用交接摘要�
     assert.equal(child.attempts[0][0].contextMode, 'resume')
     assert.equal(child.attempts[0][0].sessionId, firstAttempt.sessionId)
     const resume = await trace(child)
-    assert.match(resume.prompt, /^## 任务目标\n新增提交后聚焦/)
+    assert.ok(resume.prompt.endsWith('## 任务目标\n新增提交后聚焦'))
     assert.match(resume.prompt, new RegExp(`当前接口字段 ${provider}`))
     assert.match(resume.prompt, /解析要求 · 提取当前接口必填字段/)
     assert.match(resume.prompt, /## 本次执行与验收[\s\S]*检查键盘焦点/)
     assert.doesNotMatch(resume.prompt, /原项目长背景|沿用的内容|旧接口字段|旧材料全文/)
     const desktop = await api<{ text: string }>(`/runs/${child.id}/desktop-prompt`)
-    assert.match(desktop.text, /## 任务目标\n新增提交后聚焦/)
+    assert.ok(desktop.text.endsWith('## 任务目标\n新增提交后聚焦'))
     assert.match(desktop.text, /原项目长背景/)
     assert.match(desktop.text, /沿用的内容/)
     assert.match(desktop.text, /## 原任务交接摘要/)
@@ -275,7 +275,7 @@ test('继续修改可复用原生会话和资料差异，也可用交接摘要�
     assert.equal(sibling.attempts[0][0].contextMode, 'handoff')
     const handoff = (await trace(sibling)).prompt
     for (const marker of ['表单保存完成', '沿用旧接口', 'src/form.ts', '表单用例通过', '资料索引']) assert.ok(handoff.includes(marker), marker)
-    assert.match(handoff, /## 任务目标\n新分支的表单校验[\s\S]*## 项目背景[\s\S]*## 原任务交接摘要[\s\S]*## 本次执行与验收/)
+    assert.match(handoff, /## 项目背景[\s\S]*## 原任务交接摘要[\s\S]*## 本次执行与验收[\s\S]*## 任务目标\n新分支的表单校验$/)
     assert.ok(handoff.length < 5000)
     assert.equal((await api<{ content: string }>(`/runs/${sibling.id}/context/${encodeURIComponent(`resource:${stable.id}`)}`)).content, stable.value)
   }
@@ -358,11 +358,14 @@ test('项目是必选项，直接任务可补充类型和细节并自行探索�
     .find(event => event.kind === 'input')?.data.text as string
   assert.match(prompt, /从工作目录的说明、配置、实现和测试中补齐/)
   assert.match(prompt, /保持代码原样/)
-  assert.ok(prompt.startsWith('## 任务目标\n梳理活动页需求\n\n'))
+  assert.ok(prompt.endsWith(`## 任务目标\n${payload.goal}`))
+  assert.doesNotMatch(prompt, /^## 任务名称$/m)
+  assert.equal(prompt.split('梳理活动页需求').length, 2)
+  assert.doesNotMatch(prompt, /^### 完整任务目标$/m)
   let previousIndex = -1
   for (const marker of ['## 项目背景', '全局报名规则', '### 项目要素', '项目接口要素',
     '## 迭代背景', '本轮仅覆盖报名结果页', '### 迭代要素', '迭代报名规则',
-    '## 本次任务资料', '对照错误码和提示文案', '## 本次执行与验收', payload.goal, '保持现有接口契约', '列出异常状态']) {
+    '## 本次任务资料', '对照错误码和提示文案', '## 本次执行与验收', '保持现有接口契约', '列出异常状态']) {
     const index = prompt.indexOf(marker)
     assert.ok(index > previousIndex, marker)
     previousIndex = index

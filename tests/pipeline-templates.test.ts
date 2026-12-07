@@ -67,3 +67,40 @@ test('需求模板按阶段覆盖引擎模式，只向本机执行器提示委�
   assert.match(apiPrompt, /梳理需求与证据/)
   assert.doesNotMatch(apiPrompt, /子 Agent 协作/)
 })
+
+test('自动提示词把显式名称放在开头，完整目标和图片放在末尾', async t => {
+  const store = new Store(':memory:')
+  const origin = () => 'http://127.0.0.1:4317'
+  const workflow = new Workflow(store, () => defaultPreferences, origin)
+  t.after(async () => { await workflow.close(); store.close() })
+  const project = store.saveConfig('projects', { name: '示例项目', directory: process.cwd(), description: '', testCommand: null })
+  const firstLine = `核对报名规则${'细节'.repeat(110)}`
+  const goal = `${firstLine}\n给出验证步骤`
+  const input = { requestId: randomUUID(), projectId: project.id, engineId: 'codex-default', goal, brief: '', start: false }
+  const run = await workflow.dispatch(input)
+  const automatic = (await workflow.previewPrompt(run.id, 0)).text
+  assert.doesNotMatch(automatic, /^## 任务名称$/m)
+  assert.ok(automatic.endsWith(`## 任务目标\n${goal}`))
+
+  const title = run.title
+  await workflow.update(run.id, { ...input, title })
+  const named = store.getRun(run.id)!
+  assert.equal(named.hasCustomTitle, true)
+  assert.ok((await workflow.previewPrompt(run.id, 0)).text.startsWith(`## 任务名称\n${title}\n\n`))
+
+  const stage = named.stages[0]
+  const image = { id: randomUUID(), offset: firstLine.length }
+  const withImage = { ...named, goalImages: [image] }
+  const options = { run: withImage, stage, source: { stage, attempt: { number: 1, status: 'succeeded', startedAt: named.createdAt } } as const,
+    sources: [], entries: [], missing: [], compareContext: true, original: [], origin: origin() }
+  const resume = buildPrompts(options).resumePrompt!
+  assert.ok(resume.startsWith(`## 任务名称\n${title}\n\n`))
+  assert.ok(resume.endsWith(`## 任务目标\n${firstLine}[图片 1]\n给出验证步骤`))
+  assert.equal(resume.split(firstLine).length, 2)
+  assert.equal(buildPrompts({ ...options, stage: { ...stage, promptOverride: '手动提示词' } }).freshPrompt(), '手动提示词')
+
+  await workflow.update(run.id, input)
+  assert.doesNotMatch((await workflow.previewPrompt(run.id, 0)).text, /^## 任务名称$/m)
+  workflow.rename(run.id, '复核报名')
+  assert.ok((await workflow.previewPrompt(run.id, 0)).text.startsWith('## 任务名称\n复核报名\n\n'))
+})

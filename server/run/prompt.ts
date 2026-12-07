@@ -1,4 +1,4 @@
-import { taskFields, taskTypeDefinition, taskTypeLabel } from '../../shared/context.ts'
+import { explicitTaskTitle, taskFields, taskTypeDefinition, taskTypeLabel } from '../../shared/context.ts'
 import { agentGuideModeLabels, agentGuides, resourceUse, stageResourceIds } from '../../shared/agent-guides.ts'
 import type { GuideScope } from '../../shared/agent-guides.ts'
 import { isApiExecutor } from '../../shared/contracts.ts'
@@ -43,7 +43,6 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
     const label = `[图片 ${images.indexOf(part) + 1}]`
     return desktop ? `${label}(${origin}${goalImageUrl(run.id, part.id)})` : label
   }).join('') : (run.goal ?? run.title).trim()
-  const goalLead = excerpt(goal.split(/\r?\n/, 1)[0], 200)
   const taskField = (key: (typeof taskFields)[number]['key']) => {
     const value = run.details?.[key]?.trim()
     return value && `### ${taskFields.find(field => field.key === key)!.label}\n${value}`
@@ -58,7 +57,6 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
     '项目约定允许且当前引擎支持子 Agent 时，可将互相独立的资料核对、代码路径调查或回归检查按需并行委派。给每个子 Agent 明确范围、资料权限和交付要求，继承本阶段的只读或写入边界。涉及写入时按文件划分责任，避免并发修改同一处。主 Agent 要等委派完成、复核证据并合并结果。条件不满足或任务很小时直接完成。'
   const taskExecution = [
     '## 本次执行与验收',
-    goalLead !== goal && `### 完整任务目标\n${goal}`,
     run.goal && `### 任务类型 · ${taskTypeLabel(run.taskType)}\n${taskGuidance}`,
     run.templateName && `### 阶段 · ${stage.name}\n只完成本阶段的交付。前序结果是输入，后续阶段的工作留给对应阶段。`,
     stage.prompt?.trim() && `### 阶段要求\n${stage.prompt}`,
@@ -117,7 +115,9 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
       scopedSources.length && `### ${level}\n${renderedSources}`,
     ].filter(Boolean).join('\n\n')
   }
-  const goalHeading = `## 任务目标\n${goalLead}`
+  const title = explicitTaskTitle(run)
+  const titleSection = title && `## 任务名称\n${title}`
+  const goalSection = `## 任务目标\n${goal}`
   const guideSection = guides.size && [
     '## Agent 指引',
     '项目指引适用于项目任务。迭代指引补充当前迭代，仅在明确声明例外时覆盖项目中的对应约定。按需读取的同级资料，仅在当前任务需要核对原文时读取。',
@@ -158,15 +158,15 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
       return [stage.promptOverride, run.continuation?.mode === 'handoff' && handoff, artifacts, priorStage, results].filter(Boolean).join('\n\n')
     }
     return [
-      goalHeading, guideSection, experienceSection, resourceGuide, renderScope('project', compact), renderScope('iteration', compact),
+      titleSection, guideSection, experienceSection, resourceGuide, renderScope('project', compact), renderScope('iteration', compact),
       (compact || sources.length || hasLongBackground) && indexGuide,
+      taskEvidence,
       handoff, artifacts,
       desktop && stage.promptOverride && `## 自定义 Agent 提示词\n${stage.promptOverride}`,
-      taskEvidence,
       priorStage,
       missing.length && `### 暂不可用的资料\n${compact ? excerpt(missing.join('\n'), 700) : missing.join('\n')}`,
       results,
-      contextGuide, taskExecution,
+      contextGuide, taskExecution, goalSection,
     ].filter(Boolean).join('\n\n')
   }
   const { changed, removed } = compareContext ? contextChanges(entries, original) : { changed: [], removed: [] }
@@ -183,9 +183,9 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
     throw new Error('原会话已有后续任务或无法恢复。请用交接摘要开启新会话。')
   }
   const resumePrompt = source && [
-    goalHeading, '在已有会话基础上执行本次目标。沿用仍然有效的约束，以本次目标与下列更新为准。',
+    titleSection, '在已有会话基础上执行本次目标。沿用仍然有效的约束，以本次目标与下列更新为准。',
     experienceSection, delta, delta && indexGuide,
-    taskEvidence, taskExecution,
+    taskEvidence, taskExecution, goalSection,
   ].filter(Boolean).join('\n\n')
   return { freshPrompt, resumePrompt, useResume }
 }
