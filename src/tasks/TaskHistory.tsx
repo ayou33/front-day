@@ -5,6 +5,7 @@ import type { Catalog, RunPage, RunStatus, RunSummary } from '../../shared/contr
 import { taskTypeLabel } from '../../shared/context.ts'
 import { read } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
+import type { TaskHistoryScope } from '../routes.ts'
 import { dateTime, Empty, ErrorLine, formatDuration, message, SectionHeading, Status } from '../components/ui.tsx'
 
 const viewModes = { list: '列表', project: '按项目', iteration: '按迭代' } as const
@@ -30,17 +31,22 @@ function readToolbar(key: string): HistoryToolbar {
   } catch { return defaultToolbar }
 }
 
-export function TaskHistory({ visible, dataDirectory, catalog, projects, open, setArchived }: {
+export function TaskHistory({ visible, dataDirectory, catalog, projects, open, setArchived, initialScope }: {
   visible: boolean; dataDirectory: string; catalog: Catalog; projects: () => void; open: (id: string) => void
   setArchived: (id: string, archived: boolean) => Promise<unknown>
+  initialScope?: TaskHistoryScope
 }) {
   const storageKey = `front-day-history-toolbar:${dataDirectory}`
-  const [toolbar, setToolbar] = useState(() => readToolbar(storageKey))
+  const [toolbar, setToolbar] = useState(() => {
+    const saved = readToolbar(storageKey)
+    return initialScope ? { ...defaultToolbar, mode: saved.mode, projectId: initialScope.projectId, iterationId: initialScope.iterationId ?? '' } : saved
+  })
   const { query, status, projectId, iterationId, mode, archived } = toolbar
   const updateToolbar = (patch: Partial<HistoryToolbar>) => setToolbar(previous => ({ ...previous, ...patch }))
   useEffect(() => {
+    if (initialScope) return
     try { localStorage.setItem(storageKey, JSON.stringify(toolbar)) } catch { /* private mode */ }
-  }, [storageKey, toolbar])
+  }, [initialScope, storageKey, toolbar])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')

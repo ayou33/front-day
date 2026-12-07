@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, CheckCircle2, Folder, FolderOpen, KeyRound, Link2, Milestone, Pencil, Plus, Terminal } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronDown, ChevronUp, Folder, FolderOpen, KeyRound, Link2, Milestone, Pencil, Plus, Terminal } from 'lucide-react'
 import { elementTypeGroups, elementTypeHints, projectFields, taskElements, taskTypeLabel } from '../../shared/context.ts'
 import type { Account, Iteration, IterationAction, Project, ProjectAction, Resource, RunGroup } from '../../shared/contracts.ts'
 import { request } from '../api.ts'
+import { taskHistoryHash } from '../routes.ts'
 import { DirectoryPicker } from '../components/DirectoryPicker.tsx'
 import { ContextScope } from '../tasks/ContextScope.tsx'
 import { blankAccount, httpOrigin, ResourceAccountEditor } from './ResourceAccountEditor.tsx'
-import { Check, CommandFields, Empty, ErrorLine, ExternalLink, Field, SectionHeading, Status, dateTime, message } from '../components/ui.tsx'
+import { Check, CommandFields, Dialog, Empty, ErrorLine, ExternalLink, Field, SectionHeading, Status, dateTime, message } from '../components/ui.tsx'
 import { Editor, ItemActions, blankProject, commandOrNull, filePickerStart, projectNameFromDirectory, remove } from './common.tsx'
 import type { Props } from './common.tsx'
 import { WorkspaceSharingButton } from './WorkspaceSharing.tsx'
@@ -24,6 +25,7 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
   const [pickingDirectory, setPickingDirectory] = useState(false)
   const [contextEdit, setContextEdit] = useState<Project | null>(null)
   const [iterationEdit, setIterationEdit] = useState<Iteration | null>(null)
+  const schedule = iterationEdit?.schedule
   const [iterationBusy, setIterationBusy] = useState(false)
   const [iterationError, setIterationError] = useState<{ id: string; text: string }>()
   const [projectBusy, setProjectBusy] = useState(false)
@@ -32,6 +34,8 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
   const [pickingPath, setPickingPath] = useState(false)
   const [customCategory, setCustomCategory] = useState(false)
   const [resourceAccount, setResourceAccount] = useState<Account | null>(null)
+  const [expandedElements, setExpandedElements] = useState<Record<string, boolean>>({})
+  const elementsContentId = useId()
   const project = catalog.projects.find(project => project.id === projectId)
   const openProjects = catalog.projects.filter(item => !item.archivedAt)
   const archivedProjects = catalog.projects.filter(item => !!item.archivedAt)
@@ -39,13 +43,23 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
   const iteration = iterations.find(item => item.id === iterationId)
   const openIterations = iterations.filter(item => !item.archivedAt).sort((a, b) => Number(!!b.active) - Number(!!a.active))
   const archivedIterations = iterations.filter(item => !!item.archivedAt)
+  const iterationGroups = openProjects.flatMap(owner => {
+    const entries = catalog.iterations.filter(item => item.projectId === owner.id && !item.archivedAt)
+      .sort((a, b) => Number(!!b.active) - Number(!!a.active))
+    return entries.length ? [{ owner, entries }] : []
+  })
   const projectArchived = !!project?.archivedAt
   const archived = !!iteration?.archivedAt
   const frozen = archived || projectArchived
   const elementsPanel = useRef<HTMLElement>(null)
+  const elementsScope = iteration ? `iteration:${iteration.id}` : project ? `project:${project.id}` : ''
+  const elementsTitle = iteration ? '迭代要素' : '项目要素'
+  const elementsExpanded = !!expandedElements[elementsScope]
   useEffect(() => {
-    if (focusElements) elementsPanel.current?.scrollIntoView({ block: 'start' })
-  }, [focusElements, project?.id, iteration?.id])
+    if (!focusElements || !elementsScope) return
+    setExpandedElements(current => current[elementsScope] ? current : { ...current, [elementsScope]: true })
+    elementsPanel.current?.scrollIntoView({ block: 'start' })
+  }, [focusElements, elementsScope])
   const resources = catalog.resources.filter(resource => resource.projectId === project?.id && resource.iterationId === iteration?.id)
   const customCategories = [...new Set(catalog.resources.map(resource => resource.category))]
     .filter(category => !builtInCategories.has(category) && !combinedCategories.has(category))
@@ -88,24 +102,40 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
     </button>
   }
   function projectRow(item: Project) {
-    return <button key={item.id} aria-current={item.id === project?.id ? 'page' : undefined} onClick={() => select(item.id)} className={item.id === project?.id ? 'project-choice active' : 'project-choice'}>{item.archivedAt ? <Archive size={17} /> : <Folder size={17} />}{item.name}<ArrowRight size={15} /></button>
+    return <button key={item.id} aria-current={item.id === project?.id && !iteration ? 'page' : undefined} onClick={() => select(item.id)} className={item.id === project?.id ? 'project-choice active' : 'project-choice'}>{item.archivedAt ? <Archive size={17} /> : <Folder size={17} />}{item.name}<ArrowRight size={15} /></button>
   }
   if (project && iterationId && !iteration) return <section className="panel"><Empty icon={Milestone} title="找不到此迭代"
     action={<button className="button" onClick={() => select(project.id)}>返回项目</button>} /></section>
   return <>
-    <SectionHeading title={iteration ? '迭代' : '项目'} description={iteration ? undefined : '集中维护项目背景、要素和迭代。'}>
+    <SectionHeading title={iteration ? '迭代' : project ? '项目' : '项目与迭代'} description={iteration ? undefined : '集中维护项目背景、要素和迭代。'}>
       {project && !frozen && <button className="button primary" onClick={() => startTask(project, iteration)}><Plus size={17} />新建任务</button>}
       {iteration ? <button className="button" onClick={() => select(iteration.projectId)}><ArrowLeft size={16} />返回项目</button> :
         <button className={`button${!catalog.projects.length ? ' primary' : ''}`} onClick={() => setProjectEdit(blankProject)}><Plus size={17} />登记项目</button>}
     </SectionHeading>
     {!catalog.projects.length ? <section className="panel project-welcome"><Empty icon={Folder} title="从一个本地项目开始" action={<button className="button" onClick={() => setProjectEdit(blankProject)}><Plus size={16} />登记第一个项目</button>}>登记工作目录后，可以直接开始任务，也可以先补充项目背景。</Empty></section> :
       <div className="projects-layout">
-        <section className="panel projects-menu"><div className="small-panel-header"><h2>本地项目</h2><span>{catalog.projects.length}</span></div>
-          {openProjects.map(projectRow)}
-          {!!archivedProjects.length && <details className="resource-detail archived-projects">
-            <summary>已归档项目 · {archivedProjects.length}</summary>{archivedProjects.map(projectRow)}
-          </details>}
-        </section>
+        <div className="stack">
+          <section className="panel projects-menu" aria-labelledby="projects-menu-title">
+            <div className="small-panel-header"><h2 id="projects-menu-title">本地项目</h2><span>{catalog.projects.length}</span></div>
+            {openProjects.map(projectRow)}
+            {!!archivedProjects.length && <details className="resource-detail archived-projects">
+              <summary>已归档项目 · {archivedProjects.length}</summary>{archivedProjects.map(projectRow)}
+            </details>}
+          </section>
+          <section className="panel projects-menu" aria-labelledby="iterations-menu-title">
+            <div className="small-panel-header"><h2 id="iterations-menu-title">迭代</h2></div>
+            {iterationGroups.length ? iterationGroups.map(({ owner, entries }) => <div key={owner.id} className="iteration-menu-group">
+              <h3>{owner.name}</h3>
+              {entries.map(item => <button type="button" key={item.id}
+                className={`project-choice${item.id === iteration?.id ? ' active' : ''}`}
+                aria-label={`打开迭代 ${owner.name} / ${item.name}${item.active ? '，已激活' : ''}`}
+                aria-current={item.id === iteration?.id ? 'page' : undefined} onClick={() => select(owner.id, item.id)}>
+                <Milestone size={17} aria-hidden="true" /><span>{item.name}</span>
+                {item.active && <span className="chip">已激活</span>}
+              </button>)}
+            </div>) : <p className="iteration-menu-empty caption">暂无开放的迭代</p>}
+          </section>
+        </div>
         {!project ? <section className="panel project-welcome"><Empty icon={Folder} title="选择一个项目">选择项目后，查看它的工作目录、背景资料和任务。</Empty></section> : <div className="stack">
           {iteration ? <section className="panel project-summary iteration-summary"><div className="section-icon"><Milestone size={21} /></div><div className="project-info">
             <div className="action-row"><h2>{iteration.name}</h2><span className="chip">{archived ? '已归档' : projectArchived ? '项目已归档' : iteration.active ? '已激活' : '未激活'}</span></div><p>{project.name}</p>
@@ -145,18 +175,35 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
           {projectError && <ErrorLine text={projectError} />}
           {iterationError && iterationError.id === iteration?.id && <ErrorLine text={iterationError.text} />}
           <AgentGuidePanel key={iteration ? `iteration-guide:${iteration.id}` : `project-guide:${project.id}`} project={project} iteration={iteration} frozen={frozen} refresh={refresh} />
-          <section ref={elementsPanel} className="panel elements-panel"><div className="panel-header"><div><h2>{iteration ? '迭代要素' : '项目要素'}</h2>
+          <section ref={elementsPanel} className="panel elements-panel"><div className="panel-header"><div>
+            <h2 className="elements-heading"><span>{elementsTitle}</span><span className="chip">{resources.length}</span></h2>
             <p>{iteration ? '补充本次迭代特有的需求、设计和其他信息。' : '集中管理活动或项目的需求、设计、接口和交付信息。'}</p></div>
-            {!frozen && <button className="button" onClick={() => openElement({ id: '', projectId: project.id, iterationId: iteration?.id, name: '', category: '需求', kind: 'text', value: '', prompt: '', fetch: false, accountId: '' })}><Plus size={16} />添加要素</button>}
+            <div className="action-row">
+              {!frozen && <button className="button" onClick={() => openElement({ id: '', projectId: project.id, iterationId: iteration?.id, name: '', category: '需求', kind: 'text', value: '', prompt: '', fetch: false, accountId: '' })}><Plus size={16} />添加要素</button>}
+              <button className="button" type="button" aria-expanded={elementsExpanded} aria-controls={elementsContentId}
+                aria-label={`${elementsExpanded ? '收起' : '展开'}${elementsTitle}`} onClick={() => setExpandedElements(current => ({ ...current, [elementsScope]: !current[elementsScope] }))}>
+                {elementsExpanded ? <><ChevronUp size={16} />收起</> : <><ChevronDown size={16} />展开</>}
+              </button>
+            </div>
           </div>
-            {resources.length ? resources.map(item => <div className="list-row" key={item.id}><div className="list-icon">{item.kind === 'url' ? <Link2 size={18} /> : <FolderOpen size={18} />}</div>
-              <div className="list-description"><strong><span>{item.name}</span><span className="chip">{item.category}</span></strong>
-                <div className="ellipsis muted">{item.kind === 'url' ? <ExternalLink href={item.value}>{item.value}</ExternalLink> : item.value}</div>
-                {(item.kind === 'text' || item.prompt) && <details className="resource-detail"><summary>{item.kind === 'text' ? '查看文本' : '查看说明'}</summary>
-                  {item.kind === 'text' && <p>{item.value}</p>}{item.prompt && <p>说明 · {item.prompt}</p>}</details>}</div>
-              <span className="caption">{resourceKinds[item.kind]}{item.fetch && item.kind === 'url' ? ' · 读取内容' : ''}</span>
-              {!frozen && <ItemActions name={item.name} onEdit={() => openElement(item)} onDelete={() => remove('resources', item.id, refresh)} />}
-            </div>) : <div className="panel-note">支持文本、链接或项目内文件。</div>}
+            <div id={elementsContentId} hidden={!elementsExpanded}>
+              {resources.length ? <ul className="elements-grid">{resources.map(item => <li className="element-card" key={item.id}>
+                <div className="element-card-heading">
+                  <div className="list-icon" aria-hidden="true">{item.kind === 'url' ? <Link2 size={18} /> : <FolderOpen size={18} />}</div>
+                  <strong className="element-card-name"><button type="button" className="element-card-edit" onClick={() => openElement(item)}
+                    aria-label={`${frozen ? '查看' : '编辑'}${item.name}`}>{item.name}</button></strong>
+                  {item.prompt && <div className="element-card-note">
+                    <button type="button" className="icon-button" aria-label="查看说明" aria-describedby={`${elementsContentId}-note-${item.id}`}><BookOpen size={16} /></button>
+                    <div className="element-card-tooltip" role="tooltip" id={`${elementsContentId}-note-${item.id}`} tabIndex={0}>{item.prompt}</div>
+                  </div>}
+                </div>
+                <div className="element-card-value muted">{item.kind === 'url' ? <ExternalLink href={item.value}>{item.value}</ExternalLink> : item.value}</div>
+                <div className="element-card-footer">
+                  <span className="caption">{item.category} · {resourceKinds[item.kind]}{item.fetch && item.kind === 'url' ? ' · 读取内容' : ''}</span>
+                  {!frozen && <ItemActions name={item.name} onDelete={() => remove('resources', item.id, refresh)} />}
+                </div>
+              </li>)}</ul> : <div className="panel-note">支持文本、链接或项目内文件。</div>}
+            </div>
           </section>
           {iteration && <ContextScope project={project} iteration={iteration} resources={taskElements(catalog.resources, project.id, iteration.id)}
             stages={[{ name: '迭代任务', api: false, allResources: true, resourceIds: [] }]} task={{}} />}
@@ -167,7 +214,9 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
               <summary>已归档迭代 · {archivedIterations.length}</summary>{archivedIterations.map(iterationRow)}
             </details></div>}
           </section>}
-          <section className="panel"><div className="panel-header"><h2>最近任务</h2></div>
+          <section className="panel"><div className="panel-header"><h2>最近任务</h2>
+            <a className="button compact" href={taskHistoryHash({ projectId: project.id, iterationId: iteration?.id })}>更多<ArrowRight size={15} aria-hidden="true" /></a>
+          </div>
             {recent.length ? recent.map(({ source, latest, forkCount }) => <button type="button" className="list-row recent-task-row" key={source.id}
               aria-label={source.title} onClick={() => openRun(latest.id)}>
               <span className="list-description"><strong>{source.title}</strong>
@@ -216,7 +265,15 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
       <Field label="迭代名称"><input required value={iterationEdit.name} onChange={event => setIterationEdit({ ...iterationEdit, name: event.target.value })} /></Field>
       <Field label="说明"><textarea rows={3} value={iterationEdit.description} onChange={event => setIterationEdit({ ...iterationEdit, description: event.target.value })} /></Field>
     </Editor>}
-    {!frozen && resourceEdit && resourceEdit.projectId === project?.id && resourceEdit.iterationId === iteration?.id && <Editor kind="resources" value={resourceEdit} close={() => setResourceEdit(null)} refresh={refresh} title={resourceEdit.id ? '编辑要素' : '添加要素'} prepare={() => {
+    {frozen && resourceEdit?.id && resourceEdit.projectId === project?.id && resourceEdit.iterationId === iteration?.id &&
+      <Dialog title={resourceEdit.name} onClose={() => setResourceEdit(null)}>
+        <div className="dialog-body">
+          <Field label={resourceKinds[resourceEdit.kind]}><textarea readOnly rows={6} value={resourceEdit.value} /></Field>
+          {resourceEdit.prompt && <Field label="说明"><textarea readOnly rows={3} value={resourceEdit.prompt} /></Field>}
+        </div>
+      </Dialog>}
+    {!frozen && resourceEdit && resourceEdit.projectId === project?.id && resourceEdit.iterationId === iteration?.id && <Editor kind="resources" value={resourceEdit} close={() => setResourceEdit(null)} refresh={refresh} title={resourceEdit.id ? '编辑要素' : '添加要素'}
+      onSaved={() => setExpandedElements(current => current[elementsScope] ? current : { ...current, [elementsScope]: true })} prepare={() => {
       if (resourceEdit.kind === 'file' && !resourceEdit.value) throw new Error('请选择本地文件或文件夹')
       return resourceEdit
     }}>

@@ -9,7 +9,7 @@ import { useRecentRuns } from './tasks/useRecentRuns.ts'
 import { useWorkspaceData } from './useWorkspaceData.ts'
 import { PageBoundary } from './components/PageBoundary.tsx'
 import { ErrorLine, message } from './components/ui.tsx'
-import { pageHash, pages, readRoute } from './routes.ts'
+import { pageHash, pages, readRoute, taskHistoryHash } from './routes.ts'
 import type { Page } from './routes.ts'
 
 const AccountsView = lazy(() => import('./catalog/AccountsView.tsx').then(module => ({ default: module.AccountsView })))
@@ -27,6 +27,7 @@ const ContinueTaskDialog = lazy(() => import('./tasks/TaskDialog.tsx').then(modu
 
 export function App() {
   const [route, setRoute] = useState(() => readRoute(window.location.hash))
+  const { historyScope } = route
   const { catalog, preferences, running, service, serviceError, briefing,
     refresh, refreshPlans, acceptPreferences, markRunning } = useWorkspaceData()
   const runs = useRecentRuns(route.page === 'projects' ? route.id : '', route.iterationId, preferences.recentTaskLimit, preferences.dataDirectory)
@@ -126,8 +127,10 @@ export function App() {
               focusTurn={route.turn} executionFocus={route.executionFocus} focusOverview={route.focusOverview} focusInteraction={route.interaction}
               back={(projectId, iterationId) => go('projects', projectId,
               catalog.iterations.some(item => item.id === iterationId && item.projectId === projectId) ? iterationId : undefined)} />}
-            <TaskHistory key={preferences.dataDirectory} dataDirectory={preferences.dataDirectory} visible={!route.id} catalog={catalog}
-              projects={() => go('projects')} open={openRun} setArchived={setArchived} />
+            <TaskHistory key={`${preferences.dataDirectory}:${historyScope?.projectId ?? ''}:${historyScope?.iterationId ?? ''}`}
+              dataDirectory={preferences.dataDirectory} visible={!route.id} catalog={catalog} initialScope={historyScope}
+              projects={() => go('projects')} open={historyScope ? id => { window.location.hash = taskHistoryHash(historyScope, id) } : openRun}
+              setArchived={setArchived} />
           </>}
           {route.page === 'templates' && <TemplatesView catalog={catalog} refresh={refresh} />}
           {route.page === 'settings' && <EnginesView catalog={catalog} refresh={refresh} />}
