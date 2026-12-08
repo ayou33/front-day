@@ -159,8 +159,9 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const scopedTurn = overviewTurn?.stage === stageIndex && overviewTurn.attempt === attempt ? overviewTurn : undefined
   const hasOtherTurns = scopedTurn && branch?.turns.some(turn => turn.runId === id && turn.stage === stageIndex
     && turn.attempt === attempt && turn.id !== scopedTurn.id)
-  const selectedLog = scopedTurn?.seq && !scopedTurn.legacy && (selectedTurn || (!executionFocus && hasOtherTurns))
-    ? log?.logs.get(turnLogKey(scopedTurn.seq)) : stageLog
+  const selectedTurnSeq = scopedTurn?.seq && !scopedTurn.legacy && (selectedTurn || (!executionFocus && hasOtherTurns))
+    ? scopedTurn.seq : undefined
+  const selectedLog = selectedTurnSeq === undefined ? stageLog : log?.logs.get(turnLogKey(selectedTurnSeq))
   const frames = selectedLog?.frames ?? emptyFrames
   const toolFrames = useMemo(() => frames.filter(frame => frame.kind === 'agent_item' || frame.kind === 'test_output'), [frames])
   const messageFrames = useMemo(() => frames.filter(frame => frame.kind !== 'agent_item' && frame.kind !== 'test_output'), [frames])
@@ -217,6 +218,9 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const liveAttempt = status === 'queued' ? undefined : run.attempts[run.stageIndex]?.at(-1)
   const latestTurn = stageLog?.latestTurn
   const latestTurnSeq = latestTurn?.name === 'started' ? latestTurn.seq : Number(details(latestTurn?.data).turn)
+  const activity = status === 'running' && liveAttempt?.status === 'running' && stageIndex === run.stageIndex
+    && attempt === liveAttempt.number && (selectedTurnSeq === undefined || (latestTurn?.name === 'started' && selectedTurnSeq === latestTurn.seq))
+    ? (connected && stageLog?.activity) || 'executing' : undefined
   const guidanceTarget = liveAttempt?.sessionId && (!focusTurn || scopedTurn?.seq === latestTurnSeq)
     && stageIndex === run.stageIndex && attempt === liveAttempt.number
     ? { stageIndex, attempt } : undefined
@@ -394,7 +398,9 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
                 activeTurnId={overviewTurn?.id} focus={focusTurn} />}
               <RunOverview run={run} onInspect={inspect} />
             </section>}
-            {activeTab === 'timeline' && (messageFrames.length ? <Transcript frames={messageFrames} /> : <Empty icon={Activity} title="暂无执行消息">开始执行后将在这里显示进度。</Empty>)}
+            {activeTab === 'timeline' && (messageFrames.length || activity
+              ? <Transcript frames={messageFrames} activity={activity} />
+              : <Empty icon={Activity} title="暂无执行消息">开始执行后将在这里显示进度。</Empty>)}
             {activeTab === 'context' && <RunContext run={run} stageIndex={stageIndex} sentPrompt={sentPrompt} handoff={current?.handoff ?? (savedOutput ? splitHandoff(savedOutput).handoff : undefined)} historical={historical} optimizer={optimizer}
               onSaved={accept} difference={difference} catalog={catalog} experiences={current?.projectExperiences} />}
             {activeTab === 'files' && current && <FileChanges key={`${run.id}:${stageIndex}:${current.number}`}

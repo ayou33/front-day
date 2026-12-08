@@ -6,6 +6,8 @@ import { splitHandoff } from '../../shared/continuations.ts'
 import type { Handoff } from '../../shared/continuations.ts'
 import { details, readable, textOf } from './run-text.ts'
 import type { Frame, RecordData } from './run-text.ts'
+import type { RunActivity } from './run-log.ts'
+import { ThreeBodyIcon } from './ThreeBodyIcon.tsx'
 
 export type ExpandSignal = { version: number; open: boolean }
 
@@ -192,7 +194,9 @@ export function AgentResult({ text, handoff }: { text: string; handoff?: Handoff
   </div>
 }
 
-export function Transcript({ frames, expandSignal }: { frames: Frame[]; expandSignal?: ExpandSignal }) {
+const activityLabels: Record<RunActivity, string> = { thinking: '正在思考', output: '正在输出', executing: '正在执行' }
+
+export function Transcript({ frames, expandSignal, activity }: { frames: Frame[]; expandSignal?: ExpandSignal; activity?: RunActivity }) {
   return <div className="transcript">{frames.map(frame => {
     if (frame.kind === 'agent_text') return frame.text && <div className="message-card" key={frame.id}><div className="message-label"><Braces size={15} />Agent</div>
       <AgentResult text={frame.text} /></div>
@@ -202,5 +206,6 @@ export function Transcript({ frames, expandSignal }: { frames: Frame[]; expandSi
     if (frame.kind === 'input') return <details className="event-item" key={frame.id}><summary><Send size={15} /><strong>{frame.title}</strong></summary><pre>{frame.text}</pre></details>
     return <div className="system-event" key={frame.id}><Activity size={15} /><strong>{frame.title}</strong><span>{frame.text}</span></div>
   })}
+    {activity && <div className="transcript-activity" role="status"><ThreeBodyIcon />{activityLabels[activity]}</div>}
   </div>
 }

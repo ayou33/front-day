@@ -1,11 +1,32 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunEvent } from '../shared/contracts.ts'
+import { createRunLog, stageLogKey } from '../src/run/run-log.ts'
 import { timeline } from '../src/run/run-text.ts'
 
 function event(seq: number, kind: RunEvent['kind'], data: unknown, name = ''): RunEvent {
   return { seq, kind, data, stageIndex: 0, attempt: 1, at: '', name }
 }
+
+test('当前轮按事件切换思考和输出信号，轮次结束后清除', () => {
+  const log = createRunLog()
+  const key = stageLogKey(0, 1)
+  const append = (update: RunEvent) => log.append([update]).logs.get(key)?.activity
+
+  assert.equal(append(event(1, 'turn', {}, 'started')), 'thinking')
+  assert.equal(append(event(2, 'agent_text', { id: 'message', text: '开始检查' }, 'api/delta')), 'output')
+  assert.equal(append(event(3, 'agent_item', { type: 'reasoning' }, 'item/started')), 'thinking')
+  assert.equal(append(event(4, 'agent_item', { status: 'in_progress' }, 'tool_call')), 'executing')
+  assert.equal(append(event(5, 'agent_item', { content: { text: '核对结果' } }, 'agent_thought_chunk')), 'thinking')
+  assert.equal(append(event(6, 'agent_text', { id: 'result', text: '已完成' }, 'agent_message_chunk')), 'output')
+  assert.equal(append(event(7, 'agent_item', {}, 'usage_update')), 'output')
+  assert.equal(append(event(8, 'turn', { turn: 1 }, 'finished')), undefined)
+  assert.equal(append(event(9, 'agent_text', { id: 'result', text: '迟到的事件' })), undefined)
+  assert.equal(append(event(10, 'turn', {}, 'started')), 'thinking')
+  assert.equal(append(event(11, 'agent_text', { text: '新一轮' })), 'output')
+  assert.equal(append({ ...event(12, 'turn', {}, 'started'), attempt: 2 }), 'output')
+  assert.equal(log.append([]).logs.get(stageLogKey(0, 2))?.activity, 'thinking')
+})
 
 test('历史会话响应只展示原有摘要，保留事件中的分段诊断数据', () => {
   const data = {

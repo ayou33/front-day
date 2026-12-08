@@ -414,6 +414,15 @@
    ========================================================================== */
 
 .transcript, .raw-events, .test-detail { display: grid; gap: 10px; padding: 16px; }
+.transcript-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  color: var(--brand-ink);
+  font-size: 12px;
+}
+.three-body-icon { flex: none; }
 .test-detail .transcript { padding: 0; }
 .test-header { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
 
