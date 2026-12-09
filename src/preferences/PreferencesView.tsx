@@ -144,7 +144,7 @@ function OptimizerPreferences({ catalog, refresh, disabled }: { catalog: Catalog
     } catch (error) { setError(message(error)) }
     finally { setBusy(false) }
   }
-  return <form className="panel optimizer-preferences" onSubmit={save} onChange={() => setSaved(false)}>
+  return <form className="panel" onSubmit={save} onChange={() => setSaved(false)}>
     <div className="panel-header"><div><h2>提示词优化</h2><p>为新任务目标和 Agent 提示词选择生成优化建议的执行器。</p></div></div>
     <div className="preference-fields">
       <fieldset disabled={disabled || busy} className="optimizer-fields">

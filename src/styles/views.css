@@ -361,7 +361,6 @@
 .scope-conflict { color: var(--ink); font-weight: 650; }
 .history-pages { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
 .preference-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.optimizer-preferences { margin-top: 16px; }
 .preference-saved { display: inline-flex; align-items: center; gap: 5px; margin-right: auto; color: var(--ok); font-size: 12.5px; font-weight: 600; }
 
 .theme-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 10px; }

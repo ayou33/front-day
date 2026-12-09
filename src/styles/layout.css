@@ -184,6 +184,9 @@ button:disabled { cursor: default; opacity: .5; }
   padding: 32px 34px 56px;
 }
 
+.preferences-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.main-content.preferences-main > :is(.section-heading, .error-line) { margin-bottom: 0; }
+
 /* ==========================================================================
    Sidebar
    ========================================================================== */
