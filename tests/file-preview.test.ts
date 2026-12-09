@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, truncate, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -78,7 +78,7 @@ test('预览按任务阶段和尝试读取，旧记录和重新核对后的空�
   assert.ok(store.history(run.id, 0).every(event => !JSON.stringify(event.data).includes('before')))
 })
 
-test('阶段执行结束后保存新增、修改和删除的预览，后续磁盘写入不影响记录', async t => {
+test('大工作区也保存新增、修改和删除的预览，后续磁盘写入不影响记录', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'front-day-preview-'))
   const store = new Store(':memory:')
   const workflow = new Workflow(store, () => defaultPreferences, () => '')
@@ -89,6 +89,10 @@ test('阶段执行结束后保存新增、修改和删除的预览，后续磁�
   })
   await writeFile(join(directory, 'changed.txt'), 'before\n')
   await writeFile(join(directory, 'deleted.txt'), 'removed\n')
+  const asset = join(directory, 'large.bin')
+  const assetSize = 81 * 1024 * 1024
+  await writeFile(asset, '')
+  await truncate(asset, assetSize)
   const project = store.saveConfig('projects', { name: '项目', description: '', directory, testCommand: null })
   const template = store.saveConfig('templates', { name: '测试', description: '', stages: [{
     name: '生成文本', kind: 'test', prompt: '', engineId: '', mode: '', resourceIds: [], allResources: true,
@@ -98,6 +102,9 @@ test('阶段执行结束后保存新增、修改和删除的预览，后续磁�
         "fs.writeFileSync('changed.txt', 'after\\n')",
         "fs.writeFileSync('added.txt', 'new\\n')",
         "fs.unlinkSync('deleted.txt')",
+        "const asset = fs.openSync('large.bin', 'r+')",
+        `fs.writeSync(asset, Buffer.from([1]), 0, 1, ${assetSize - 1})`,
+        "fs.closeSync(asset)",
       ].join('\n')],
     },
   }] })
@@ -105,9 +112,15 @@ test('阶段执行结束后保存新增、修改和删除的预览，后续磁�
   await workflow.waitForCleanup()
   const completed = workflow.requireRun(run.id)
   assert.equal(completed.status, 'succeeded', completed.error)
-  assert.equal(completed.attempts[0][0].fileChanges?.total, 3)
+  assert.deepEqual(completed.attempts[0][0].fileChanges, { coverage: 'workspace', total: 4, files: [
+    { path: 'added.txt', kind: 'added' },
+    { path: 'changed.txt', kind: 'modified' },
+    { path: 'deleted.txt', kind: 'deleted' },
+    { path: 'large.bin', kind: 'modified' },
+  ] })
   await writeFile(join(directory, 'changed.txt'), 'later\n')
   assert.deepEqual(store.filePreview(run.id, 0, 1, 'changed.txt')?.lines.map(line => line.text), ['before', 'after'])
   assert.deepEqual(store.filePreview(run.id, 0, 1, 'added.txt')?.lines.map(line => line.kind), ['added'])
   assert.deepEqual(store.filePreview(run.id, 0, 1, 'deleted.txt')?.lines.map(line => line.kind), ['deleted'])
+  assert.equal(store.filePreview(run.id, 0, 1, 'large.bin'), null)
 })

@@ -1,6 +1,6 @@
 import type { FileChangePreview } from '../../shared/contracts.ts'
 
-const maxTextBytes = 32 * 1024
+export const maxPreviewTextBytes = 32 * 1024
 const maxComparisonCells = 400_000
 const maxPreviewLines = 400
 const maxLineLength = 500
@@ -11,7 +11,7 @@ export function protectedFilePath(path: string) {
 }
 
 export function previewText(path: string, bytes: Buffer) {
-  if (bytes.length > maxTextBytes || bytes.includes(0) || protectedFilePath(path)) return undefined
+  if (bytes.length > maxPreviewTextBytes || bytes.includes(0) || protectedFilePath(path)) return undefined
   try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) }
   catch { return undefined }
 }
