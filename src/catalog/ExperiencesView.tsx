@@ -10,6 +10,7 @@ import { pageHash } from '../routes.ts'
 
 const settingsPath = '/experiences/settings'
 type SettingsResponse = { settings: ExperienceSettings; scan: ExperienceScanState }
+const verificationLabels = { test: '测试通过', acceptance: '阶段验收通过', reported: 'Agent 自报验证' }
 
 export function ExperiencesView({ catalog, taskRunning }: { catalog: Catalog; taskRunning: boolean }) {
   const [items, setItems] = useState<ProjectExperience[]>()
@@ -126,7 +127,10 @@ export function ExperiencesView({ catalog, taskRunning }: { catalog: Catalog; ta
               {item.sources.map(source => {
                 const turnId = source.turnId ?? (source.turn ? `${source.runId}-${source.turn}` : undefined)
                 return <div className="scope-body" key={`${source.runId}:${source.seq ?? turnId ?? 'goal'}`}>
-                  <a href={`${pageHash('runs', source.runId)}${turnId ? `?turn=${encodeURIComponent(turnId)}` : '?records'}`}>{source.title}</a>
+                  <div className="action-row">
+                    <a href={`${pageHash('runs', source.runId)}${turnId ? `?turn=${encodeURIComponent(turnId)}` : '?records'}`}>{source.title}</a>
+                    {source.verification && <span className="caption">{verificationLabels[source.verification]}</span>}
+                  </div>
                   <blockquote className="experience-text">{source.text}</blockquote>
                 </div>
               })}

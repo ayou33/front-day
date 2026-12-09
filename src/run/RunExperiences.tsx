@@ -83,7 +83,9 @@ function ExperienceSourceDialog({ run, catalog, focusTurn, close, done }: {
         <Field label="提炼执行器"><select disabled={generating} value={executorId} onChange={event => { setExecutorId(event.target.value); setAllowExternal(false) }}>
           <option value="">选择 Agent 或 API</option><ExecutorOptions catalog={catalog} purpose="optimization" />
         </select></Field>
-        {external && <Check checked={allowExternal} onChange={setAllowExternal}>允许将裁剪后的任务记录发送给此厂商 API</Check>}
+        {external && <Check checked={allowExternal} onChange={setAllowExternal} detail="含本机经验或受限资料的 Agent 总结仅供本机 Agent 使用。">
+          允许将裁剪后的任务记录发送给此厂商 API
+        </Check>}
         <div className="action-row"><button className="button" type="button" disabled={generating || (!!turn && !turns)
           || !hasExecutor(catalog, executorId, 'optimization') || !!(external && !allowExternal)} onClick={() => void generate()}>
           {generating ? '正在提炼…' : '生成建议'}</button></div>

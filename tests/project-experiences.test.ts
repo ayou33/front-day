@@ -94,6 +94,90 @@ test('扫描要求来自独立续改链的真实引用并去重', async t => {
   assert.equal(new Set(item.sources.map(source => source.rootId)).size, 2)
 })
 
+test('Agent 总结可生成候选，独立验收印证后启用，扫描过滤鉴权材料', async t => {
+  const { store, project, completed } = fixture(t)
+  const text = '默认来源不可用时，改用已授权的备用来源并核对能否读到目标内容'
+  const run = await completed('检查来源 A')
+  Object.assign(run.attempts[0][0], {
+    output: '备用来源已成功读取目标内容。Cookie: session=fixture-sensitive。',
+    acceptance: { status: 'passed', message: '已核对结果' },
+  })
+  store.saveRun(run)
+  const generate = async (input: string) => {
+    assert.doesNotMatch(input, /fixture-sensitive|Cookie:/)
+    const { evidence } = JSON.parse(input)
+    assert.ok(evidence.every((item: { verification: string }) => item.verification === 'acceptance'))
+    return JSON.stringify([{ text, evidence: evidence.map((_: unknown, index: number) => index), assessment: 'reusable' }])
+  }
+  await scanProjectExperiences(store, project.id, generate, { automatic: true })
+  const [candidate] = listProjectExperiences(store, project.id)
+  assert.equal(candidate.status, 'pending')
+  assert.equal(candidate.sources[0].verification, 'acceptance')
+  const next = await completed('检查来源 B')
+  Object.assign(next.attempts[0][0], {
+    output: '换用已授权资料来源并核对成功。',
+    acceptance: { status: 'passed', message: '已核对结果' },
+  })
+  store.saveRun(next)
+  await scanProjectExperiences(store, project.id, generate, { automatic: true, newRuns: [next.id] })
+  const [enabled] = listProjectExperiences(store, project.id)
+  assert.equal(enabled.id, candidate.id)
+  assert.equal(enabled.status, 'active')
+  assert.equal(new Set(enabled.sources.map(source => source.rootId)).size, 2)
+})
+
+test('手动提取与自动扫描共用脱敏总结和厂商 API 资料范围', async t => {
+  const { store, project, completed } = fixture(t)
+  const run = await completed('验证可读取的备用资料')
+  const attempt = run.attempts[0][0]
+  const detail = '用已登录的浏览器打开受授权的资料，并核对说明已加载。'
+  attempt.output = `${'前置说明。'.repeat(105)}\nCookie: session=fixture-sensitive\n${detail}`
+  attempt.handoff = { changes: '核对资料可读', verification: '目标说明已加载', files: '', constraints: '' }
+  store.saveRun(run)
+  const turn = store.append(run, 'turn', 'started', { text: run.goal }).seq
+  store.append(run, 'turn', 'finished', { turn, status: 'succeeded', text: attempt.output })
+  const turnId = `${run.id}-${turn}`
+  let expected: string | undefined
+  for (const external of [false, true]) {
+    await scanProjectExperiences(store, project.id, async input => {
+      const entry = JSON.parse(input).evidence[0]
+      assert.equal(entry.verification, 'reported')
+      assert.ok(entry.text.includes(detail))
+      assert.doesNotMatch(input, /fixture-sensitive/)
+      expected = entry.text
+      return '[]'
+    }, { external })
+    for (const selection of [undefined, turnId]) {
+      await suggestExperience(store, run.id, selection, async input => {
+        const [entry] = JSON.parse(input).agentSummaries
+        assert.equal(entry.text, expected)
+        assert.doesNotMatch(input, /fixture-sensitive/)
+        return '[]'
+      }, external)
+    }
+  }
+  attempt.localExperienceContext = true
+  store.saveRun(run)
+  await suggestExperience(store, run.id, turnId, async input => {
+    assert.deepEqual(JSON.parse(input).agentSummaries, [])
+    return '[]'
+  }, true)
+  assert.deepEqual(await scanProjectExperiences(store, project.id, async () => assert.fail('厂商 API 不接收含本机经验的总结'), { external: true }),
+    { created: 0, enoughEvidence: false })
+})
+
+test('仅有 Agent 自报验证的经验保留为待确认', async t => {
+  const { store, project, completed } = fixture(t)
+  for (const goal of ['检查 A', '检查 B']) {
+    const run = await completed(goal)
+    run.attempts[0][0].handoff = { changes: '改用已授权的备用来源', verification: '从备用来源读取到了目标说明', files: '', constraints: '' }
+    store.saveRun(run)
+  }
+  await scanProjectExperiences(store, project.id, async () => '[{"text":"更换资料来源后核对目标说明是否可读","evidence":[0,1],"assessment":"reusable"}]',
+    { automatic: true })
+  assert.equal(listProjectExperiences(store, project.id)[0]?.status, 'pending')
+})
+
 test('扫描兼容常见执行器输出，坏条目不影响有效条目，无法读取时自动重试一次', async t => {
   const { store, project, completed, correction } = fixture(t)
   for (const goal of ['任务 A', '任务 B']) correction(await completed(goal), '交付前核对验收记录')

@@ -10,6 +10,7 @@ export type ExperienceStatus = z.infer<typeof experienceStatusSchema>
 export type ExperienceFeedback = z.infer<typeof experienceFeedbackSchema>
 export type ExperienceSource = z.infer<typeof experienceSourceSchema> & {
   title: string; text: string; rootId: string; iterationId?: string; taskType?: string; turn?: number; turnId?: string
+  verification?: 'test' | 'acceptance' | 'reported'
 }
 export type AppliedExperience = Pick<ExperienceRule, 'text'> & { id: string; revision: number }
 export type ProjectExperience = ExperienceRule & AppliedExperience & {
