@@ -43,7 +43,7 @@ function ScrollText({ text }: { text: string }) {
 const tones = { error: CircleAlert, warning: TriangleAlert }
 
 export function RunAlertBanner({ alert }: { alert?: RunAlert }) {
-  if (!alert) return null
+  if (!alert || alert.kind === 'info') return null
   const Icon = tones[alert.kind]
   return <div className={`run-exec-alert run-exec-alert--${alert.kind}`} aria-label={alert.label} role={alert.kind === 'error' ? 'alert' : 'status'} title={alert.text}>
     <Icon size={14} aria-hidden="true" />

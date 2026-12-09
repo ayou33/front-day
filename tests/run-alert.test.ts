@@ -31,10 +31,10 @@ test('测试失败时给出退出码和信号说明', () => {
   )
 })
 
-test('未自动验收是警告，验收未通过和受阻是错误', () => {
+test('未配置自动验收是普通说明，无法核对仍显示警告，验收失败和受阻为错误', () => {
   assert.deepEqual(
     runAlert({ run: {}, attempt: { acceptance: { status: 'unchecked', message: '此阶段未配置自动验收' } } }),
-    { kind: 'warning', label: '未自动验收', text: '此阶段未配置自动验收' },
+    { kind: 'info', label: '未配置自动验收', text: '此阶段未配置自动验收' },
   )
   assert.deepEqual(
     runAlert({ run: {}, attempt: { acceptance: { status: 'failed', message: '目标未达成' } } }),
@@ -45,7 +45,9 @@ test('未自动验收是警告，验收未通过和受阻是错误', () => {
     { kind: 'error', label: '验收受阻', text: '缺少测试命令' },
   )
   assert.deepEqual(runAlert({ run: {}, attempt: { acceptance: { status: 'unchecked', message: '  ' } } }),
-    { kind: 'warning', label: '未自动验收', text: '此阶段未配置自动验收。' })
+    { kind: 'info', label: '未配置自动验收', text: '此阶段未配置自动验收。' })
+  assert.deepEqual(runAlert({ run: {}, attempt: { acceptance: { status: 'unchecked', message: '工作目录无法读取' } } }),
+    { kind: 'warning', label: '未自动验收', text: '工作目录无法读取' })
 })
 
 test('验收通过不占用提示，通过的测试不算问题，测试日志解读失败只作为警告', () => {

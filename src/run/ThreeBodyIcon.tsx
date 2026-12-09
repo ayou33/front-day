@@ -1,68 +1,11 @@
 import { useEffect, useRef } from 'react'
+import { createDotDisplay, dotRadius } from './three-body-display.ts'
+import type { Point } from './three-body-display.ts'
+import { advanceOrbit, createOrbit, initialBodies, isolatedPair, orbitStep } from './three-body-orbit.ts'
+import type { Orbit } from './three-body-orbit.ts'
 
-const initialBodies = [
-  { x: -1.05, y: -.22, vx: -.132, vy: -.033, color: '#4285F4' },
-  { x: .72, y: -.71, vx: .36, vy: .767, color: '#EA4335' },
-  { x: .33, y: .93, vx: -.228, vy: -.734, color: '#FBBC05' },
-]
-
-const step = 1 / 150
-const softeningSquared = .11 ** 2
-const dotRadius = 1.55
-const dotSpacing = 2 * dotRadius + .7
-type Point = { x: number; y: number }
-
-function separateDots(points: Point[]) {
-  // Resolve close approaches in screen space, leaving the simulated orbit intact.
-  for (let pass = 0; pass < 8; pass++) {
-    let moved = false
-    for (let i = 0; i < points.length; i++) {
-      for (let j = i + 1; j < points.length; j++) {
-        const a = points[i]
-        const b = points[j]
-        const dx = b.x - a.x
-        const dy = b.y - a.y
-        const distance = Math.hypot(dx, dy)
-        if (distance >= dotSpacing) continue
-        const shift = (dotSpacing - distance) / 2
-        const x = distance ? shift * dx / distance : shift
-        const y = distance ? shift * dy / distance : 0
-        a.x = Math.min(22, Math.max(2, a.x - x))
-        a.y = Math.min(16, Math.max(2, a.y - y))
-        b.x = Math.min(22, Math.max(2, b.x + x))
-        b.y = Math.min(16, Math.max(2, b.y + y))
-        moved = true
-      }
-    }
-    if (!moved) break
-  }
-}
-
-function advanceBodies(bodies: typeof initialBodies) {
-  function kick() {
-    for (let i = 0; i < bodies.length; i++) {
-      const a = bodies[i]
-      for (let j = i + 1; j < bodies.length; j++) {
-        const b = bodies[j]
-        const dx = b.x - a.x
-        const dy = b.y - a.y
-        const force = (step / 2) / (dx * dx + dy * dy + softeningSquared) ** 1.5
-        a.vx += dx * force
-        a.vy += dy * force
-        b.vx -= dx * force
-        b.vy -= dy * force
-      }
-    }
-  }
-
-  // Fixed-step leapfrog integration limits drift during close encounters.
-  kick()
-  for (const body of bodies) {
-    body.x += body.vx * step
-    body.y += body.vy * step
-  }
-  kick()
-}
+const fadeMs = 160
+const pairTimeoutMs = 8_000
 
 export function ThreeBodyIcon({ showTrails = false }: { showTrails?: boolean }) {
   const icon = useRef<SVGSVGElement>(null)
@@ -70,22 +13,27 @@ export function ThreeBodyIcon({ showTrails = false }: { showTrails?: boolean }) 
   useEffect(() => {
     const svg = icon.current
     if (!svg) return
+    const { style } = svg
     const dots = svg.querySelectorAll('circle')
     const paths = svg.querySelectorAll('polyline')
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
     const trails = showTrails ? initialBodies.map((): Point[] => []) : undefined
-    let bodies = initialBodies.map(body => ({ ...body }))
+    let orbit: Orbit = { bodies: initialBodies, gravity: 1 }
+    let transition: { elapsed: number; switched: boolean } | undefined
+    let closePair: number | undefined
+    let closePairMs = 0
     let scale = 7.5
     let lastTime: number | undefined
     let lastTrailTime = -Infinity
     let remaining = 0
     let frame = 0
+    let projectDots = createDotDisplay()
 
-    function draw(sampleTrail = false) {
+    function draw(elapsed: number, sampleTrail = false) {
+      const { bodies } = orbit
       const fit = Math.min(7.5, ...bodies.map(({ x, y }) => Math.min(10 / Math.abs(x), 7 / Math.abs(y))))
       scale = Math.min(fit, scale + .08)
-      const points = bodies.map(({ x, y }) => ({ x: 12 + x * scale, y: 9 + y * scale }))
-      separateDots(points)
+      const points = projectDots(bodies.map(({ x, y }) => ({ x: 12 + x * scale, y: 9 + y * scale })), elapsed)
       points.forEach((point, index) => {
         dots[index].setAttribute('cx', String(point.x))
         dots[index].setAttribute('cy', String(point.y))
@@ -100,34 +48,59 @@ export function ThreeBodyIcon({ showTrails = false }: { showTrails?: boolean }) 
       })
     }
 
+    function startOrbit() {
+      orbit = createOrbit()
+      closePair = undefined
+      closePairMs = 0
+      scale = 7.5
+      remaining = 0
+      trails?.forEach(trail => { trail.length = 0 })
+    }
+
     function tick(time: number) {
-      if (lastTime !== undefined) remaining += Math.min((time - lastTime) / 1000, .05) * 1.8
+      const elapsed = lastTime === undefined ? 0 : Math.min(time - lastTime, 50)
       lastTime = time
-      while (remaining >= step) {
-        advanceBodies(bodies)
-        remaining -= step
+      remaining += elapsed / 1000 * 1.8
+      while (remaining >= orbitStep) {
+        advanceOrbit(orbit)
+        remaining -= orbitStep
       }
-      // Re-seed when a body escapes, so a long-running icon stays readable.
-      if (bodies.some(({ x, y }) => Math.hypot(x, y) > 4)) {
-        bodies = initialBodies.map(body => ({ ...body }))
-        trails?.forEach(trail => { trail.length = 0 })
+      if (transition) {
+        transition.elapsed += elapsed
+        if (!transition.switched && transition.elapsed >= fadeMs) {
+          startOrbit()
+          transition.elapsed = fadeMs
+          transition.switched = true
+        }
+        style.opacity = String(Math.min(1, Math.abs(1 - transition.elapsed / fadeMs)))
+        if (transition.elapsed >= 2 * fadeMs) transition = undefined
+      } else {
+        const pair = isolatedPair(orbit.bodies)
+        closePairMs = pair !== undefined && pair === closePair ? closePairMs + elapsed : 0
+        closePair = pair
+        if (closePairMs >= pairTimeoutMs || orbit.bodies.some(({ x, y }) => Math.hypot(x, y) > 4)) {
+          transition = { elapsed: 0, switched: false }
+        }
       }
       const sampleTrail = showTrails && time - lastTrailTime >= 30
       if (sampleTrail) lastTrailTime = time
-      draw(sampleTrail)
+      draw(elapsed, sampleTrail)
       frame = requestAnimationFrame(tick)
     }
 
     function updateMotion() {
       cancelAnimationFrame(frame)
       lastTime = undefined
-      remaining = 0
+      transition = undefined
+      projectDots = createDotDisplay()
+      style.opacity = ''
       if (motion.matches) {
-        bodies = initialBodies.map(body => ({ ...body }))
+        orbit = { bodies: initialBodies, gravity: 1 }
         trails?.forEach(trail => { trail.length = 0 })
         scale = 7.5
-        draw()
+        draw(0)
       } else {
+        startOrbit()
         frame = requestAnimationFrame(tick)
       }
     }
@@ -137,6 +110,7 @@ export function ThreeBodyIcon({ showTrails = false }: { showTrails?: boolean }) 
     return () => {
       cancelAnimationFrame(frame)
       motion.removeEventListener('change', updateMotion)
+      style.opacity = ''
     }
   }, [showTrails])
 

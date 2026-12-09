@@ -1,6 +1,6 @@
 import type { Attempt, Run } from '../../shared/contracts.ts'
 
-export type RunAlert = { kind: 'error' | 'warning'; label: string; text: string }
+export type RunAlert = { kind: 'error' | 'warning' | 'info'; label: string; text: string }
 
 const acceptanceLabels = { unchecked: '未自动验收', failed: '验收未通过', blocked: '验收受阻' } as const
 const acceptanceFallback = { unchecked: '此阶段未配置自动验收。', failed: '阶段验收未通过。', blocked: '阶段验收受阻。' } as const
@@ -31,16 +31,19 @@ export function runAlert({ run, attempt, actionError = '' }: {
   if (test?.signal) return { kind: 'error', label: '任务错误', text: `测试命令被信号 ${test.signal} 终止。` }
 
   const acceptance = attempt?.acceptance
-  if (acceptance && acceptance.status !== 'passed') {
+  const acceptanceMessage = text(acceptance?.message)
+  const unconfigured = acceptance?.status === 'unchecked' && (!acceptanceMessage || /^此阶段未配置自动验收[。.]?$/.test(acceptanceMessage))
+  if (acceptance && acceptance.status !== 'passed' && !unconfigured) {
     return {
       kind: acceptance.status === 'unchecked' ? 'warning' : 'error',
       label: acceptanceLabels[acceptance.status],
-      text: text(acceptance.message) || acceptanceFallback[acceptance.status],
+      text: acceptanceMessage || acceptanceFallback[acceptance.status],
     }
   }
 
   const analysis = text(attempt?.analysisError)
   if (analysis) return { kind: 'warning', label: '任务警告', text: analysis }
+  if (unconfigured) return { kind: 'info', label: '未配置自动验收', text: acceptanceMessage || acceptanceFallback.unchecked }
 
   return undefined
 }

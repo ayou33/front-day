@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, CircleCheck, CircleDashed, FlaskConical, Hourglass, MessageSquare, Pencil, Play, Radio, RotateCcw, Square, Terminal } from 'lucide-react'
+import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, Check as CheckIcon, CircleCheck, CircleDashed, Copy, FlaskConical, Hourglass, MessageSquare, Pencil, Play, Radio, RotateCcw, Square, Terminal } from 'lucide-react'
 import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { Catalog, ContextDifference, Conversation, Run, RunRecord } from '../../shared/contracts.ts'
@@ -8,7 +8,7 @@ import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { read, request, runAction } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
 import { approvalLabels, engineCapabilities } from '../../shared/engines.ts'
-import { ApprovalOptions, Check, dateTime, Empty, ErrorLine, formatDuration, message, Status } from '../components/ui.tsx'
+import { ApprovalOptions, Check, dateTime, Dialog, Empty, ErrorLine, Field, formatDuration, message, Status } from '../components/ui.tsx'
 import { InteractionCard } from './InteractionCard.tsx'
 import { FileChanges } from './FileChanges.tsx'
 import { branchPath, ExecutionRecords } from './Conversation.tsx'
@@ -36,6 +36,42 @@ const emptyFrames: Frame[] = []
 
 function RawLog({ chunk }: { chunk: Parameters<typeof rawLogEvents>[0] }) {
   return <RawEvents events={useMemo(() => rawLogEvents(chunk), [chunk])} />
+}
+
+function SessionIdCopy({ id, api }: { id: string; api: boolean }) {
+  const [copied, setCopied] = useState(false)
+  const [manualCopy, setManualCopy] = useState(false)
+  const resetTimer = useRef<number | undefined>(undefined)
+  const label = api ? '运行会话 ID' : 'Agent 会话 ID'
+  const shortId = `#${id.slice(-8)}`
+  const Icon = copied ? CheckIcon : Copy
+
+  useEffect(() => () => window.clearTimeout(resetTimer.current), [])
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(id)
+      window.clearTimeout(resetTimer.current)
+      setCopied(true)
+      resetTimer.current = window.setTimeout(() => setCopied(false), 3000)
+    } catch {
+      window.clearTimeout(resetTimer.current)
+      setCopied(false)
+      setManualCopy(true)
+    }
+  }
+
+  return <>
+    <button type="button" className="run-session-id" title={id} aria-label={`复制${label} ${shortId}`} onClick={() => void copy()}>
+      <span className="mono">{shortId}</span><Icon size={12} aria-hidden="true" />
+    </button>
+    <span className="run-session-feedback" role="status">{copied ? '已复制' : ''}</span>
+    {manualCopy && <Dialog title={label} note="选择完整 ID 后复制。" onClose={() => setManualCopy(false)}>
+      <div className="dialog-body"><Field label={label}>
+        <input autoFocus className="mono" readOnly value={id} onFocus={event => event.currentTarget.select()} />
+      </Field></div>
+    </Dialog>}
+  </>
 }
 
 function SessionWaitControl({ deadlineAt, disabled, reset }: { deadlineAt: number; disabled: boolean; reset: () => void }) {
@@ -241,6 +277,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const stageHeading = run.templateName ? stage.name : '任务执行'
   const stageSubtitle = stage.kind === 'test' ? '测试命令' : stage.engine?.name
   const isRunning = !terminalStatuses.has(status) && status !== 'saved'
+  const alert = runAlert({ run, attempt: current, actionError })
   const metaParts = [
     stageSubtitle,
     run.goal && taskTypeLabel(run.taskType),
@@ -250,9 +287,9 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     isRunning && elapsed !== undefined && (elapsed > 0 || liveAttempt) ? `已执行 ${formatDuration(elapsed, 'clock')}` : undefined,
     !isRunning && run.durationMs !== undefined ? `耗时 ${formatDuration(run.durationMs, 'clock')}` : undefined,
     dateTime(run.createdAt, 'fixed'),
+    alert?.kind === 'info' && alert.label,
   ].filter(Boolean) as string[]
   const timeTooltip = `开始于 ${dateTime(run.createdAt, 'fixed')}${liveAttempt?.endedAt ? ` · 结束于 ${dateTime(liveAttempt.endedAt, 'fixed')}` : ''}`
-  const alert = runAlert({ run, attempt: current, actionError })
   const title = run.continuation ? conversation?.title ?? run.title : run.title
   const titleId = run.continuation ? conversation?.id : id
   const canRename = !!titleId && !projectArchived && !iterationArchived
@@ -362,13 +399,16 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
         {executionState === 'running' && <RunBorderRibbon panelRef={executionPanel} />}
         <section className="panel event-panel" data-execution-state={executionState} ref={executionPanel}>
           <div className="panel-header"><div className="run-exec-summary">
-          <h2>{stageHeading}</h2>
-          {metaParts.length > 0 && <span className="run-exec-meta" title={timeTooltip}>{metaParts.join(' · ')}</span>}
+          <div className="run-exec-title">
+            <h2>{stageHeading}</h2>
+            {stage.engine && current?.sessionId && <SessionIdCopy key={current.sessionId} id={current.sessionId} api={isApiExecutor(stage.engine)} />}
+          </div>
           <div className="run-exec-status">
             <Status status={status} announce />
             {sessionWait && <SessionWaitControl deadlineAt={sessionWait.deadlineAt} disabled={busy}
               reset={() => void action('reset-session-wait', { requestId: sessionWait.requestId })} />}
           </div>
+          {metaParts.length > 0 && <span className="run-exec-meta" title={`${metaParts.join(' · ')}\n${timeTooltip}`}>{metaParts.join(' · ')}</span>}
           <RunAlertBanner alert={alert} />
         </div><div className="action-row">
           {actionable && needsReply && <button className="button" type="button" onClick={() => {

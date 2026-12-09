@@ -117,14 +117,21 @@
 }
 .run-exec-summary {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 4px 9px;
   min-width: 0;
   flex: 1;
 }
 .event-panel .panel-header h2 { font-size: 15px; white-space: nowrap; }
-.run-exec-meta { min-width: 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.run-exec-title { display: inline-flex; flex: none; align-items: flex-end; }
+.run-session-id { display: inline-flex; align-items: flex-end; gap: 3px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 12px; line-height: 1; }
+.run-session-id > svg { margin-block-end: 1.5px; }
+.run-session-id:hover { color: var(--brand-ink); }
+.run-session-feedback { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.run-exec-meta { min-width: 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) {
+  .run-exec-summary { flex-basis: 100%; flex-wrap: wrap; }
+}
 .run-exec-status { display: inline-flex; flex: none; align-items: center; gap: 6px; }
 .run-exec-status .run-session-wait {
   gap: 5px;
