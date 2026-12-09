@@ -62,7 +62,7 @@
 .run-detail .run-layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
 .run-detail .run-stages { align-self: start; max-height: 100%; overflow: auto; }
 
-.run-output-column { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.run-output-column { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; }
 .run-stages { padding: 6px; }
 .run-stages .panel-header { padding: 12px 13px; }
 .run-stages .panel-header p {
@@ -96,8 +96,8 @@
 
 .event-panel { display: flex; flex: 1; flex-direction: column; min-height: 240px; }
 .run-border-ribbon {
-  position: absolute; z-index: 1; inset: auto -5px -5px; display: block;
-  width: calc(100% + 10px); height: 11px; pointer-events: none; filter: blur(.65px);
+  position: absolute; z-index: 1; inset: -4px; display: block;
+  width: calc(100% + 8px); height: calc(100% + 8px); pointer-events: none; filter: blur(.45px);
 }
 .event-panel[data-execution-state='failed'] { border-color: #f04452; }
 .event-panel[data-execution-state='succeeded'] { border-color: #12a756; }
@@ -105,10 +105,84 @@
 :root[data-theme='dark'] .event-panel[data-execution-state='succeeded'] { border-color: #46e685; }
 
 .event-panel > :not(.output-viewport) { flex-shrink: 0; }
-.run-guidance { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
-.run-guidance select { flex: none; width: auto; max-width: 45%; }
-.run-guidance input { flex: 1; width: 0; min-width: 0; }
-.run-guidance .button { flex: none; width: 36px; min-height: 36px; padding: 0; }
+.run-followup-queue {
+  flex: none;
+  max-height: 140px;
+  overflow: auto;
+  padding-inline: 8px;
+  margin-block-end: -8px;
+}
+.run-followup-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.run-followup-row + .run-followup-row { border-top: 1px solid var(--line-soft); }
+.run-followup-row p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.run-guidance {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.run-guidance:focus-within { border-color: var(--line-strong); }
+.run-guidance input[type=text] {
+  width: 100%;
+  min-height: 36px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.run-guidance input[type=text]:focus { box-shadow: none; }
+.run-guidance input[type=text]:focus-visible { background: var(--surface-inset); }
+.run-guidance-control { position: relative; }
+.run-guidance-action {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--brand-ink);
+  background: var(--brand-tint);
+}
+.run-guidance-action:hover:not(:disabled) { background: var(--brand-tint-2); }
+.run-guidance-action:disabled { color: var(--muted); background: transparent; pointer-events: none; }
+.run-guidance-tooltip {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 0;
+  bottom: calc(100% + 6px);
+  width: max-content;
+  max-width: min(240px, 65vw);
+  padding: 6px 9px;
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  pointer-events: none;
+}
+.run-guidance-tooltip small { display: block; color: var(--muted); }
+.run-guidance-control:hover .run-guidance-tooltip,
+.run-guidance:not(:has(.run-guidance-control:hover)) .run-guidance-control:has(:focus-visible) .run-guidance-tooltip { display: block; }
+@media (max-width: 520px) {
+  .run-guidance input[type=text] { font-size: 16px; }
+}
 .event-panel .panel-header {
   flex-wrap: wrap;
   gap: 8px 12px;

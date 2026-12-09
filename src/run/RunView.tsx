@@ -18,7 +18,6 @@ import { HandoffExportButton } from './HandoffExport.tsx'
 import { OutputReader } from './OutputReader.tsx'
 import { RawEvents } from './RawEvents.tsx'
 import { RunAlertBanner } from './RunAlert.tsx'
-import { RunBorderRibbon } from './RunBorderRibbon.tsx'
 import { RunContext } from './RunContext.tsx'
 import type { PromptTemplateTrial } from '../../shared/prompt-templates.ts'
 import { ExtractExperience } from './RunExperiences.tsx'
@@ -103,7 +102,6 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const [attemptOverride, setAttemptOverride] = useState<number | null>(null)
   const [tab, setTab] = useState<'overview' | 'timeline' | 'context' | 'files' | 'tools' | 'test' | 'native' | null>(null)
   const [defaultTab, setDefaultTab] = useState<'overview' | 'timeline' | 'context'>()
-  const executionPanel = useRef<HTMLElement>(null)
   const [actionError, setActionError] = useState('')
   const [busyAction, setBusyAction] = useState('')
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
@@ -194,11 +192,14 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const stageIndex = stageOverride ?? run?.stageIndex ?? 0
   const attempt = attemptOverride ?? (run?.status === 'queued' && stageIndex === run.stageIndex ? 0 : run?.attempts[stageIndex]?.length ?? 0)
   const stageLog = log?.logs.get(stageLogKey(stageIndex, attempt))
+  const latestTurn = stageLog?.latestTurn
+  const latestTurnSeq = latestTurn?.name === 'started' ? latestTurn.seq : Number(details(latestTurn?.data).turn) || undefined
   const scopedTurn = overviewTurn?.stage === stageIndex && overviewTurn.attempt === attempt ? overviewTurn : undefined
   const hasOtherTurns = scopedTurn && branch?.turns.some(turn => turn.runId === id && turn.stage === stageIndex
     && turn.attempt === attempt && turn.id !== scopedTurn.id)
-  const selectedTurnSeq = scopedTurn?.seq && !scopedTurn.legacy && (selectedTurn || (!executionFocus && hasOtherTurns))
-    ? scopedTurn.seq : undefined
+  const recordedTurnSeq = scopedTurn?.legacy ? undefined : scopedTurn?.seq
+  const followLatestTurn = !executionFocus && (hasOtherTurns || (recordedTurnSeq && latestTurnSeq !== undefined && recordedTurnSeq < latestTurnSeq))
+  const selectedTurnSeq = focusTurn ? recordedTurnSeq : followLatestTurn ? latestTurnSeq ?? recordedTurnSeq : undefined
   const selectedLog = selectedTurnSeq === undefined ? stageLog : log?.logs.get(turnLogKey(selectedTurnSeq))
   const frames = selectedLog?.frames ?? emptyFrames
   const toolFrames = useMemo(() => frames.filter(frame => frame.kind === 'agent_item' || frame.kind === 'test_output'), [frames])
@@ -254,10 +255,8 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const activeTab = visibleTabs.some(([key]) => key === preferredTab) ? preferredTab : 'timeline'
   const liveStage = run.stages[run.stageIndex]
   const liveAttempt = status === 'queued' ? undefined : run.attempts[run.stageIndex]?.at(-1)
-  const latestTurn = stageLog?.latestTurn
-  const latestTurnSeq = latestTurn?.name === 'started' ? latestTurn.seq : Number(details(latestTurn?.data).turn)
   const activity = status === 'running' && liveAttempt?.status === 'running' && stageIndex === run.stageIndex
-    && attempt === liveAttempt.number && (selectedTurnSeq === undefined || (latestTurn?.name === 'started' && selectedTurnSeq === latestTurn.seq))
+    && attempt === liveAttempt.number && (!focusTurn || (latestTurn?.name === 'started' && selectedTurnSeq === latestTurn.seq))
     ? (connected && stageLog?.activity) || 'executing' : undefined
   const guidanceTarget = liveAttempt?.sessionId && (!focusTurn || scopedTurn?.seq === latestTurnSeq)
     && stageIndex === run.stageIndex && attempt === liveAttempt.number
@@ -265,7 +264,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const activeTurn = guidanceTarget && actionable && latestTurn?.name === 'started' ? latestTurn.seq : undefined
   const nextGuidanceAvailable = actionable && (status === 'waiting_stage' || activeTurn !== undefined)
   const currentGuidanceUnavailable = !activeTurn ? '当前没有执行中的轮次。'
-    : !liveStage.engine || isApiExecutor(liveStage.engine) || !engineCapabilities(liveStage.engine.provider).steer ? '当前执行器不支持追加到本轮。可切换为「下一轮处理」。' : undefined
+    : !liveStage.engine || isApiExecutor(liveStage.engine) || !engineCapabilities(liveStage.engine.provider).steer ? '当前执行器不支持追加到本轮，可使用「下一轮处理」。' : undefined
   const executionState = acceptanceFailed ? 'failed' : status
   const pending = run.pending.find(item => item.id === pendingId) ?? run.pending[0]
   const hasInteractions = status === 'waiting_stage' || !!pending
@@ -399,8 +398,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
         })}
       </aside>}
       <div className="run-output-column">
-        {executionState === 'running' && <RunBorderRibbon panelRef={executionPanel} />}
-        <section className="panel event-panel" data-execution-state={executionState} ref={executionPanel}>
+        <section className="panel event-panel" data-execution-state={executionState}>
           <div className="panel-header"><div className="run-exec-summary">
           <div className="run-exec-title">
             <h2>{stageHeading}</h2>
@@ -461,12 +459,31 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
             </div> : <Empty icon={FlaskConical} title="暂无测试结果">测试命令结束后会在这里记录结果。</Empty>)}
             {activeTab === 'native' && <RawLog chunk={selectedLog?.raw} />}
           </OutputReader>
-          {guidanceTarget && <GuidanceComposer key={`${stageIndex}:${attempt}`} currentUnavailable={currentGuidanceUnavailable}
-            nextAvailable={nextGuidanceAvailable} waitingForGate={status === 'waiting_stage'} available={actionable} disabled={busy || !actionable}
-            submitting={busyAction === 'followup'} onSend={async (text, delivery, onError) => !!await action('followup', {
-              text, delivery, target: { ...guidanceTarget, turn: delivery === 'current' ? activeTurn : undefined },
-            }, onError)} />}
         </section>
+        {guidanceTarget && <GuidanceComposer key={`${stageIndex}:${attempt}`} currentUnavailable={currentGuidanceUnavailable}
+            nextAvailable={nextGuidanceAvailable} waitingForGate={status === 'waiting_stage'} available={actionable} disabled={busy || !actionable}
+            running={status === 'running'} submitting={busyAction === 'followup'} queuedFollowups={run.queuedFollowups}
+            onRevoke={async (id, onError) => !!await action('revoke-followup', { id }, onError)}
+            onSend={async (text, delivery, onError) => {
+              const from = window.location.hash
+              const updated = await action('followup', {
+                text, delivery, target: { ...guidanceTarget, turn: delivery === 'current' ? activeTurn : undefined },
+              }, onError)
+              if (!updated) return false
+              if (delivery === 'next') {
+                setStageOverride(null)
+                setAttemptOverride(null)
+                setTab('timeline')
+                if (focusTurn && window.location.hash === from) {
+                  const [path, query] = from.split('?')
+                  const params = new URLSearchParams(query)
+                  params.delete('turn')
+                  params.set('execution', 'timeline')
+                  window.location.hash = `${path}?${params}`
+                }
+              }
+              return true
+            }} />}
       </div>
     </div>
   </div>

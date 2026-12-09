@@ -5,7 +5,7 @@ import type { PromptTemplateSnapshot, PromptTemplateTrial } from '../../shared/p
 import { realpath } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
-import type { Attempt, ContextDifference, ContextSnapshot, Dispatch, FileChange, FileChangePreview, Run, RunFollowupDelivery, RunStatus, StageSnapshot } from '../../shared/contracts.ts'
+import type { Attempt, ContextDifference, ContextSnapshot, Dispatch, FileChange, FileChangePreview, QueuedRunFollowup, Run, RunFollowupDelivery, RunStatus, StageSnapshot } from '../../shared/contracts.ts'
 import { defaultTaskTitle } from '../../shared/context.ts'
 import { handoffRetrySource } from '../../shared/continuations.ts'
 import { sharing, usesProjectFiles } from '../../shared/task-context.ts'
@@ -35,7 +35,7 @@ import { contextDifference as storeContextDifference, contextSnapshot, latestCon
 import { effectiveApiRun, preparePrompts, readRunContext } from './workflow-context.ts'
 import { hasLocalExperienceContext } from '../project-experiences.ts'
 
-type Followup = { text: string; seq: number; delivered: Promise<boolean> }
+type Followup = QueuedRunFollowup | { text: string; seq: number; delivered: Promise<boolean> }
 type Control = {
   steering?: Set<Promise<void>>
   run: Run; abort: AbortController; followups: Followup[]; agent?: EngineSession | ModelApiSession; command?: CommandProcess
@@ -337,6 +337,7 @@ export class Workflow {
     run.durationMs = this.runDuration(run)
     run.error = error
     run.pending = []
+    run.queuedFollowups = undefined
     if (run.sessionWait) run.sessionWait = null
     const attempt = run.attempts[run.stageIndex]?.at(-1)
     if (attempt?.status === 'running') Object.assign(attempt, { status, endedAt: time(), error })
@@ -620,15 +621,40 @@ export class Workflow {
     }
   }
 
+  private saveFollowups(control: Control, followups: Followup[]) {
+    const previous = control.run.queuedFollowups
+    const queued = followups.filter((item): item is QueuedRunFollowup => 'id' in item)
+    control.run.queuedFollowups = queued.length ? queued : undefined
+    try { this.save(control.run) }
+    catch (error) { control.run.queuedFollowups = previous; throw error }
+    control.followups = followups
+  }
+
+  private recordFollowupInput(run: Run, attempt: Attempt, text: string) {
+    const seq = this.store.append(run, 'input', '补充消息', { text }).seq
+    attempt.historyChars = (attempt.historyChars ?? 0) + text.length
+    return seq
+  }
+
   private async drainFollowups(control: Control, output: string) {
     while (control.followups.length) {
       control.abort.signal.throwIfAborted()
-      const followup = control.followups.shift()!
-      if (await followup.delivered) continue
-      control.abort.signal.throwIfAborted()
-      this.store.append(control.run, 'system', '已发送补充消息', { text: '同一会话的新轮次' })
-      const attempt = control.run.attempts[control.run.stageIndex].at(-1)!
-      const result = await this.promptTurn(control, attempt, followup.text, followup.text, followup.seq)
+      const [followup] = control.followups
+      const { run } = control
+      const attempt = run.attempts[run.stageIndex].at(-1)!
+      let seq: number
+      if ('id' in followup) {
+        // The queued entry is claimed and sent without yielding to a revoke request.
+        this.saveFollowups(control, control.followups.slice(1))
+        seq = this.recordFollowupInput(run, attempt, followup.text)
+      } else {
+        control.followups.shift()
+        if (await followup.delivered) continue
+        control.abort.signal.throwIfAborted()
+        seq = followup.seq
+      }
+      this.store.append(run, 'system', '已发送补充消息', { text: '同一会话的新轮次' })
+      const result = await this.promptTurn(control, attempt, followup.text, followup.text, seq)
       if (result) output = result
     }
     return output
@@ -676,11 +702,11 @@ export class Workflow {
     if (target && (target.stageIndex !== control.run.stageIndex || target.attempt !== attempt.number)) {
       throw new HttpError(409, '执行阶段或尝试已切换，请核对后重新发送')
     }
-    const turn = control.turn
-    const recordInput = () => {
-      attempt.historyChars = (attempt.historyChars ?? 0) + text.length
-      return this.store.append(control.run, 'input', '补充消息', { text }).seq
+    if (delivery === 'next' && !control.gate) {
+      this.saveFollowups(control, [...control.followups, { id: randomUUID(), text }])
+      return
     }
+    const turn = control.turn
     const recordSteer = (seq: number) => {
       this.store.append(control.run, 'system', '已发送补充消息', { text: '追加到当前轮次' })
       this.store.append(control.run, 'turn', 'supplement', { turn, followup: seq, text })
@@ -693,19 +719,29 @@ export class Workflow {
         throw new HttpError(409, `未能确认当前轮已收到指令 · ${errorMessage(error)}`)
       }).then(sent => {
         if (!sent) throw new HttpError(409, '当前轮已结束或无法接收追加指令')
-        recordSteer(recordInput())
+        recordSteer(this.recordFollowupInput(control.run, attempt, text))
       })
       steering.add(pending)
       try { await pending } finally { steering.delete(pending) }
       return
     }
-    const seq = recordInput()
+    const seq = this.recordFollowupInput(control.run, attempt, text)
     const delivered = delivery === undefined && agent.canSteer ? agent.steer(text).then(sent => {
       if (sent) recordSteer(seq)
       return sent
     }).catch(() => false) : Promise.resolve(false)
     control.followups.push({ text, seq, delivered })
     if (control.gate) this.releaseGate(control, 'followup')
+  }
+
+  revokeFollowup(id: string, followupId: string) {
+    const control = this.active.get(id)
+    if (!control || control.abort.signal.aborted || !runningStatuses.has(control.run.status)) {
+      throw new HttpError(409, '这条消息已不在等待队列中')
+    }
+    const followups = control.followups.filter(item => !('id' in item && item.id === followupId))
+    if (followups.length === control.followups.length) throw new HttpError(409, '这条消息已开始执行，或已从队列移除')
+    this.saveFollowups(control, followups)
   }
 
   answer(id: string, requestId: string, response: JsonObject) {
@@ -742,6 +778,7 @@ export class Workflow {
   private stopControl(control: Control) {
     if (control.abort.signal.aborted || terminalStatuses.has(control.run.status)) return
     if (control.run.sessionWait) control.run.sessionWait = null
+    control.run.queuedFollowups = undefined
     this.save(control.run, 'stopping')
     control.abort.abort()
     control.command?.stop()

@@ -494,6 +494,7 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       else if (action === 'rename') workflow.rename(id, runTitleSchema.parse(body).title)
       else if (action === 'archive' || action === 'unarchive') workflow.setArchived(id, action === 'archive')
       else if (action === 'approval') workflow.updateApproval(id, z.enum(approvalModes).optional().parse(body.mode))
+      else if (action === 'revoke-followup') workflow.revokeFollowup(id, z.uuid().parse(body.id))
       else if (action === 'followup') {
         const { text, target, delivery } = runFollowupSchema.parse(body)
         await workflow.followup(id, text, target, delivery)

@@ -44,6 +44,7 @@ export type Dispatch = z.infer<typeof dispatchSchema>
 
 export const runFollowupMaxLength = 100_000
 export type RunFollowupDelivery = 'current' | 'next'
+export type QueuedRunFollowup = { id: string; text: string }
 
 export type RunStatus = 'saved' | 'queued' | 'running' | 'waiting_input' | 'waiting_approval' | 'waiting_stage'
   | 'stopping' | 'succeeded' | 'failed' | 'stopped' | 'interrupted'
@@ -95,6 +96,7 @@ export type Run = {
   stages: StageSnapshot[]; resources: Resource[]; accounts: Account[]
   continuation?: NonNullable<Dispatch['continuation']> & { parentTitle: string }
   status: RunStatus; stageIndex: number; attempts: Attempt[][]; pending: Interaction[]
+  queuedFollowups?: QueuedRunFollowup[]
   started?: boolean
   promptTemplates?: PromptTemplateSnapshot
   nextPromptTrial?: PromptTemplateSnapshot
@@ -167,7 +169,7 @@ export const statusLabels: Record<RunStatus, string> = {
   stopped: '已停止', interrupted: '已中断',
 }
 
-export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs' | 'continuation' | 'sessionWait'> & {
+export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs' | 'continuation' | 'sessionWait' | 'queuedFollowups'> & {
   error?: string | null; archivedAt?: string | null; context?: ContextSnapshot & Pick<Run, 'savedContext'>
   task?: Pick<Run, 'title' | 'hasCustomTitle' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded' | 'extraResourceIds' | 'workspaceDirectory' | 'dueDate'>
 }
