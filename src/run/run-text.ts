@@ -1,11 +1,37 @@
-import type { RunEvent } from '../../shared/contracts.ts'
+import type { RunEvent, RunState } from '../../shared/contracts.ts'
 
 export type RecordData = Record<string, unknown>
 export const details = (value: unknown): RecordData => value && typeof value === 'object' ? value as RecordData : {}
 export const textOf = (value: unknown) => typeof value === 'string' ? value : ''
 export const readable = (value: string) => value.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
 
-export type Frame = { id: number; kind: RunEvent['kind']; title: string; data: RecordData; text?: string }
+export type Frame = { id: number; kind: RunEvent['kind'] | 'cursor_plan'; title: string; data: RecordData; text?: string; occurrences?: number }
+
+export function cursorPlanApproval(event: RunEvent, seen?: ReadonlySet<string>) {
+  if (event.kind !== 'state') return undefined
+  // Cursor plan approvals have these decision IDs even in older stored snapshots.
+  return (event.data as RunState).pending?.find(item => item.type === 'approval' && !seen?.has(item.id) && item.detail?.trim()
+    && item.choices?.length === 2 && item.choices.some(choice => choice.id === 'accepted')
+    && item.choices.some(choice => choice.id === 'rejected'))
+}
+
+export function transcriptMessages(frames: Frame[]) {
+  const firstByMessage = new Map<string, number>()
+  const grouped: Frame[] = []
+  for (const frame of frames) {
+    if (frame.kind === 'agent_item' || frame.kind === 'test_output') continue
+    const key = JSON.stringify([frame.kind, frame.title, frame.text ?? '', frame.kind === 'test_result' ? frame.data.code : undefined])
+    const firstIndex = firstByMessage.get(key)
+    if (firstIndex === undefined) {
+      firstByMessage.set(key, grouped.length)
+      grouped.push(frame)
+    } else {
+      const first = grouped[firstIndex]
+      grouped[firstIndex] = { ...first, occurrences: (first.occurrences ?? 1) + 1 }
+    }
+  }
+  return grouped
+}
 
 const ignoredAcpUpdates = new Set([
   'available_commands_update', 'current_mode_update', 'config_option_update',
@@ -38,6 +64,7 @@ export function createTimeline() {
   const messages = new Map<unknown, Frame>()
   const tools = new Map<unknown, Frame>()
   const snapshots = new Map<string, Frame>()
+  const planApprovals = new Set<string>()
   let lastTurnSeq = -Infinity
   const copies = new WeakMap<Frame, Frame>()
   let snapshot: Frame[] = []
@@ -57,8 +84,17 @@ export function createTimeline() {
   }
 
   function append(event: RunEvent) {
+    if (event.kind === 'state') {
+      const plan = cursorPlanApproval(event, planApprovals)
+      if (plan) {
+        planApprovals.add(plan.id)
+        push({ id: event.seq, kind: 'cursor_plan', title: plan.title, text: plan.detail, data: {} })
+      }
+      return
+    }
     if (event.kind === 'turn') {
       if (event.name === 'started' || event.name === 'finished') lastTurnSeq = event.seq
+      if (event.name === 'started') planApprovals.clear()
       return
     }
     const data = details(event.data)

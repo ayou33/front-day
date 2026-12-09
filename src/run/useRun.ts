@@ -5,6 +5,7 @@ import { request } from '../api.ts'
 import { message } from '../components/ui.tsx'
 import { createRunLog } from './run-log.ts'
 import type { RunLog } from './run-log.ts'
+import { cursorPlanApproval } from './run-text.ts'
 
 function isCurrent(next: Pick<Run, 'revision' | 'updatedAt'>, current: RunRecord) {
   if (next.revision !== undefined || current.revision !== undefined) return (next.revision ?? 0) >= (current.revision ?? 0)
@@ -37,7 +38,7 @@ export function useRun(id: string) {
           apiFiles: task.apiFiles, apiExcluded: task.apiExcluded, extraResourceIds: task.extraResourceIds, workspaceDirectory: task.workspaceDirectory }
         return { ...latest, ...context, ...updatedTask, ...status, error: error ?? undefined, approvalMode: state.approvalMode, archivedAt: undefined }
       }, current))
-      if (next.some(event => event.kind !== 'state')) setLog(runLog.append(next))
+      if (next.some(event => event.kind !== 'state' || cursorPlanApproval(event))) setLog(runLog.append(next))
     }
     void request<RunRecord>(`/runs/${id}`).then(result => {
       if (disposed) return

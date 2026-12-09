@@ -27,7 +27,7 @@ import { Transcript } from './Transcript.tsx'
 import { continuationLabels, handoffRetrySource, splitHandoff } from '../../shared/continuations.ts'
 import { useElapsed } from './useElapsed.ts'
 import { runAlert } from './run-alert.ts'
-import { details, textOf } from './run-text.ts'
+import { details, textOf, transcriptMessages } from './run-text.ts'
 import type { Frame, RecordData } from './run-text.ts'
 import { useRun } from './useRun.ts'
 import { rawLogEvents, stageLogKey, turnLogKey } from './run-log.ts'
@@ -203,7 +203,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const selectedLog = selectedTurnSeq === undefined ? stageLog : log?.logs.get(turnLogKey(selectedTurnSeq))
   const frames = selectedLog?.frames ?? emptyFrames
   const toolFrames = useMemo(() => frames.filter(frame => frame.kind === 'agent_item' || frame.kind === 'test_output'), [frames])
-  const messageFrames = useMemo(() => frames.filter(frame => frame.kind !== 'agent_item' && frame.kind !== 'test_output'), [frames])
+  const messageFrames = useMemo(() => transcriptMessages(frames), [frames])
   const elapsed = useElapsed(run)
 
   async function action(action: string, body: RecordData = {}, onError: (error: string) => void = setActionError, targetId = id) {
@@ -440,7 +440,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
               <RunOverview run={run} onInspect={inspect} />
             </section>}
             {activeTab === 'timeline' && (messageFrames.length || activity
-              ? <Transcript frames={messageFrames} activity={activity} />
+              ? <Transcript frames={messageFrames} activity={activity} compact />
               : <Empty icon={Activity} title="暂无执行消息">开始执行后将在这里显示进度。</Empty>)}
             {activeTab === 'context' && <RunContext run={run} stageIndex={stageIndex} sentPrompt={sentPrompt} handoff={current?.handoff ?? (savedOutput ? splitHandoff(savedOutput).handoff : undefined)} historical={historical} optimizer={optimizer}
               onSaved={accept} difference={difference} catalog={catalog} experiences={current?.projectExperiences} promptAttempt={current}

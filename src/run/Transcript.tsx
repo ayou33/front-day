@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Activity, Braces, FlaskConical, Send, Terminal } from 'lucide-react'
+import { Activity, Bot, ClipboardList, FlaskConical, Send, Terminal } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { splitHandoff } from '../../shared/continuations.ts'
@@ -196,15 +196,27 @@ export function AgentResult({ text, handoff }: { text: string; handoff?: Handoff
 
 const activityLabels: Record<RunActivity, string> = { thinking: '正在思考', output: '正在输出', executing: '正在执行' }
 
-export function Transcript({ frames, expandSignal, activity }: { frames: Frame[]; expandSignal?: ExpandSignal; activity?: RunActivity }) {
-  return <div className="transcript">{frames.map(frame => {
-    if (frame.kind === 'agent_text') return frame.text && <div className="message-card" key={frame.id}><div className="message-label"><Braces size={15} />Agent</div>
-      <AgentResult text={frame.text} /></div>
+export function Transcript({ frames, expandSignal, activity, compact }: { frames: Frame[]; expandSignal?: ExpandSignal; activity?: RunActivity; compact?: boolean }) {
+  return <div className={compact ? 'transcript transcript--compact' : 'transcript'}>{frames.map(frame => {
+    const count = frame.occurrences && <span className="message-count" title={`共出现 ${frame.occurrences} 次`}>x{frame.occurrences}</span>
+    if (frame.kind === 'cursor_plan' && frame.text) return <details className="event-item transcript-entry transcript-plan" key={frame.id}>
+      <summary><ClipboardList size={14} /><strong>Cursor 方案</strong><span>{frame.title}</span>{count}</summary>
+      <MessageText text={frame.text} />
+    </details>
+    if (frame.kind === 'agent_text') return frame.text && <div className="message-card" key={frame.id}>
+      <span className="message-agent-icon" role="img" aria-label="Agent" title="Agent"><Bot size={14} aria-hidden="true" /></span>
+      <AgentResult text={frame.text} />{count}
+    </div>
     if (frame.kind === 'agent_item') return <AgentItem key={frame.id} frame={frame} expandSignal={expandSignal} />
     if (frame.kind === 'test_output') return <div className="output-card" key={frame.id}><span>{frame.title}</span><pre className="console">{readable(frame.text ?? '')}</pre></div>
-    if (frame.kind === 'test_result') return <div className="system-event" key={frame.id}><FlaskConical size={15} /><strong>测试结果</strong><span>{frame.data.code === 0 ? '通过' : '未通过'} · 退出码 {String(frame.data.code ?? '—')}</span></div>
-    if (frame.kind === 'input') return <details className="event-item" key={frame.id}><summary><Send size={15} /><strong>{frame.title}</strong></summary><pre>{frame.text}</pre></details>
-    return <div className="system-event" key={frame.id}><Activity size={15} /><strong>{frame.title}</strong><span>{frame.text}</span></div>
+    if (frame.kind === 'test_result') return <div className="system-event transcript-test-result" key={frame.id}>
+      <FlaskConical size={14} /><strong>测试结果</strong><span className={frame.data.code === 0 ? 'test-passed' : 'test-failed'}>{frame.data.code === 0 ? '通过' : '未通过'}</span>
+      <span>退出码 {String(frame.data.code ?? '—')}</span>{count}
+    </div>
+    if (frame.kind === 'input') return <details className="event-item transcript-entry transcript-input" key={frame.id}>
+      <summary><Send size={14} /><strong>{frame.title}</strong>{count}</summary><pre>{frame.text}</pre>
+    </details>
+    return <div className="system-event" key={frame.id}><Activity size={14} /><strong>{frame.title}</strong><span>{frame.text}</span>{count}</div>
   })}
     {activity && <div className="transcript-activity" role="status"><ThreeBodyIcon />{activityLabels[activity]}</div>}
   </div>

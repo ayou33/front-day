@@ -1,5 +1,5 @@
 import type { RunEvent } from '../../shared/contracts.ts'
-import { createTimeline, details, textOf } from './run-text.ts'
+import { createTimeline, cursorPlanApproval, details, textOf } from './run-text.ts'
 
 type RawChunk = { previous?: RawChunk; events: RunEvent[] }
 const makeBucket = () => ({ timeline: createTimeline(), raw: undefined as RawChunk | undefined })
@@ -41,7 +41,7 @@ export function createRunLog() {
       else bucket.timeline.append(event)
     }
     for (const event of events) {
-      if (event.kind === 'state') continue
+      if (event.kind === 'state' && !cursorPlanApproval(event)) continue
       const key = stageLogKey(event.stageIndex, event.attempt)
       let stage = stages.get(key)
       if (!stage) {
