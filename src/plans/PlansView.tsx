@@ -349,13 +349,23 @@ function IterationPlanDialog({ iteration, close, onReport }: { iteration: Iterat
   }, [iteration.projectId, iteration.id])
   const href = `#/projects/${encodeURIComponent(iteration.projectId)}/iterations/${encodeURIComponent(iteration.id)}`
   return <Dialog title={iteration.name} note={iteration.schedule ? `${iteration.schedule.startDate} 至 ${iteration.schedule.endDate}` : undefined} onClose={close}>
-    <div className="dialog-body">
-      <h3>最近关联任务</h3>
+    <div className="dialog-body plan-linked-tasks">
+      <div className="plan-linked-tasks-heading">
+        <h3 id="plan-linked-tasks-title">最近关联任务</h3>
+        {!!records?.length && <span className="caption">显示 {records.length} 项</span>}
+      </div>
       <ErrorLine text={error} />
-      {!records ? !error && <p className="caption" role="status">正在读取任务…</p> : !records.length ? <p className="caption">暂无关联任务。</p>
-        : <ul>{records.map(({ source, runs }) => {
+      {!records ? !error && <p className="caption plan-linked-tasks-placeholder" role="status">正在读取任务…</p>
+        : !records.length ? <p className="caption plan-linked-tasks-placeholder">暂无关联任务。</p>
+        : <ul className="plan-linked-task-list" role="list" aria-labelledby="plan-linked-tasks-title">{records.map(({ source, runs }) => {
           const latest = runs[0] ?? source
-          return <li key={source.id}><a href={`#/runs/${encodeURIComponent(latest.id)}`}>{source.title}</a> <Status status={latest.status} /></li>
+          return <li key={source.id}>
+            <a className="plan-linked-task-row" href={`#/runs/${encodeURIComponent(latest.id)}`}>
+              <span className="plan-linked-task-title">{source.title}</span>
+              <Status status={latest.status} />
+              <ChevronRight className="plan-linked-task-arrow" size={15} aria-hidden="true" />
+            </a>
+          </li>
         })}</ul>}
     </div>
     <div className="dialog-footer"><a className="button" href={href}>打开迭代</a>
