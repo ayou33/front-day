@@ -9,13 +9,14 @@ import { defaultPromptOptimizer } from '../../shared/prompt-optimizer.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { request } from '../api.ts'
 import { DirectoryPicker } from '../components/DirectoryPicker.tsx'
+import { StorageManagement } from './StorageManagement.tsx'
 import { applyTheme, watchSystemTheme } from './theme.ts'
 import { Check, ErrorLine, ExecutorOptions, Field, hasExecutor, message, SectionHeading, TaskTypeOptions } from '../components/ui.tsx'
 
 const themeIcons = { auto: Monitor, light: Sun, dark: Moon }
 
-export function PreferencesView({ preferences, catalog, refresh, onSave }: {
-  preferences: Preferences; catalog: Catalog; refresh: () => Promise<void>; onSave: (preferences: Preferences) => void
+export function PreferencesView({ preferences, catalog, refresh, onSave, taskRunning }: {
+  preferences: Preferences; catalog: Catalog; refresh: () => Promise<void>; onSave: (preferences: Preferences) => void; taskRunning: boolean
 }) {
   const [draft, setDraft] = useState<Preferences>(() => ({
     ...preferences, theme: preferences.theme ?? 'auto', sessionWaitSeconds: preferences.sessionWaitSeconds ?? defaultPreferences.sessionWaitSeconds,
@@ -62,7 +63,7 @@ export function PreferencesView({ preferences, catalog, refresh, onSave }: {
   }
 
   return <>
-    <SectionHeading title="配置" description="设置数据保存位置、外观和工作台的默认行为。" />
+    <SectionHeading title="设置" description="管理数据保存位置、外观和工作台的默认行为。" />
     <form className="stack" onSubmit={submit}>
       <section className="panel"><div className="panel-header"><div><h2>数据存储</h2><p>任务记录、日志、配置和本机账户保存在这里。</p></div></div>
         <div className="preference-fields">
@@ -73,6 +74,7 @@ export function PreferencesView({ preferences, catalog, refresh, onSave }: {
           {changingDirectory && <p className="caption">保存时会复制现有数据并启用新目录。旧目录保留备份。</p>}
         </div>
       </section>
+      <StorageManagement key={preferences.dataDirectory} disabled={busy} taskRunning={taskRunning} />
       <section className="panel"><div className="panel-header"><div><h2>外观</h2><p>选择工作台主题。跟随系统时会随操作系统自动切换，保存后保留。</p></div></div>
         <div className="preference-fields">
           <div className="theme-options" role="radiogroup" aria-label="主题">

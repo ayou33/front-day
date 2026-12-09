@@ -5,17 +5,21 @@ import { dirname, isAbsolute, relative } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { GoalImageContent } from '../../shared/goal-images.ts'
 import type { Attempt, Dispatch, FileChangePreview } from '../../shared/contracts.ts'
+import { terminalStatuses } from '../../shared/contracts.ts'
 import type { Account, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunStatus, RunSummary, ScheduledTask } from '../../shared/contracts.ts'
 import type { PlanDates } from '../../shared/plans.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { TaskNotification } from '../../shared/task-notifications.ts'
+import type { StorageCleanupKind } from '../../shared/storage-management.ts'
 import type { ModelApiConfig, ModelApiPurpose, PromptOptimizerSelection, PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { HttpError } from '../errors.ts'
 import { AccountSecrets } from '../secrets.ts'
 import { taskNotices } from '../run/notice-state.ts'
 import type { WorkspaceSettings } from '../workspace/sharing.ts'
+import { deleteOptionalStorage, storageUsage } from './maintenance.ts'
 import { conversationEventFilter, initializeStorage } from './migrations.ts'
 import { ModelApiSettings } from './model-apis.ts'
+import { packRunEvents, readEventPage, sessionUsageFilter } from './event-blocks.ts'
 import { parse } from './parse.ts'
 
 function accountBinding(account: Account) {
@@ -105,6 +109,27 @@ export class Store {
 
   hasQueuedRuns() {
     return !!this.db.prepare("SELECT 1 FROM run_summaries WHERE status = 'queued' AND archived = 0 LIMIT 1").get()
+  }
+
+  storageUsage() {
+    return storageUsage(this.db, this.filename)
+  }
+
+  get dataDirectory() {
+    return dirname(this.filename)
+  }
+
+  cleanStorage(kinds: StorageCleanupKind[]) {
+    this.flushOutput()
+    const deleted = this.transaction(() => deleteOptionalStorage(this.db, kinds))
+    return { deleted, usage: this.storageUsage() }
+  }
+
+  compactStorage() {
+    this.flushOutput()
+    this.db.exec('VACUUM')
+    const checkpointPending = Number(this.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()?.busy) === 1
+    return { usage: this.storageUsage(), checkpointPending }
   }
 
   transaction<T>(run: () => T): T {
@@ -559,6 +584,7 @@ export class Store {
         const insert = this.db.prepare('INSERT INTO run_file_previews (run_id, stage, attempt, path, json) VALUES (?, ?, ?, ?, ?)')
         for (const [path, preview] of previews) insert.run(run.id, run.stageIndex, attempt.number, path, JSON.stringify(preview))
       }
+      if (terminalStatuses.has(run.status)) packRunEvents(this.db, run.id)
       return { event, ...this.updateTaskNotices(run, event.at) }
     })
     if (attempt && previews) this.pendingFilePreviews.delete(attempt)
@@ -668,8 +694,7 @@ export class Store {
   }
 
   history(runId: string, after: number, limit = 500): RunEvent[] {
-    return this.db.prepare('SELECT seq, json FROM run_events WHERE run_id = ? AND seq > ? ORDER BY seq LIMIT ?')
-      .all(runId, after, limit).map(row => ({ ...parse<RunEvent>(row), seq: Number(row.seq) }))
+    return readEventPage(this.db, runId, after, limit)
   }
 
   conversationEvents(runId: string): RunEvent[] {
@@ -681,18 +706,17 @@ export class Store {
   *sessionUsageEvents(runId: string, stage: number, attempt: number) {
     const rows = this.db.prepare(`SELECT json FROM run_events WHERE run_id = ?
       AND json_extract(json, '$.stageIndex') = ? AND json_extract(json, '$.attempt') = ?
-      AND json_extract(json, '$.kind') = 'native'
-      AND (json_extract(json, '$.name') = 'thread/tokenUsage/updated'
-        OR (json_extract(json, '$.name') = 'session/update'
-          AND json_extract(json, '$.data.update.sessionUpdate') = 'usage_update'))
+      AND (${sessionUsageFilter})
       ORDER BY seq DESC`).iterate(runId, stage, attempt)
     for (const row of rows) yield parse<RunEvent>(row)
   }
 
   attemptHistorySize(runId: string, stage: number, attempt: number) {
-    const row = this.db.prepare(`SELECT COALESCE(SUM(length(json)), 0) AS size FROM run_events WHERE run_id = ?
+    const row = this.db.prepare(`SELECT COALESCE(SUM(length(json)), 0) + COALESCE((
+      SELECT chars FROM run_display_event_sizes WHERE run_id = ? AND stage = ? AND attempt = ?
+    ), 0) AS size FROM run_events WHERE run_id = ?
       AND json_extract(json, '$.stageIndex') = ? AND json_extract(json, '$.attempt') = ?
-      AND json_extract(json, '$.kind') IN ('input', 'agent_text', 'agent_item', 'test_output')`).get(runId, stage, attempt)
+      AND json_extract(json, '$.kind') IN ('input', 'agent_text', 'agent_item', 'test_output')`).get(runId, stage, attempt, runId, stage, attempt)
     return Number(row?.size ?? 0)
   }
 

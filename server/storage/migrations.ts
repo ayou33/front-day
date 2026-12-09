@@ -1,10 +1,12 @@
 import { engineGuides } from '../../shared/engines.ts'
 import type { Provider } from '../../shared/engines.ts'
 import { legacyIterationElements } from '../../shared/context.ts'
+import { terminalStatuses } from '../../shared/contracts.ts'
 import type { Iteration, IterationSnapshot, Run, RunEvent } from '../../shared/contracts.ts'
 import { isCursorExecutionError } from '../executors/local/output.ts'
 import { builtinTemplates, frontendDelivery, isLegacyBuiltinTemplate } from '../seed.ts'
 import type { Store } from './index.ts'
+import { packRunEvents } from './event-blocks.ts'
 import { parse } from './parse.ts'
 
 export const conversationEventFilter = `json_extract(json, '$.kind') = 'turn'
@@ -29,6 +31,18 @@ export function initializeStorage(store: Store) {
     CREATE TABLE IF NOT EXISTS run_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id), json TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS run_events_order ON run_events(run_id, seq);
     CREATE INDEX IF NOT EXISTS run_conversation_events ON run_events(run_id, seq) WHERE ${conversationEventFilter};
+    CREATE TABLE IF NOT EXISTS run_native_event_blocks (
+      run_id TEXT NOT NULL REFERENCES runs(id), last_seq INTEGER NOT NULL, payload BLOB NOT NULL,
+      PRIMARY KEY (run_id, last_seq)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS run_display_event_blocks (
+      run_id TEXT NOT NULL REFERENCES runs(id), last_seq INTEGER NOT NULL, payload BLOB NOT NULL,
+      PRIMARY KEY (run_id, last_seq)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS run_display_event_sizes (
+      run_id TEXT NOT NULL REFERENCES runs(id), stage INTEGER NOT NULL, attempt INTEGER NOT NULL, chars INTEGER NOT NULL,
+      PRIMARY KEY (run_id, stage, attempt)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS task_notices (
       id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id),
       notice_key TEXT NOT NULL, actionable INTEGER NOT NULL, json TEXT NOT NULL, UNIQUE(run_id, notice_key)
@@ -75,6 +89,9 @@ export function initializeStorage(store: Store) {
   migrateRunStart(store)
   migrateRunSummaries(store)
   migrateCursorExecutionErrors(store)
+  const statuses = JSON.stringify([...terminalStatuses])
+  const finished = store.db.prepare('SELECT id FROM run_summaries WHERE status IN (SELECT value FROM json_each(?))').all(statuses)
+  for (const { id } of finished) store.transaction(() => packRunEvents(store.db, String(id)))
 }
 
 function seedEngines(store: Store, version: string, providers: Provider[]) {

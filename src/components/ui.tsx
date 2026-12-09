@@ -96,9 +96,11 @@ export function ExecutorOptions({ catalog, purpose = 'execution' }: { catalog: C
   </>
 }
 
-export function Check({ checked, onChange, children, detail }: { checked: boolean; onChange: (value: boolean) => void; children: ReactNode; detail?: string }) {
+export function Check({ checked, onChange, children, detail, disabled }: {
+  checked: boolean; onChange: (value: boolean) => void; children: ReactNode; detail?: string; disabled?: boolean
+}) {
   const detailId = useId()
-  const checkbox = <label className="checkbox"><input type="checkbox" checked={checked} aria-describedby={detail ? detailId : undefined}
+  const checkbox = <label className="checkbox"><input type="checkbox" checked={checked} disabled={disabled} aria-describedby={detail ? detailId : undefined}
     onChange={event => onChange(event.target.checked)} />{children}</label>
   return detail ? <div className="field">{checkbox}<small id={detailId}>{detail}</small></div> : checkbox
 }

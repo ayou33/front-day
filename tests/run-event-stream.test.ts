@@ -109,3 +109,19 @@ test('历史和实时输出遵守背压，重连按 Last-Event-ID 续读并在�
   assert.equal(resumed.writableEnded, true)
   assert.equal(eventStreams.size, 0)
 })
+
+test('背压期间清理最后一条原始事件后，回放恢复到实时流', async t => {
+  const { store, run, append, open } = fixture()
+  const response = new Response()
+  t.after(() => { response.destroy(); store.close() })
+  response.stopAfter = 1
+  open(response)
+  await tick()
+  const removed = store.append(run, 'native', 'session/update', {})
+  assert.ok(store.cleanStorage(['native-events']).deleted)
+  response.emit('drain')
+  await tick()
+  const latest = append()
+  assert.equal(response.sent.at(-1), latest.seq)
+  assert.ok(!response.sent.includes(removed.seq))
+})

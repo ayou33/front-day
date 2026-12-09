@@ -102,7 +102,8 @@ export function events(req: IncomingMessage, res: ServerResponse, id: string, ur
       while (offset < batch.length) {
         if (!write(batch[offset++])) return
       }
-      const more = batch.length === batchSize || latest > last
+      // Optional historical events can be removed while this stream is paused.
+      const more = batch.length > 0 && (batch.length === batchSize || latest > last)
       batch = []
       offset = 0
       if (more) scheduleReplay()

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { isAbsolute } from 'node:path'
+import { isAbsolute, relative } from 'node:path'
 import { z } from 'zod'
 import { isApiExecutor, statusLabels } from '../../shared/contracts.ts'
 import type { Config, ConfigKind } from '../../shared/contracts.ts'
@@ -8,6 +8,7 @@ import { accountWriteSchema, agentGuideWriteSchema, agentPromptWriteSchema, conf
 import { localPlanDate, pastPlanDateError } from '../../shared/plans.ts'
 import { approvalModes } from '../../shared/engines.ts'
 import { modelApiId } from '../../shared/prompt-optimizer.ts'
+import { storageCleanupKinds } from '../../shared/storage-management.ts'
 import { experienceFeedbackSchema, experienceOriginSchema, experienceRuleSchema, experienceSettingsSchema, experienceUpdateSchema } from '../../shared/project-experience-schemas.ts'
 import { browseDirectories } from '../directories.ts'
 import { inspectEngine, localEngines } from '../executors/local/connections.ts'
@@ -43,10 +44,16 @@ export type ApiDeps = {
   experienceLearning?: ExperienceLearning
 }
 
+const storageAction = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('clean'), dataDirectory: z.string().min(1).max(4096),
+    kinds: z.array(z.enum(storageCleanupKinds)).min(1).max(storageCleanupKinds.length) }),
+  z.object({ action: z.literal('compact'), dataDirectory: z.string().min(1).max(4096) }),
+])
+
 function configuredOptimizer(store: Store, expectedExecutorId?: string): TextGenerator {
   const config = store.promptOptimizer()
   const executor = config.enabled ? store.getExecutor(config.executorId, 'optimization') : undefined
-  if (!executor) throw new HttpError(409, '请先在配置中启用提示词优化')
+  if (!executor) throw new HttpError(409, '请先在「设置」中启用提示词优化')
   if (expectedExecutorId && expectedExecutorId !== executor.id) throw new HttpError(409, '提示词优化执行器已变更，请刷新页面后重试')
   if (isApiExecutor(executor)) {
     const key = store.modelApiKey(executor.id)
@@ -61,6 +68,18 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
   const workflow = deps.workflow()
   const { automaticMcp, taskNotifications, eventStreams } = deps
   const [, section, id, action, requestId] = parts
+  if (section === 'storage' && parts.length === 2) {
+    if (req.method === 'GET') return send(res, store.storageUsage())
+    if (req.method === 'POST') {
+      const input = storageAction.parse(await json(req, 32_000))
+      if (!isAbsolute(input.dataDirectory) || relative(store.dataDirectory, input.dataDirectory)) {
+        throw new HttpError(409, '数据目录已切换，请刷新后重试')
+      }
+      if (input.action === 'clean') return send(res, store.cleanStorage(input.kinds))
+      if (workflow.hasWork() || store.hasActiveRuns()) throw new HttpError(409, '请等任务结束后再回收磁盘空间')
+      return send(res, store.compactStorage())
+    }
+  }
   if (section === 'plans' && id === 'tasks' && parts.length === 3 && req.method === 'GET') {
     return send(res, store.scheduledTasks(planDatesSchema.parse(Object.fromEntries(url.searchParams))))
   }

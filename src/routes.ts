@@ -8,7 +8,7 @@ export const pages = {
   settings: { label: '引擎与 API', icon: Cable },
   templates: { label: '流水线模板', icon: GitFork },
   accounts: { label: '资源账户', icon: KeyRound },
-  preferences: { label: '配置', icon: Settings },
+  preferences: { label: '设置', icon: Settings },
   help: { label: '帮助', icon: LifeBuoy },
 }
 export type Page = keyof typeof pages

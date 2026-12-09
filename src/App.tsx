@@ -136,7 +136,7 @@ export function App() {
           {route.page === 'settings' && <EnginesView catalog={catalog} refresh={refresh} />}
           {route.page === 'accounts' && <AccountsView key={preferences.dataDirectory} catalog={catalog} refresh={refresh} />}
           {route.page === 'preferences' && <PreferencesView preferences={preferences} catalog={catalog} refresh={refresh}
-            onSave={acceptPreferences} />}
+            onSave={acceptPreferences} taskRunning={running} />}
           {route.page === 'help' && <HelpView />}
         </PageBoundary>}
       </main>
