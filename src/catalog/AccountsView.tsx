@@ -20,6 +20,6 @@ export function AccountsView({ catalog, refresh }: { catalog: Catalog; refresh: 
         {!catalog.accounts.length && <Empty icon={ClipboardList} title="暂无 HTTP 账户">为需要认证的资源添加账户。</Empty>}
       </section>
     </div>
-    {accountEdit && <ResourceAccountEditor account={accountEdit} close={() => setAccountEdit(null)} onSaved={refresh} />}
+    {accountEdit && <ResourceAccountEditor account={accountEdit} close={() => setAccountEdit(null)} onSaved={() => refresh()} />}
   </>
 }

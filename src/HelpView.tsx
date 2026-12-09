@@ -505,6 +505,7 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
             <div><h2>资源账户</h2><p>集中管理读取受保护 URL 资料时使用的凭据。</p></div></div></div>
           <div className="help-body">
             <ul className="help-list">
+              <li>在「资源账户」选择「添加账户」或编辑已有账户。点击「保存账户」后，列表会刷新并显示保存后的账户。</li>
               <li>支持 Basic、Bearer 和自定义请求头；账户与 URL 的协议、主机和端口必须一致。</li>
               <li>凭据可以保存在本机（加密），也可以只填写环境变量名，执行时从启动终端读取。</li>
               <li>账户的「说明」会在读取绑定资料时一并交给 Agent，说明这个账户的用途。</li>
