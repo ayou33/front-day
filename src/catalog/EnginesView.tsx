@@ -5,6 +5,7 @@ import type { ApprovalMode } from '../../shared/engines.ts'
 import type { Engine, EngineAvailability, EngineHealth } from '../../shared/contracts.ts'
 import { request } from '../api.ts'
 import { ApprovalOptions, DisclosureSummary, Empty, ExternalLink, Field, SectionHeading, engineChoices, message } from '../components/ui.tsx'
+import { CopyButton } from '../components/CopyButton.tsx'
 import { ModelApisPanel } from './ModelApisPanel.tsx'
 import { Editor, ItemActions, blankEngine, modes, remove } from './common.tsx'
 import type { Props } from './common.tsx'
@@ -28,7 +29,7 @@ function engineStatus(check: EngineCheck | undefined): keyof typeof engineStatus
 function EngineCommand({ label, command, executable, codexHome }: {
   label: string; command: string; executable?: string | null; codexHome?: string
 }) {
-  const [copyStatus, setCopyStatus] = useState('')
+  const [copyError, setCopyError] = useState('')
   const args = command.slice(command.indexOf(' '))
   const powershell = /^[a-z]:[\\/]|^\\\\/i.test(executable ?? codexHome ?? '')
   const quote = (value: string) => "'" + value.replaceAll("'", powershell ? "''" : "'\\''") + "'"
@@ -36,13 +37,10 @@ function EngineCommand({ label, command, executable, codexHome }: {
   const profile = codexHome ? (powershell ? '$env:CODEX_HOME = ' + quote(codexHome) + '\n' : 'CODEX_HOME=' + quote(codexHome) + ' ') : ''
   const text = profile + invoke
 
-  async function copy() {
-    try { await navigator.clipboard.writeText(text); setCopyStatus('已复制') }
-    catch { setCopyStatus('请选择命令文本复制') }
-  }
-
-  return <div className="engine-command"><span>{label}</span><code>{text}</code><button type="button" className="button compact" onClick={() => { void copy() }}>复制命令</button>
-    {copyStatus && <span className="caption" role="status">{copyStatus}</span>}
+  return <div className="engine-command"><span>{label}</span><code>{text}</code>
+    <CopyButton className="button compact" label="复制命令" text={text} onStart={() => setCopyError('')}
+      onError={() => setCopyError('请选择命令文本复制')} />
+    {copyError && <span className="caption" role="status">{copyError}</span>}
   </div>
 }
 

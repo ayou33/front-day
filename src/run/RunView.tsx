@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, Check as CheckIcon, CircleCheck, CircleDashed, Copy, FlaskConical, Hourglass, MessageSquare, Pencil, Play, Radio, RotateCcw, Square, Terminal } from 'lucide-react'
+import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, CircleCheck, CircleDashed, FlaskConical, Hourglass, MessageSquare, Pencil, Play, RotateCcw, Square, Terminal } from 'lucide-react'
 import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { Catalog, ContextDifference, Conversation, Run, RunRecord } from '../../shared/contracts.ts'
@@ -9,6 +9,7 @@ import { read, request, runAction } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
 import { approvalLabels, engineCapabilities } from '../../shared/engines.ts'
 import { ApprovalOptions, Check, dateTime, Dialog, Empty, ErrorLine, Field, formatDuration, message, Status } from '../components/ui.tsx'
+import { CopyButton } from '../components/CopyButton.tsx'
 import { InteractionCard } from './InteractionCard.tsx'
 import { FileChanges } from './FileChanges.tsx'
 import { branchPath, ExecutionRecords } from './Conversation.tsx'
@@ -39,33 +40,13 @@ function RawLog({ chunk }: { chunk: Parameters<typeof rawLogEvents>[0] }) {
 }
 
 function SessionIdCopy({ id, api }: { id: string; api: boolean }) {
-  const [copied, setCopied] = useState(false)
   const [manualCopy, setManualCopy] = useState(false)
-  const resetTimer = useRef<number | undefined>(undefined)
   const label = api ? '运行会话 ID' : 'Agent 会话 ID'
   const shortId = `#${id.slice(-8)}`
-  const Icon = copied ? CheckIcon : Copy
-
-  useEffect(() => () => window.clearTimeout(resetTimer.current), [])
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(id)
-      window.clearTimeout(resetTimer.current)
-      setCopied(true)
-      resetTimer.current = window.setTimeout(() => setCopied(false), 3000)
-    } catch {
-      window.clearTimeout(resetTimer.current)
-      setCopied(false)
-      setManualCopy(true)
-    }
-  }
 
   return <>
-    <button type="button" className="run-session-id" title={id} aria-label={`复制${label} ${shortId}`} onClick={() => void copy()}>
-      <span className="mono">{shortId}</span><Icon size={12} aria-hidden="true" />
-    </button>
-    <span className="run-session-feedback" role="status">{copied ? '已复制' : ''}</span>
+    <CopyButton className="run-session-id" text={id} title={id} label={`复制${label} ${shortId}`} iconSize={12} iconAfter
+      onError={() => setManualCopy(true)}><span className="mono">{shortId}</span></CopyButton>
     {manualCopy && <Dialog title={label} note="选择完整 ID 后复制。" onClose={() => setManualCopy(false)}>
       <div className="dialog-body"><Field label={label}>
         <input autoFocus className="mono" readOnly value={id} onFocus={event => event.currentTarget.select()} />
@@ -422,7 +403,6 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
           </label>}
           <DesktopHandoff key={contextStage} run={run} stageIndex={contextStage} attempt={desktopAttempt} />
           <HandoffExportButton runId={run.id} />
-          {actionable && <span className={`connection ${connected ? 'online' : ''}`}><Radio size={14} />{connected ? '实时连接' : '正在重连'}</span>}
           {(run.attempts[stageIndex].length > 1 || (!attempt && run.attempts[stageIndex].length > 0)) && <select aria-label="尝试记录" value={attempt} onChange={event => setAttemptOverride(Number(event.target.value) || null)}>
             {status === 'queued' && stageIndex === run.stageIndex && <option value={0}>正在排队</option>}
             {run.attempts[stageIndex].map(attempt => <option value={attempt.number} key={attempt.number}>第 {attempt.number} 次</option>)}
