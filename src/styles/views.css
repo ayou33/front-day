@@ -5,6 +5,7 @@
 .projects-layout { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 16px; align-items: start; }
 .projects-menu { padding: 6px; }
 .archived-projects { margin: 4px 5px 2px; }
+.archived-projects[open] > summary { margin-bottom: 8px; }
 .project-choice {
   display: flex;
   align-items: center;

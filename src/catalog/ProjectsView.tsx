@@ -10,7 +10,7 @@ import { DeliveryShortcuts } from '../plans/DeliveryShortcuts.tsx'
 import { DirectoryPicker } from '../components/DirectoryPicker.tsx'
 import { ContextScope } from '../tasks/ContextScope.tsx'
 import { blankAccount, httpOrigin, ResourceAccountEditor } from './ResourceAccountEditor.tsx'
-import { Check, CommandFields, Dialog, Empty, ErrorLine, ExternalLink, Field, SectionHeading, Status, dateTime, message } from '../components/ui.tsx'
+import { Check, CommandFields, Dialog, DisclosureSummary, Empty, ErrorLine, ExternalLink, Field, SectionHeading, Status, dateTime, message } from '../components/ui.tsx'
 import { Editor, ItemActions, blankProject, commandOrNull, filePickerStart, projectNameFromDirectory, remove } from './common.tsx'
 import type { Props } from './common.tsx'
 import { WorkspaceSharingButton } from './WorkspaceSharing.tsx'
@@ -122,7 +122,8 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
             <div className="small-panel-header"><h2 id="projects-menu-title">本地项目</h2><span>{catalog.projects.length}</span></div>
             {openProjects.map(projectRow)}
             {!!archivedProjects.length && <details className="resource-detail archived-projects">
-              <summary>已归档项目 · {archivedProjects.length}</summary>{archivedProjects.map(projectRow)}
+              <DisclosureSummary>已归档项目 · {archivedProjects.length}</DisclosureSummary>
+              {archivedProjects.map(projectRow)}
             </details>}
           </section>
           <section className="panel projects-menu" aria-labelledby="iterations-menu-title">
@@ -214,7 +215,7 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
             {!projectArchived && <button className="button" onClick={() => setIterationEdit({ id: '', projectId: project.id, name: '', description: '' })}><Plus size={16} />新建迭代</button>}</div>
             {openIterations.length ? openIterations.map(iterationRow) : <div className="panel-note">还没有开放的迭代。</div>}
             {!!archivedIterations.length && <div className="scope-body"><details className="resource-detail">
-              <summary>已归档迭代 · {archivedIterations.length}</summary>{archivedIterations.map(iterationRow)}
+              <DisclosureSummary>已归档迭代 · {archivedIterations.length}</DisclosureSummary>{archivedIterations.map(iterationRow)}
             </details></div>}
           </section>}
           <section className="panel"><div className="panel-header"><h2>最近任务</h2>
@@ -247,7 +248,7 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
       <Check checked={projectEdit.apiFiles !== false} onChange={apiFiles => setProjectEdit({ ...projectEdit, apiFiles })}>
         允许厂商 API 访问项目工作区
       </Check>
-      <details className="optional-fields"><summary>配置测试命令（可选）</summary><div className="optional-body"><CommandFields value={projectEdit.testCommand} onChange={testCommand => setProjectEdit({ ...projectEdit, testCommand })} /></div></details>
+      <details className="optional-fields"><DisclosureSummary>配置测试命令（可选）</DisclosureSummary><div className="optional-body"><CommandFields value={projectEdit.testCommand} onChange={testCommand => setProjectEdit({ ...projectEdit, testCommand })} /></div></details>
     </Editor>}
     {projectEdit && pickingDirectory && <DirectoryPicker initial={projectEdit.directory} close={() => setPickingDirectory(false)} select={directory => {
       setProjectEdit(current => {

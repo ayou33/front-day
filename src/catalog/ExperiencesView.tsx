@@ -4,7 +4,7 @@ import { taskTypeDefinition, taskTypeLabel } from '../../shared/context.ts'
 import { experienceStatusLabels, experienceTextLimit } from '../../shared/project-experiences.ts'
 import type { ExperienceScanResult, ExperienceScanState, ExperienceSettings, ExperienceStatus, ProjectExperience } from '../../shared/project-experiences.ts'
 import { read, request } from '../api.ts'
-import { Check, Dialog, EditForm, ErrorLine, ExecutorOptions, Field, SectionHeading, TaskTypeOptions, dateTime, hasExecutor, message } from '../components/ui.tsx'
+import { Check, Dialog, DisclosureSummary, EditForm, ErrorLine, ExecutorOptions, Field, SectionHeading, TaskTypeOptions, dateTime, hasExecutor, message } from '../components/ui.tsx'
 import { pollVisible } from '../poll-visible.ts'
 import { pageHash } from '../routes.ts'
 
@@ -123,7 +123,7 @@ export function ExperiencesView({ catalog, taskRunning }: { catalog: Catalog; ta
             </div>
             <div className="experience-text">{item.text}</div>
             {item.guideNote && <p className="caption">{item.guideNote}</p>}
-            <details className="resource-detail"><summary>查看来源 · {item.sources.length} 条</summary>
+            <details className="resource-detail"><DisclosureSummary>查看来源 · {item.sources.length} 条</DisclosureSummary>
               {item.sources.map(source => {
                 const turnId = source.turnId ?? (source.turn ? `${source.runId}-${source.turn}` : undefined)
                 return <div className="scope-body" key={`${source.runId}:${source.seq ?? turnId ?? 'goal'}`}>

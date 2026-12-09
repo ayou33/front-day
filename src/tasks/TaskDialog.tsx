@@ -13,7 +13,7 @@ import { DeliveryShortcuts } from '../plans/DeliveryShortcuts.tsx'
 import { ContextScope } from './ContextScope.tsx'
 import { RichTextInput } from '../rich-text/RichTextInput.tsx'
 import { taskGoalPayload, taskGoalValue } from './task-goal.ts'
-import { ApprovalOptions, Check, Dialog, EditForm, ErrorLine, ExecutorOptions, Field, hasExecutor, message, TaskTypeOptions } from '../components/ui.tsx'
+import { ApprovalOptions, Check, Dialog, DisclosureSummary, EditForm, ErrorLine, ExecutorOptions, Field, hasExecutor, message, TaskTypeOptions } from '../components/ui.tsx'
 
 export function ContinueTaskDialog({ parent, close, onStart }: { parent: Run; close: () => void; onStart: (run: Run) => void }) {
   const [goal, setGoal] = useState(() => taskGoalValue())
@@ -189,12 +189,12 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
         <option value="custom">自定义类型</option>
       </select></Field>
       {type === 'custom' && <Field label="自定义任务类型"><input required maxLength={100} value={customType} onChange={event => setCustomType(event.target.value)} /></Field>}
-      <details className="optional-fields"><summary>补充本次任务信息（可选）</summary><div className="optional-body">
+      <details className="optional-fields"><DisclosureSummary>补充本次任务信息（可选）</DisclosureSummary><div className="optional-body">
         {taskFields.map(({ key, label, hint }) => <Field key={key} label={label}><textarea rows={2} placeholder={hint} value={form.details?.[key] ?? ''}
           onChange={event => setForm({ ...form, details: { ...form.details, [key]: event.target.value } })} /></Field>)}
         <Field label="其他补充"><textarea rows={2} value={form.brief} onChange={event => setForm({ ...form, brief: event.target.value })} /></Field>
       </div></details>
-      <details className="optional-fields"><summary>执行设置（可选）</summary><div className="optional-body">
+      <details className="optional-fields"><DisclosureSummary>执行设置（可选）</DisclosureSummary><div className="optional-body">
         <Field label="执行器"><select value={form.engineId} onChange={event => setForm({ ...form, engineId: event.target.value })}>
           <option value="">自动选择执行器</option><ExecutorOptions catalog={catalog} />
         </select></Field>

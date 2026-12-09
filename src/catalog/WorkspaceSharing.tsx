@@ -4,7 +4,7 @@ import type { Iteration, Project } from '../../shared/contracts.ts'
 import { workspaceMcpInstruction } from '../../shared/workspaces.ts'
 import type { WorkspaceSharing } from '../../shared/workspaces.ts'
 import { request } from '../api.ts'
-import { Dialog, ErrorLine, Field, message } from '../components/ui.tsx'
+import { Dialog, DisclosureSummary, ErrorLine, Field, message } from '../components/ui.tsx'
 
 type Connection = { config: object; cursorHooks: object }
 
@@ -122,7 +122,7 @@ function WorkspaceSharingDialog({ project, iterations, close }: { project: Proje
           <Field label="本机 MCP 配置" detail="合并到 GUI 的用户级配置并启用此连接。连接密钥请保留在本机。">
             <textarea className="mono" readOnly rows={9} value={JSON.stringify(connection.config, null, 2)} onFocus={event => event.target.select()} />
           </Field>
-          <details className="optional-fields"><summary>配置自动加载</summary><div className="optional-body">
+          <details className="optional-fields"><DisclosureSummary>配置自动加载</DisclosureSummary><div className="optional-body">
             <Field label="Cursor 会话钩子" detail="将配置合并到此工作区的 .cursor/hooks.json，会话建立时自动读取简报。">
               <textarea className="mono" readOnly rows={7} value={JSON.stringify(connection.cursorHooks, null, 2)} onFocus={event => event.target.select()} />
             </Field>

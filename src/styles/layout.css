@@ -520,7 +520,10 @@ select {
   cursor: pointer;
 }
 .optional-fields summary { width: auto; }
-summary::marker { color: var(--muted-2); }
+.disclosure-summary { list-style: none; }
+.disclosure-summary::-webkit-details-marker { display: none; }
+.disclosure-chevron { margin-inline-end: 4px; color: var(--muted-2); vertical-align: text-bottom; }
+details[open] > .disclosure-summary > .disclosure-chevron { transform: rotate(90deg); }
 
 .command-chip {
   display: inline-flex;

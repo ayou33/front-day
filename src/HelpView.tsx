@@ -1,5 +1,5 @@
 import { BookOpen, Cable, CalendarRange, Database, FolderKanban, GitBranch, GitFork, KeyRound, ListTodo, Network, Rocket, Sparkles } from 'lucide-react'
-import { SectionHeading } from './components/ui.tsx'
+import { DisclosureSummary, SectionHeading } from './components/ui.tsx'
 import './styles/help.css'
 
 const topics = [
@@ -140,7 +140,7 @@ export function HelpView() {
               <ul className="help-list">
                 <li><strong>激活迭代</strong>。在迭代详情点「激活迭代」。激活的迭代是工作区和新建任务的默认迭代。</li>
                 <li><strong>归档迭代</strong>。在迭代详情点「归档迭代」。归档会取消激活并保留要素和历史任务，可从「项目迭代 → 已归档迭代」打开并恢复，再按需激活。</li>
-                <li><strong>归档项目</strong>。在项目详情点「归档项目」，整个项目冻结为只读：不能新建任务、编辑资料或变更迭代；要素、迭代和历史任务仍可查看，外部 GUI 的 MCP 读取保持可用。归档前需等项目内进行中的执行结束。可从「本地项目 → 已归档项目」打开并点「恢复项目」完整还原。</li>
+                <li><strong>归档项目</strong>。在项目详情点「归档项目」，整个项目冻结为只读：不能新建任务、编辑资料或变更迭代；要素、迭代和历史任务仍可查看，外部 GUI 的 MCP 读取保持可用。归档前需等项目内进行中的执行结束。在左侧「本地项目」中点击带箭头的「已归档项目」标题展开列表，选择项目后点「恢复项目」。</li>
                 <li><strong>删除</strong>。删除项目会清理其下的迭代和要素。删除迭代会清理该迭代的要素。删除无法撤销，暂时不用的项目请改用归档。</li>
               </ul>
             </section>
@@ -230,9 +230,9 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
             <section className="help-subsection">
               <h3>共享问题排查</h3>
               <div className="help-faq">
-                <details><summary>GUI 没有显示 Front Day 工具</summary><p>确认 Front Day 本机服务在线，GUI 打开的是登记目录或关联的 worktree。在「共享上下文」检查配置状态，必要时点「重新检查」。如果提示配置格式有误或已有同名连接，先核对该配置，再重新打开工作区并按客户端提示启用。</p></details>
-                <details><summary>只能看到项目要素，或迭代与预期不符</summary><p>核对「工作区」与「共享迭代」，确认迭代仍可用。使用自动模式时，到迭代详情点「激活迭代」。需要查看恢复入口时，展开项目页的「已归档迭代」或左侧的「已归档项目」。</p></details>
-                <details><summary>怎样停止外部客户端访问</summary><p>在「共享上下文」点「停用自动接入」即可停止自动连接提供资料。若曾生成手动配置，可再点「撤销手动 MCP 连接」。</p></details>
+                <details><DisclosureSummary>GUI 没有显示 Front Day 工具</DisclosureSummary><p>确认 Front Day 本机服务在线，GUI 打开的是登记目录或关联的 worktree。在「共享上下文」检查配置状态，必要时点「重新检查」。如果提示配置格式有误或已有同名连接，先核对该配置，再重新打开工作区并按客户端提示启用。</p></details>
+                <details><DisclosureSummary>只能看到项目要素，或迭代与预期不符</DisclosureSummary><p>核对「工作区」与「共享迭代」，确认迭代仍可用。使用自动模式时，到迭代详情点「激活迭代」。需要查看恢复入口时，展开项目页的「已归档迭代」或左侧的「已归档项目」。</p></details>
+                <details><DisclosureSummary>怎样停止外部客户端访问</DisclosureSummary><p>在「共享上下文」点「停用自动接入」即可停止自动连接提供资料。若曾生成手动配置，可再点「撤销手动 MCP 连接」。</p></details>
               </div>
             </section>
           </div>
@@ -599,16 +599,16 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
           <div className="panel-header"><div className="icon-heading"><div className="section-icon"><BookOpen size={20} /></div>
             <div><h2>常见问题</h2><p>遇到问题时先看这里。</p></div></div></div>
           <div className="help-body help-faq">
-            <details><summary>服务重启后，运行中的任务去哪了？</summary><p>未完成的任务会标记为「已中断」并保留历史记录，可在任务详情重试当前阶段。</p></details>
-            <details><summary>终端里已登录引擎，工作台却显示未登录？</summary><p>先核对 CLI 路径、启动终端的环境变量和 CODEX_HOME 是否一致；修改 PATH 后请从对应终端重启工作台。安装位置不是默认路径时，在「引擎与 API」填写可执行文件的完整路径。</p></details>
-            <details><summary>为什么新任务没有立刻执行？</summary><p>同一或目录重叠的任务需要排队，避免同时修改同一工作目录；不同目录会并行执行。</p></details>
-            <details><summary>为什么不能归档某个任务？</summary><p>任务需要已经发起过执行并处于结束状态才能归档，待开始和执行中的任务不行。从未开始的任务可以先开始再停止。有续改记录的任务要到「任务记录」整组归档。</p></details>
-            <details><summary>提示「请先恢复归档项目」或「请先恢复归档迭代」怎么办？</summary><p>所属的迭代或项目处于归档状态。到对应的迭代或项目页面点「恢复迭代」「恢复项目」，再继续操作。恢复项目不会自动恢复它下面的迭代，需要的话请分别恢复。</p></details>
-            <details><summary>归档和删除有什么区别？</summary><p>归档只是冻结，所有内容都保留，随时可以恢复。删除会连同下级资料一起清理，无法撤销。暂时不用的任务、迭代或项目请用归档。</p></details>
-            <details><summary>任务开始后，Agent 没有读到刚改的资料？</summary><p>任务使用的是开始那一刻的项目背景和要素。资料在保存后改过时，待开始任务的详情会列出差异。已经执行中的任务不会中途刷新，可以在阶段失败后重试并勾选「使用最新项目、迭代和要素」。</p></details>
-            <details><summary>为什么计划的「开始」或「完成」不可用？</summary><p>开始只对未开始计划开放，完成只对进行中计划开放。只有进行中的计划会在结束日期过去后标记逾期，可「延期到今天」；未开始计划即使结束日期已过仍按未开始处理，开始时会把结束日期顺延到今天。</p></details>
-            <details><summary>提示词优化突然关闭了？</summary><p>如果它使用的厂商 API 被删除，系统会自动关闭优化并清空执行器；重新配置 API 后再次开启即可。</p></details>
-            <details><summary>开发时保存代码后，页面会自动更新吗？</summary><p>用 <code>pnpm dev</code> 启动时，前端由 Vite 热更新。保存 <code>server/</code> 或 <code>shared/</code> 下的 TypeScript 后，开发服务会等正在执行和排队的任务结束再自动重启，浏览器随后重新加载。用 <code>pnpm start</code> 运行时，更新代码后请重新构建并重启服务。</p></details>
+            <details><DisclosureSummary>服务重启后，运行中的任务去哪了？</DisclosureSummary><p>未完成的任务会标记为「已中断」并保留历史记录，可在任务详情重试当前阶段。</p></details>
+            <details><DisclosureSummary>终端里已登录引擎，工作台却显示未登录？</DisclosureSummary><p>先核对 CLI 路径、启动终端的环境变量和 CODEX_HOME 是否一致；修改 PATH 后请从对应终端重启工作台。安装位置不是默认路径时，在「引擎与 API」填写可执行文件的完整路径。</p></details>
+            <details><DisclosureSummary>为什么新任务没有立刻执行？</DisclosureSummary><p>同一或目录重叠的任务需要排队，避免同时修改同一工作目录；不同目录会并行执行。</p></details>
+            <details><DisclosureSummary>为什么不能归档某个任务？</DisclosureSummary><p>任务需要已经发起过执行并处于结束状态才能归档，待开始和执行中的任务不行。从未开始的任务可以先开始再停止。有续改记录的任务要到「任务记录」整组归档。</p></details>
+            <details><DisclosureSummary>提示「请先恢复归档项目」或「请先恢复归档迭代」怎么办？</DisclosureSummary><p>所属的迭代或项目处于归档状态。到对应的迭代或项目页面点「恢复迭代」「恢复项目」，再继续操作。恢复项目不会自动恢复它下面的迭代，需要的话请分别恢复。</p></details>
+            <details><DisclosureSummary>归档和删除有什么区别？</DisclosureSummary><p>归档只是冻结，所有内容都保留，随时可以恢复。删除会连同下级资料一起清理，无法撤销。暂时不用的任务、迭代或项目请用归档。</p></details>
+            <details><DisclosureSummary>任务开始后，Agent 没有读到刚改的资料？</DisclosureSummary><p>任务使用的是开始那一刻的项目背景和要素。资料在保存后改过时，待开始任务的详情会列出差异。已经执行中的任务不会中途刷新，可以在阶段失败后重试并勾选「使用最新项目、迭代和要素」。</p></details>
+            <details><DisclosureSummary>为什么计划的「开始」或「完成」不可用？</DisclosureSummary><p>开始只对未开始计划开放，完成只对进行中计划开放。只有进行中的计划会在结束日期过去后标记逾期，可「延期到今天」；未开始计划即使结束日期已过仍按未开始处理，开始时会把结束日期顺延到今天。</p></details>
+            <details><DisclosureSummary>提示词优化突然关闭了？</DisclosureSummary><p>如果它使用的厂商 API 被删除，系统会自动关闭优化并清空执行器；重新配置 API 后再次开启即可。</p></details>
+            <details><DisclosureSummary>开发时保存代码后，页面会自动更新吗？</DisclosureSummary><p>用 <code>pnpm dev</code> 启动时，前端由 Vite 热更新。保存 <code>server/</code> 或 <code>shared/</code> 下的 TypeScript 后，开发服务会等正在执行和排队的任务结束再自动重启，浏览器随后重新加载。用 <code>pnpm start</code> 运行时，更新代码后请重新构建并重启服务。</p></details>
           </div>
         </section>
       </div>

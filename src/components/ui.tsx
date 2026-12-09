@@ -1,6 +1,6 @@
 import { Children, cloneElement, isValidElement, useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { Activity, AlertCircle, ArrowUpRight, CircleCheck, CircleDashed, CirclePause, CircleX, Clock, MessageSquare, ShieldCheck, Square, TriangleAlert, X } from 'lucide-react'
+import { Activity, AlertCircle, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, CirclePause, CircleX, Clock, MessageSquare, ShieldCheck, Square, TriangleAlert, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { taskTypeGroups, taskTypes } from '../../shared/context.ts'
 import { statusLabels } from '../../shared/contracts.ts'
@@ -38,6 +38,12 @@ export function Status({ status, announce }: { status: RunStatus; announce?: boo
 
 export function ErrorLine({ text }: { text: string }) {
   return text ? <div className="error-line" role="alert"><AlertCircle size={16} /><span>{text}</span></div> : null
+}
+
+export function DisclosureSummary({ children }: { children: ReactNode }) {
+  return <summary className="disclosure-summary">
+    <ChevronRight className="disclosure-chevron" size={14} aria-hidden="true" />{children}
+  </summary>
 }
 
 export function SectionHeading({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {

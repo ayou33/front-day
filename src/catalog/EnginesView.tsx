@@ -4,7 +4,7 @@ import { engineGuides, engineHealthStatus, engineProviders } from '../../shared/
 import type { ApprovalMode } from '../../shared/engines.ts'
 import type { Engine, EngineAvailability, EngineHealth } from '../../shared/contracts.ts'
 import { request } from '../api.ts'
-import { ApprovalOptions, Empty, ExternalLink, Field, SectionHeading, engineChoices, message } from '../components/ui.tsx'
+import { ApprovalOptions, DisclosureSummary, Empty, ExternalLink, Field, SectionHeading, engineChoices, message } from '../components/ui.tsx'
 import { ModelApisPanel } from './ModelApisPanel.tsx'
 import { Editor, ItemActions, blankEngine, modes, remove } from './common.tsx'
 import type { Props } from './common.tsx'
@@ -117,7 +117,7 @@ function EngineRow({ engine, local, projectId, refresh, onEdit, onDelete }: {
       {health?.workingDirectory && <p className="mono path" title={health.workingDirectory}>{health.workingDirectory}</p>}
       {executable && <p className="mono path">{[health?.version, executable].filter(Boolean).join(' · ')}</p>}
       <details className="engine-guide" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
-        <summary>连接指引</summary>
+        <DisclosureSummary>连接指引</DisclosureSummary>
         <div className="engine-guide-body">
           <p>{guide.setup}</p>
           <p>已登录时可先核对下方命令是否使用同一个 CLI 和系统账户。若刚修改 PATH，请从已更新环境的终端重启工作台。</p>
@@ -150,7 +150,7 @@ export function EnginesView({ catalog, refresh }: Props) {
         </Field></div>}
         {choices.filter(({ local }) => local?.executable !== null).map(engineRow)}
         {missing.length > 0 && <details className="missing-engines">
-          <summary>未找到 CLI 的引擎 <span className="chip">{missing.length}</span></summary>
+          <DisclosureSummary>未找到 CLI 的引擎 <span className="chip">{missing.length}</span></DisclosureSummary>
           {missing.map(engineRow)}
         </details>}
         {!catalog.engines.length && <Empty icon={Cable} title="暂无 Agent 配置" />}
