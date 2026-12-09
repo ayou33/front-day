@@ -8,9 +8,6 @@ import { legacyIterationElements, projectFields } from '../../shared/context.ts'
 export const resumeHistoryLimit = 24_000
 export const resumeDeltaLimit = 6_000
 
-export const handoffInstruction = `交付结论后，可另起一行给出供后续任务复用的简短交接信息。只记录实际完成与验证的事实；未验证要注明。每项保持简短。格式如下：
-<front-day-handoff>{"changes":"已完成的改动","constraints":"仍需遵守的约束和关键决定","files":"相关文件路径","verification":"验证命令和结果"}</front-day-handoff>`
-
 export function excerpt(value: string | undefined, limit: number) {
   const text = value?.trim() ?? ''
   return text.length > limit ? text.slice(0, limit) + '…' : text

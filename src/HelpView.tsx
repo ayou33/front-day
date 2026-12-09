@@ -12,7 +12,7 @@ const topics = [
   { id: 'plans', label: '计划' },
   { id: 'engines', label: '引擎与 API' },
   { id: 'accounts', label: '资源账户' },
-  { id: 'optimizer', label: '提示词优化' },
+  { id: 'optimizer', label: '提示词与优化' },
   { id: 'data', label: '数据与偏好' },
   { id: 'faq', label: '常见问题' },
 ]
@@ -518,17 +518,33 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
 
         <section className="panel help-section" id="help-optimizer">
           <div className="panel-header"><div className="icon-heading"><div className="section-icon"><Sparkles size={20} /></div>
-            <div><h2>提示词优化</h2><p>用执行器把目标或提示词改写得更清楚，结果需要你确认。</p></div></div></div>
+            <div><h2>提示词与优化</h2><p>管理内置提示词版本，并按任务结果改进后续使用的模板。</p></div></div></div>
           <div className="help-body">
             <section className="help-subsection">
-              <h3>开启</h3>
+              <h3>编辑与恢复模板</h3>
+              <ul className="help-list">
+                <li>在「设置 → 提示词」选择范围和模板。下方的「当前模板预览」可以收起，展开时显示该范围当前使用的正文和来源。点「编辑提示词」可补充要求，标有「自动填入」的内容会换成当次任务资料。</li>
+                <li>项目专用设置优先于全局默认。全局未设置时使用系统默认。「使用以前的版本」可载入旧正文，也可以恢复默认设置。月历工作总结使用全局提示词。</li>
+                <li>在侧栏的「流水线模板」中编辑模板，修改对应阶段的「阶段提示词」。</li>
+              </ul>
+            </section>
+            <section className="help-subsection">
+              <h3>从任务结果继续改进</h3>
+              <ul className="help-list">
+                <li>任务开始时确定模板版本。开始后，后续阶段沿用这组版本。重试时可独立勾选「使用最新提示词模板」。任务开始前手动保存的阶段正文有优先权。</li>
+                <li>在「任务上下文」选择阶段和尝试，可回看实际发送的正文与厂商 API 系统指令。点「改进任务正文」等入口打开该次使用的模板，预览草稿后设为项目或全局默认。已有历史记录仍可查看发送正文。</li>
+                <li>点「试用并重试一次」会立即开始重试，草稿只用于这次尝试。开启提示词优化后，可在「让 AI 帮我改」里填写反馈并引用输出片段。生成建议时，正文、反馈和已填写的示例会发送给选定的执行器。用建议替换草稿后，可以保存为默认或试用一次。</li>
+              </ul>
+            </section>
+            <section className="help-subsection">
+              <h3>开启提示词优化</h3>
               <ul className="help-list">
                 <li>在「设置 → 提示词优化」选择执行器并开启。执行器可以是本机 CLI 或厂商 API；厂商 API 的模型和密钥在「引擎与 API」中管理。</li>
                 <li>删除正在使用的 API 会自动关闭提示词优化，需要重新选择执行器并开启。</li>
               </ul>
             </section>
             <section className="help-subsection">
-              <h3>两处用法</h3>
+              <h3>优化任务目标和单次提示词</h3>
               <ul className="help-list">
                 <li><strong>优化任务目标</strong>。新建或编辑任务时，点目标输入框下方的「优化任务目标」。只会发送任务目标和任务类型，不会附带项目资料或要素内容。</li>
                 <li><strong>优化阶段提示词</strong>。任务开始前，在「任务上下文」的提示词编辑器里点「优化提示词」。这里会把当前提示词正文发给执行器，可能包含项目背景和要素，请先确认执行器可以接触这些内容。</li>

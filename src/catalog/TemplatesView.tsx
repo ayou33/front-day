@@ -5,8 +5,8 @@ import { Check, CommandFields, Empty, ExecutorOptions, Field, SectionHeading } f
 import { Editor, ItemActions, blankStage, commandOrNull, modes, remove } from './common.tsx'
 import type { Props } from './common.tsx'
 
-export function TemplatesView({ catalog, refresh }: Props) {
-  const [edit, setEdit] = useState<Template | null>(null)
+export function TemplatesView({ catalog, refresh, editId }: Props & { editId?: string }) {
+  const [edit, setEdit] = useState<Template | null>(() => catalog.templates.find(template => template.id === editId) ?? null)
   const create = () => setEdit({ id: '', name: '', description: '', stages: [{ ...blankStage }] })
   function changeStage(index: number, patch: Partial<Stage>) {
     setEdit(current => current && { ...current, stages: current.stages.map((stage, i) => i === index ? { ...stage, ...patch } : stage) })

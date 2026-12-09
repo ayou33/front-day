@@ -9,6 +9,7 @@ import { defaultPromptOptimizer } from '../../shared/prompt-optimizer.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { request } from '../api.ts'
 import { DirectoryPicker } from '../components/DirectoryPicker.tsx'
+import { PromptTemplates } from './PromptTemplates.tsx'
 import { StorageManagement } from './StorageManagement.tsx'
 import { applyTheme, watchSystemTheme } from './theme.ts'
 import { Check, ErrorLine, ExecutorOptions, Field, hasExecutor, message, SectionHeading, TaskTypeOptions } from '../components/ui.tsx'
@@ -118,6 +119,7 @@ export function PreferencesView({ preferences, catalog, refresh, onSave, taskRun
         <button className="button primary" disabled={busy}>{busy ? changingDirectory ? '正在复制数据…' : '正在保存…' : '保存配置'}</button>
       </div>
     </form>
+    <PromptTemplates key={'templates:' + preferences.dataDirectory} catalog={catalog} />
     <OptimizerPreferences key={preferences.dataDirectory} catalog={catalog} refresh={refresh} disabled={busy} />
     {picking && <DirectoryPicker title="选择数据目录" initial={draft.dataDirectory} close={() => setPicking(false)} select={dataDirectory => { edit({ dataDirectory }); setPicking(false) }} />}
   </>

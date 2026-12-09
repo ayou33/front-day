@@ -1,3 +1,6 @@
+import { promptTemplateError, promptTemplateLimit } from '../../shared/prompt-templates.ts'
+import { promptTemplates } from '../prompts/catalog.ts'
+import { promptInstructions, promptTemplateDetail, requirePromptTemplate, savePromptTemplate } from '../prompts/templates.ts'
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isAbsolute, relative } from 'node:path'
@@ -19,7 +22,7 @@ import { buildPlanReport } from '../plan-report.ts'
 import { deleteExperience, draftFromSource, experienceProject, experienceSources, experienceTurns, feedbackForRun, listProjectExperiences, saveExperienceFeedback, scanProjectExperiences, submitExperiences, suggestExperience, updateExperience } from '../project-experiences.ts'
 import { checkExperienceExecutor, experienceGenerator, experienceSettings, saveExperienceSettings } from '../experience-learning.ts'
 import type { ExperienceLearning } from '../experience-learning.ts'
-import { agentPromptOptimizerSchema, generateModelText, inspectModelApi, modelApiProviderSchema, modelApiSettingsSchema, optimizeAgentPrompt, optimizePrompt, optimizerInputSchema, optimizerSettingsSchema } from '../executors/api/model.ts'
+import { agentPromptOptimizerSchema, generateModelText, generateOptimization, inspectModelApi, modelApiProviderSchema, modelApiSettingsSchema, optimizeAgentPrompt, optimizePrompt, optimizerInputSchema, optimizerSettingsSchema } from '../executors/api/model.ts'
 import type { TextGenerator } from '../executors/api/model.ts'
 import { accountOrigin, localPath, projectDirectory, webUrl } from '../resources/index.ts'
 import { object } from '../rpc.ts'
@@ -154,6 +157,30 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       return send(res, store.deleteModelApi(id))
     }
   }
+  if (section === 'prompt-templates' && !requestId) {
+    if (!id && req.method === 'GET') return send(res, promptTemplates)
+    const project = z.string().min(1).max(100).nullable().parse(url.searchParams.get('projectId')) ?? undefined
+    if (id && !action && req.method === 'GET') return send(res, promptTemplateDetail(store, id, project))
+    if (id && !action && req.method === 'PUT') {
+      const expected = z.string().min(1).max(100)
+      const input = z.union([z.strictObject({ expected, body: z.string().max(promptTemplateLimit) }),
+        z.strictObject({ expected, activate: z.string().min(1).max(100).nullable() })]).parse(await json(req))
+      return send(res, savePromptTemplate(store, id, project, input))
+    }
+    if (id && action === 'suggest' && req.method === 'POST') {
+      const { executorId, body, feedback, example } = z.object({ executorId: z.string().max(150).optional(),
+        body: z.string().max(promptTemplateLimit), feedback: z.string().trim().min(1).max(2000),
+        example: z.string().max(3000).optional() }).parse(await json(req))
+      const definition = requirePromptTemplate(id)
+      const version = promptTemplateDetail(store, 'optimize-template').effective
+      const suggestion = await generateOptimization(configuredOptimizer(store, executorId),
+        { body, feedback, example, variables: definition.variables, required: definition.required, contract: definition.contract },
+        promptInstructions('optimize-template', version))
+      const error = promptTemplateError(definition, suggestion)
+      if (error) throw new HttpError(502, `优化建议未通过模板校验：${error}`)
+      return send(res, { body: suggestion })
+    }
+  }
   if (section === 'prompt-optimizer' && parts.length === 2) {
     if (req.method === 'GET') return send(res, store.promptOptimizer())
     if (req.method === 'PUT') {
@@ -161,7 +188,8 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     }
     if (req.method === 'POST') {
       const input = optimizerInputSchema.parse(await json(req))
-      return send(res, await optimizePrompt(configuredOptimizer(store, input.executorId), input))
+      const version = promptTemplateDetail(store, 'optimize-goal', input.projectId).effective
+      return send(res, await optimizePrompt(configuredOptimizer(store, input.executorId), input, promptInstructions('optimize-goal', version)))
     }
   }
   if (section === 'project-experiences' && id && !requestId) {
@@ -421,6 +449,12 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       const stage = z.coerce.number().int().min(0).parse(url.searchParams.get('stage') ?? 0)
       return send(res, await workflow.desktopPrompt(id, stage))
     }
+    if (id && req.method === 'POST' && action === 'preview-template' && !requestId) {
+      const { stage, attempt, templateId, body } = z.object({ stage: z.number().int().nonnegative(),
+        attempt: z.number().int().positive(), templateId: z.string().min(1).max(100),
+        body: z.string().max(promptTemplateLimit) }).parse(await json(req))
+      return send(res, await workflow.previewTemplate(id, stage, attempt, templateId, body))
+    }
     if (id && req.method === 'GET' && action === 'handoff') {
       return send(res, await workflow.handoffExport(id, url.searchParams.get('includeSensitive') === 'true'))
     }
@@ -435,7 +469,8 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       if (req.method === 'POST' && action === 'optimize-prompt') {
         const input = agentPromptOptimizerSchema.parse(await json(req))
         const { run } = workflow.requirePromptStage(id, stage)
-        const result = await optimizeAgentPrompt(configuredOptimizer(store, input.executorId), input.text)
+        const version = promptTemplateDetail(store, 'optimize-agent', run.project.id).effective
+        const result = await optimizeAgentPrompt(configuredOptimizer(store, input.executorId), input.text, promptInstructions('optimize-agent', version))
         if (workflow.requirePromptStage(id, stage).run.revision !== run.revision) throw new HttpError(409, '任务已变更，请重新查看提示词')
         return send(res, result)
       }
@@ -453,7 +488,9 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       else if (action === 'start') await workflow.start(id, z.number().int().nonnegative().optional().parse(body.revision))
       else if (action === 'stop') workflow.stop(id)
       else if (action === 'reset-session-wait') workflow.resetSessionWait(id, z.uuid().parse(body.requestId))
-      else if (action === 'retry') await workflow.retry(id, body.refreshResources !== false, z.literal('handoff').optional().parse(body.mode))
+      else if (action === 'retry') await workflow.retry(id, body.refreshResources !== false, z.literal('handoff').optional().parse(body.mode),
+        body.refreshPromptTemplates === true, z.object({ id: z.string().min(1).max(100), body: z.string().max(promptTemplateLimit),
+          revision: z.number().int().nonnegative(), attempt: z.number().int().positive() }).optional().parse(body.promptTrial))
       else if (action === 'rename') workflow.rename(id, runTitleSchema.parse(body).title)
       else if (action === 'archive' || action === 'unarchive') workflow.setArchived(id, action === 'archive')
       else if (action === 'approval') workflow.updateApproval(id, z.enum(approvalModes).optional().parse(body.mode))

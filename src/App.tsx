@@ -132,7 +132,7 @@ export function App() {
               projects={() => go('projects')} open={historyScope ? id => { window.location.hash = taskHistoryHash(historyScope, id) } : openRun}
               setArchived={setArchived} />
           </>}
-          {route.page === 'templates' && <TemplatesView catalog={catalog} refresh={refresh} />}
+          {route.page === 'templates' && <TemplatesView key={route.id} catalog={catalog} refresh={refresh} editId={route.id} />}
           {route.page === 'settings' && <EnginesView catalog={catalog} refresh={refresh} />}
           {route.page === 'accounts' && <AccountsView key={preferences.dataDirectory} catalog={catalog} refresh={refresh} />}
           {route.page === 'preferences' && <PreferencesView preferences={preferences} catalog={catalog} refresh={refresh}

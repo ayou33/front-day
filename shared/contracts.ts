@@ -1,3 +1,4 @@
+import type { PromptTemplateSnapshot } from './prompt-templates.ts'
 import type { z } from 'zod'
 import type { configSchemas, dispatchSchema, iterationActionSchema, projectActionSchema } from './schemas.ts'
 import type { ApprovalMode } from './engines.ts'
@@ -58,6 +59,7 @@ export type AttemptFileChanges = { files: FileChange[]; total: number; coverage:
 export type ApiMetrics = { rounds: number; elapsedMs: number; inputTokens?: number; outputTokens?: number; totalTokens?: number; measuredRounds: number }
 export type TestResult = { code: number | null; signal: string | null; ms: number; error?: string }
 export type Attempt = {
+  promptTemplates?: PromptTemplateSnapshot; promptTemplateId?: string; systemPrompt?: string
   number: number; status: AttemptStatus; startedAt: string; endedAt?: string; output?: string
   sessionId?: string; error?: string; test?: TestResult; analysisError?: string
   handoff?: Handoff; contextStamps?: ContextStamp[]; historyChars?: number; contextMode?: 'resume' | 'handoff' | 'fork'
@@ -94,6 +96,8 @@ export type Run = {
   continuation?: NonNullable<Dispatch['continuation']> & { parentTitle: string }
   status: RunStatus; stageIndex: number; attempts: Attempt[][]; pending: Interaction[]
   started?: boolean
+  promptTemplates?: PromptTemplateSnapshot
+  nextPromptTrial?: PromptTemplateSnapshot
   sessionWait?: SessionWait | null
   apiFiles?: boolean; apiExcluded?: string[]; extraResourceIds?: string[]; savedContext?: ContextSnapshot
   createdAt: string; updatedAt: string; archivedAt?: string; error?: string; revision?: number; approvalMode?: ApprovalMode; durationMs?: number

@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto'
+import { apiAgentInstructions, requirePromptTemplate, runPromptTemplates } from '../prompts/templates.ts'
+import { promptTemplateError } from '../../shared/prompt-templates.ts'
+import type { PromptTemplateSnapshot, PromptTemplateTrial } from '../../shared/prompt-templates.ts'
 import { realpath } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
@@ -136,6 +140,7 @@ export class Workflow {
       continuation: parent && input.continuation ? { ...input.continuation, parentTitle: parent.title } : undefined,
       accounts: catalog.accounts.filter(account => resources.some(resource => resource.accountId === account.id)),
       started: input.start !== false,
+      promptTemplates: input.start !== false ? runPromptTemplates(this.store, project.id, taskType) : undefined,
       status: input.start === false ? 'saved' : 'queued', stageIndex: 0, attempts: stages.map(() => []), pending: [], createdAt: time(), updatedAt: time(),
     }
     this.store.saveRun(run, false, false, input.goalImages)
@@ -201,7 +206,8 @@ export class Workflow {
     if (stage.promptOverride) return { text: stage.promptOverride, edited: true }
     const latest = latestContext(this.store, run)
     const { freshPrompt, resumePrompt, useResume, parent, shareHandoff } = await preparePrompts(this.store, this.origin,
-      { ...run, ...latest, stageIndex }, latest.stages[stageIndex], AbortSignal.timeout(15_000), undefined, true,
+      { ...run, ...latest, stageIndex }, latest.stages[stageIndex], AbortSignal.timeout(15_000),
+      stage.kind === 'test' ? '测试执行后提供结果。' : undefined, true,
     )
     if (this.requireEditableRun(id).revision !== run.revision) throw new HttpError(409, '任务已变更，请重新查看提示词')
     return { text: (useResume && resumePrompt) || freshPrompt(parent, shareHandoff), edited: false }
@@ -219,6 +225,28 @@ export class Workflow {
       throw new HttpError(409, '任务已更新，请重新复制')
     }
     return { text: freshPrompt(parent, shareHandoff) }
+  }
+
+  async previewTemplate(id: string, stageIndex: number, attemptNumber: number, templateId: string, body: string) {
+    const run = this.requireUnarchivedRun(id)
+    const stage = run.stages[stageIndex]
+    const attempt = run.attempts[stageIndex]?.[attemptNumber - 1]
+    const version = attempt?.promptTemplates?.[templateId]
+    if (!stage?.engine || !attempt || !version) throw new HttpError(404, '找不到该尝试使用的提示词模板')
+    const error = promptTemplateError(requirePromptTemplate(templateId), body)
+    if (error) throw new HttpError(400, error)
+    const draft = { ...version, body }
+    if (templateId === 'api-agent') {
+      return { text: apiAgentInstructions(draft, stage.kind === 'test' || stage.engine.mode !== 'agent') }
+    }
+    const templates = { ...run.promptTemplates, ...attempt.promptTemplates, [templateId]: draft }
+    const test = stage.kind === 'test' ? JSON.stringify({ code: attempt.test?.code }) : undefined
+    const { freshPrompt, resumePrompt, parent, shareHandoff } = await preparePrompts(this.store, this.origin,
+      { ...run, stageIndex }, stage, AbortSignal.timeout(15_000), test, true, false, templates)
+    if (this.requireUnarchivedRun(id).revision !== run.revision) throw new HttpError(409, '任务已更新，请重新预览')
+    const text = attempt.promptTemplateId === 'task-resume' ? resumePrompt : freshPrompt(parent, shareHandoff)
+    if (!text) throw new HttpError(409, '原会话上下文已变化，可在任务上下文查看历史正文')
+    return { text }
   }
 
   async handoffExport(id: string, includeSensitive: boolean) {
@@ -268,6 +296,7 @@ export class Workflow {
     if (this.closing) throw new HttpError(503, '服务正在退出')
     run.savedContext ??= contextSnapshot(run)
     Object.assign(run, latest, { project: { ...latest.project, directory } })
+    run.promptTemplates = runPromptTemplates(this.store, run.project.id, run.taskType)
     run.started = true
     run.status = 'queued'
     this.store.saveRun(run, true)
@@ -324,6 +353,12 @@ export class Workflow {
         const stage = run.stages[run.stageIndex]
         const attempts = run.attempts[run.stageIndex]
         const attempt: Attempt = { number: attempts.length + 1, status: 'running', startedAt: time() }
+        const trial = run.nextPromptTrial
+        if (stage.engine) {
+          run.promptTemplates ??= runPromptTemplates(this.store, run.project.id, run.taskType)
+        }
+        const templates = { ...run.promptTemplates, ...trial }
+        run.nextPromptTrial = undefined
         attempts.push(attempt)
         this.save(run, 'running')
         this.store.append(run, 'system', '阶段开始', { text: `${stage.name} · 第 ${attempt.number} 次尝试` })
@@ -333,7 +368,7 @@ export class Workflow {
           if (stage.kind === 'test') {
             const logs = await this.runTest(control, stage, attempt)
             if (stage.engine) {
-              try { attempt.output = await this.runAgent(control, stage, attempt, logs) }
+              try { attempt.output = await this.runAgent(control, stage, attempt, templates, logs) }
               catch (error) {
                 abort.signal.throwIfAborted()
                 attempt.analysisError = errorMessage(error)
@@ -341,7 +376,7 @@ export class Workflow {
               }
             }
           } else {
-            attempt.output = await this.runAgent(control, stage, attempt)
+            attempt.output = await this.runAgent(control, stage, attempt, templates)
             if (stage.acceptance === 'test') await this.runTest(control, stage, attempt)
           }
           abort.signal.throwIfAborted()
@@ -465,7 +500,7 @@ export class Workflow {
     return readRunContext(this.store, this.requireUnarchivedRun(id), stageIndex, entryId, signal, readLocal, page)
   }
 
-  private async runAgent(control: Control, stage: StageSnapshot, attempt: Attempt, testLogs?: string) {
+  private async runAgent(control: Control, stage: StageSnapshot, attempt: Attempt, templates: PromptTemplateSnapshot, testLogs?: string) {
     const { run, abort } = control
     const engine = { ...stage.engine!, mode: testLogs === undefined ? stage.engine!.mode : 'ask' as const,
       approvalMode: run.approvalMode ?? stage.engine!.approvalMode }
@@ -474,7 +509,7 @@ export class Workflow {
     }
     const executable = isApiExecutor(engine) ? undefined : await findExecutable(engine)
     if (!isApiExecutor(engine) && !executable) throw new Error(`未找到 ${engine.name} 的本地 CLI，请检查引擎设置`)
-    const { freshPrompt, resumePrompt, useResume, parent, source, fork, history, entries, shareHandoff, experiences } = await preparePrompts(this.store, this.origin, run, stage, abort.signal, testLogs)
+    const { freshPrompt, resumePrompt, useResume, parent, source, fork, history, entries, shareHandoff, experiences } = await preparePrompts(this.store, this.origin, run, stage, abort.signal, testLogs, false, false, templates)
     this.store.append(run, 'system', isApiExecutor(engine) ? '连接 API' : '连接 Agent', { text: engine.name })
     const hooks: EngineHooks = {
       emit: (kind, name, data) => {
@@ -511,10 +546,11 @@ export class Workflow {
         return { path, actual: await realpath(path).catch(() => path) }
       })) : []
     const sessionWaitSeconds = this.preferences().sessionWaitSeconds
+    const systemPrompt = isApiExecutor(engine) ? apiAgentInstructions(templates['api-agent'], engine.mode !== 'agent') : undefined
     const connect = () => isApiExecutor(engine)
       ? new ModelApiSession(engine, this.store.modelApiKey(engine.id), run.project.directory, hooks,
           (signal, id, readLocal, page) => this.readContext(run.id, run.stageIndex, id, signal, readLocal, page),
-          { files: usesProjectFiles(apiRun.project, apiRun), excluded: excludedPaths.flatMap(({ path, actual }) => [path, actual]) })
+          { files: usesProjectFiles(apiRun.project, apiRun), excluded: excludedPaths.flatMap(({ path, actual }) => [path, actual]) }, systemPrompt)
       : new EngineSession(engine, executable!, run.project.directory, this.excludeEnv(run), hooks, sessionWaitSeconds)
     let agent = connect()
     control.agent = agent
@@ -541,7 +577,17 @@ export class Workflow {
       if (experiences.length) attempt.projectExperiences = experiences
       if (experiences.length || hasLocalExperienceContext(run) || (parent && hasLocalExperienceContext(parent))) attempt.localExperienceContext = true
     }
-    const prompt = (!stage.promptOverride && resumed && resumePrompt) || freshPrompt(parent, shareHandoff)
+    const resumeText = !stage.promptOverride && resumed && resumePrompt
+    const prompt = resumeText || freshPrompt(parent, shareHandoff)
+    const templateId = stage.promptOverride ? undefined : resumeText ? 'task-resume' : testLogs === undefined ? 'task-fresh' : 'task-test'
+    const applied = [templateId, templateId === 'task-test' ? 'test-analysis' : undefined, systemPrompt ? 'api-agent' : undefined]
+      .filter((id): id is string => !!id)
+    if (Object.entries(templates).some(([id, version]) => version?.source === 'trial' && !applied.includes(id))) {
+      throw new HttpError(409, '本次尝试的会话或执行器已变化，试用模板无法应用')
+    }
+    attempt.promptTemplates = Object.fromEntries(applied.map(id => [id, templates[id]]))
+    attempt.promptTemplateId = templateId
+    attempt.systemPrompt = systemPrompt
     attempt.historyChars = (attempt.historyChars ?? 0) + prompt.length + (resumed ? history : 0)
     this.save(run)
     this.store.append(run, 'input', run.goal ? '发送给 Agent 的任务上下文' : '阶段输入', { text: prompt })
@@ -706,7 +752,7 @@ export class Workflow {
     }
   }
 
-  async retry(id: string, refreshContext = true, mode?: 'handoff') {
+  async retry(id: string, refreshContext = true, mode?: 'handoff', refreshTemplates = false, trial?: PromptTemplateTrial) {
     const run = this.requireUnarchivedRun(id)
     const acceptance = run.attempts[run.stageIndex]?.at(-1)?.acceptance
     const verificationFailed = run.status === 'succeeded' && (acceptance?.status === 'failed' || acceptance?.status === 'blocked')
@@ -730,6 +776,18 @@ export class Workflow {
     if (this.closing || this.active.has(id) || this.requireRun(id).revision !== run.revision) throw new HttpError(409, '任务状态已变更')
     if (this.store.getConfig('projects', run.project.id)?.archivedAt) throw new HttpError(409, '请先恢复归档项目')
     if (run.iteration && this.store.getConfig('iterations', run.iteration.id)?.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
+    run.nextPromptTrial = undefined
+    if (trial) {
+      const stage = run.stages[run.stageIndex]
+      const latestAttempt = run.attempts[run.stageIndex]?.at(-1)
+      if (!stage?.engine || trial.revision !== (run.revision ?? 0) || trial.attempt !== latestAttempt?.number
+        || !latestAttempt.promptTemplates?.[trial.id] || (stage.promptOverride && trial.id !== 'api-agent')
+        || (trial.id === 'api-agent' && !isApiExecutor(stage.engine))) throw new HttpError(409, '任务或提示词已变更，请重新选择')
+      const error = promptTemplateError(requirePromptTemplate(trial.id), trial.body)
+      if (error) throw new HttpError(400, error)
+      run.nextPromptTrial = { [trial.id]: { id: randomUUID(), body: trial.body.trim(), source: 'trial' } }
+    }
+    if (refreshTemplates || !run.promptTemplates) run.promptTemplates = runPromptTemplates(this.store, run.project.id, run.taskType)
     if (source) run.continuation = { ...source, mode: 'handoff' }
     run.error = undefined
     run.pending = []

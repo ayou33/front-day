@@ -22,7 +22,7 @@ export function readRoute(hash: string) {
   const historyProjectId = params.get('projectId') ?? ''
   const historyIterationId = params.get('iterationId') ?? ''
   return { page: (page && Object.hasOwn(pages, page) ? page : 'projects') as Page,
-    id: ['projects', 'runs'].includes(page) && validId.test(id ?? '') ? id : '',
+    id: ['projects', 'runs', 'templates'].includes(page) && validId.test(id ?? '') ? id : '',
     iterationId: page === 'projects' && branch === 'iterations' && validId.test(iterationId ?? '') ? iterationId : '',
     focusElements: page === 'projects' && params.get('section') === 'elements',
     historyScope: page === 'runs' && validId.test(historyProjectId) ? { projectId: historyProjectId,

@@ -130,7 +130,7 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
     setOptimizationError('')
     try {
       const { goal } = await request<{ goal: string }>('/prompt-optimizer', 'POST', {
-        goal: original, taskType: type === 'custom' ? customType : type, executorId: catalog.promptOptimizer?.executorId,
+        goal: original, projectId: project.id, taskType: type === 'custom' ? customType : type, executorId: catalog.promptOptimizer?.executorId,
       })
       setOptimization({ original, goal })
     } catch (error) { setOptimizationError(message(error)) }

@@ -1,3 +1,5 @@
+import { runPromptTemplates } from '../prompts/templates.ts'
+import type { PromptTemplateSnapshot } from '../../shared/prompt-templates.ts'
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { canEditTask, isApiExecutor } from '../../shared/contracts.ts'
@@ -77,7 +79,7 @@ export async function readRunContext(store: Store, saved: Run, stageIndex: numbe
   catch (error) { throw error instanceof HttpError ? error : new HttpError(502, errorMessage(error)) }
 }
 
-export async function preparePrompts(store: Store, getOrigin: () => string, run: Run, stage: StageSnapshot, signal: AbortSignal, testLogs?: string, preview = false, desktop = false) {
+export async function preparePrompts(store: Store, getOrigin: () => string, run: Run, stage: StageSnapshot, signal: AbortSignal, testLogs?: string, preview = false, desktop = false, templates?: PromptTemplateSnapshot) {
   const origin = getOrigin()
   const parent = run.continuation && requireRun(store, run.continuation.parentId)
   const fork = parent && run.continuation?.mode === 'fork'
@@ -172,6 +174,7 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
     outputs: parent && !hiddenGuides ? continuationOutputs(store, run, stage, parent) : undefined,
     testLogs: outgoingLogs,
     origin, compareContext, preview, desktop,
+    templates: templates ?? run.promptTemplates ?? runPromptTemplates(store, run.project.id, run.taskType),
     original: source?.attempt.contextStamps ?? (parent && source ? originalContext(parent, source.stage) : []),
   })
   return { ...prompts, parent, source, fork, history, entries, experiences, shareHandoff: !restricted && !parentHasPrivateContext }

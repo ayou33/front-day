@@ -20,6 +20,7 @@ import { RawEvents } from './RawEvents.tsx'
 import { RunAlertBanner } from './RunAlert.tsx'
 import { RunBorderRibbon } from './RunBorderRibbon.tsx'
 import { RunContext } from './RunContext.tsx'
+import type { PromptTemplateTrial } from '../../shared/prompt-templates.ts'
 import { ExtractExperience } from './RunExperiences.tsx'
 import { RunOverview } from './RunOverview.tsx'
 import { ToolLogs } from './ToolLogs.tsx'
@@ -111,6 +112,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const busy = !!busyAction
   const renaming = busyAction === 'rename'
   const [refreshResources, setRefreshResources] = useState(true)
+  const [refreshPromptTemplates, setRefreshPromptTemplates] = useState(false)
   const [pendingId, setPendingId] = useState('')
   const pendingCard = useRef<HTMLDivElement>(null)
   const stageGate = useRef<HTMLElement>(null)
@@ -313,7 +315,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     setStageOverride(null)
     setAttemptOverride(null)
     setTab('timeline')
-    void action('retry', { refreshResources, mode })
+    void action('retry', { refreshResources, refreshPromptTemplates, mode })
   }
 
   return <div className={`run-detail${hasInteractions && !needsReply ? ' has-docked-interactions' : ''}`}>
@@ -349,6 +351,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
         {editable && <button className="button compact" disabled={busy} onClick={() => onEdit(run)}><Pencil size={15} />编辑任务</button>}
         {actionable && <button className="button compact danger" disabled={busy} onClick={() => { if (window.confirm(`停止任务「${run.title}」？`)) void action('stop') }}><Square size={14} />停止</button>}
         {retry && <><Check checked={refreshResources} onChange={setRefreshResources}>使用最新项目、迭代和要素</Check>
+          <Check checked={refreshPromptTemplates} onChange={setRefreshPromptTemplates}>使用最新提示词模板</Check>
           <button className={retryWithHandoff ? 'button compact' : 'button compact primary'} disabled={busy} onClick={() => retryRun()}><RotateCcw size={15} />{run.templateName ? '重试当前阶段' : '重试任务'}</button>
           {retryWithHandoff && <button className="button compact primary" disabled={busy} onClick={() => retryRun('handoff')}>{continuationLabels.handoff}</button>}</>}
       </div>
@@ -442,7 +445,13 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
               ? <Transcript frames={messageFrames} activity={activity} />
               : <Empty icon={Activity} title="暂无执行消息">开始执行后将在这里显示进度。</Empty>)}
             {activeTab === 'context' && <RunContext run={run} stageIndex={stageIndex} sentPrompt={sentPrompt} handoff={current?.handoff ?? (savedOutput ? splitHandoff(savedOutput).handoff : undefined)} historical={historical} optimizer={optimizer}
-              onSaved={accept} difference={difference} catalog={catalog} experiences={current?.projectExperiences} />}
+              onSaved={accept} difference={difference} catalog={catalog} experiences={current?.projectExperiences} promptAttempt={current}
+              trial={retry && !busy && stageIndex === run.stageIndex && current === run.attempts[stageIndex]?.at(-1) ? async (promptTrial: PromptTemplateTrial) => {
+                let failure = ''
+                const updated = await action('retry', { refreshResources, refreshPromptTemplates: false, promptTrial }, error => { failure = error })
+                if (!updated) throw new Error(failure || '重试尚未开始')
+                setAttemptOverride(null)
+              } : undefined} />}
             {activeTab === 'files' && current && <FileChanges key={`${run.id}:${stageIndex}:${current.number}`}
               attempt={current} runId={run.id} stage={stageIndex} />}
             {activeTab === 'tools' && <ToolLogs frames={toolFrames} />}

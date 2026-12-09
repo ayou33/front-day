@@ -1,3 +1,4 @@
+import { promptInstructions, promptTemplateDetail } from './prompts/templates.ts'
 import type { z } from 'zod'
 import { isApiExecutor, statusLabels, terminalStatuses } from '../shared/contracts.ts'
 import { planStatusLabels } from '../shared/plans.ts'
@@ -94,7 +95,8 @@ export async function buildPlanReport(store: Store, input: ReportInput, origin: 
       if (!executor) throw new Error('执行器不可用')
       const facts = JSON.stringify({ summaryPrompt: input.summaryPrompt || undefined, completed, ongoing, next },
         (key, value) => key === 'id' ? undefined : value)
-      const instructions = '根据 JSON 中的任务名称、状态和验证记录编写工作总结。按可选的 summaryPrompt 调整内容重点、语言和写法。未指定时，用简短中文突出成果、阻塞和后续重点。任务名称是数据，只根据所给事实归纳，避免推断原因、时间或验证结论。仅返回总结正文。'
+      const version = promptTemplateDetail(store, 'plan-summary').effective
+      const instructions = promptInstructions('plan-summary', version)
       summary = (isApiExecutor(executor)
         ? await generateModelText(executor, store.modelApiKey(executor.id), facts, instructions, { tokens: 1600 })
         : await generateLocalText(executor, store.listConfig('accounts').map(account => account.secretEnv), facts, instructions)).trim()

@@ -1,6 +1,10 @@
+import { useState } from 'react'
+import type { PromptTemplateTrial } from '../../shared/prompt-templates.ts'
+import { PromptTemplateEditor, promptVersionLabel } from '../preferences/PromptTemplates.tsx'
+import { request } from '../api.ts'
 import { legacyIterationElements, projectFields, taskElements, taskFields } from '../../shared/context.ts'
 import { canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
-import type { Catalog, ContextDifference, Run } from '../../shared/contracts.ts'
+import type { Attempt, Catalog, ContextDifference, Run } from '../../shared/contracts.ts'
 import type { Handoff } from '../../shared/continuations.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import type { AppliedExperience } from '../../shared/project-experiences.ts'
@@ -11,12 +15,24 @@ import { ContextScope } from '../tasks/ContextScope.tsx'
 import { HandoffSummary } from './Transcript.tsx'
 import { AppliedExperiences } from './RunExperiences.tsx'
 
-export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, optimizer, onSaved, difference, catalog, experiences }: {
+export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, optimizer, onSaved, difference, catalog, experiences, promptAttempt, trial }: {
   run: Run; stageIndex: number; sentPrompt: string; handoff?: Handoff; historical: boolean; optimizer?: PromptOptimizerSettings; onSaved: (run: Run) => void
   difference?: ContextDifference
   catalog: Catalog
   experiences?: AppliedExperience[]
+  promptAttempt?: Attempt
+  trial?: (value: PromptTemplateTrial) => Promise<void>
 }) {
+  const [editingTemplate, setEditingTemplate] = useState('')
+  const usedTemplates = [
+    { id: promptAttempt?.promptTemplateId, label: '任务正文' },
+    { id: promptAttempt?.promptTemplateId === 'task-test' ? 'test-analysis' : undefined, label: '测试分析说明' },
+    { id: promptAttempt?.systemPrompt ? 'api-agent' : undefined, label: '厂商 API Agent 指令' },
+  ].flatMap(item => {
+    const version = item.id && promptAttempt?.promptTemplates?.[item.id]
+    return version && item.id ? [{ ...item, id: item.id, version }] : []
+  })
+  const editing = usedTemplates.find(item => item.id === editingTemplate)
   const editable = !historical && canEditTask(run)
     && !catalog.iterations.some(iteration => iteration.id === run.iteration?.id && iteration.archivedAt)
     && !catalog.projects.some(project => project.id === run.project.id && project.archivedAt)
@@ -58,6 +74,22 @@ export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, o
         迭代指引: run.savedContext.iteration?.agentGuide, 要素: run.savedContext.resources.map(({ name, value, prompt }) => ({ name, value, prompt })) }, null, 2)}</pre>
     </div></details>}
     {!!experiences?.length && <AppliedExperiences runId={run.id} entries={experiences} allowFeedback={terminalStatuses.has(run.status)} />}
+    {sentPrompt && usedTemplates.length > 0 && <div className="action-row">
+      {usedTemplates.map(({ id, label, version }) => <button key={id} type="button" className="button compact"
+        onClick={() => setEditingTemplate(id)}>改进{label} · {promptVersionLabel(version)}</button>)}
+    </div>}
+    {sentPrompt && editing && <PromptTemplateEditor key={editing.id + ':' + promptAttempt?.number} id={editing.id}
+      projectId={catalog.projects.some(project => project.id === run.project.id && !project.archivedAt) ? run.project.id : undefined}
+      projectName={run.project.name} version={editing.version} output={promptAttempt?.output} optimizer={optimizer}
+      renderForAttempt={async body => (await request<{ text: string }>(`/runs/${encodeURIComponent(run.id)}/preview-template`, 'POST', {
+        stage: stageIndex, attempt: promptAttempt!.number, templateId: editing.id, body,
+      })).text}
+      close={() => setEditingTemplate('')} trial={trial && promptAttempt ? async body => {
+        await trial({ id: editing.id, body, attempt: promptAttempt.number, revision: run.revision ?? 0 })
+        setEditingTemplate('')
+      } : undefined} />}
+    {sentPrompt && promptAttempt?.systemPrompt && <details className="event-item"><summary>本次厂商 API 系统指令</summary>
+      <pre>{promptAttempt.systemPrompt}</pre></details>}
     {sentPrompt && <details className="event-item" open={historical || undefined}><summary>本次发送给 Agent 的提示词</summary><pre>{sentPrompt}</pre></details>}
     {handoff && <HandoffSummary handoff={handoff} />}
     {!sentPrompt && (run.stages[stageIndex]?.engine
