@@ -77,6 +77,7 @@ node scripts/release-baseline.ts --run TASK_ID --workspace "/path/to/workspace" 
 | `GET/POST /api/model-apis`、`PUT/DELETE /api/model-apis/:id` | 管理厂商 API 配置 |
 | `POST /api/model-apis/:id/health` | 检查厂商 API Key 和模型 |
 | `GET/PUT /api/preferences`、`GET/PUT/POST /api/prompt-optimizer` | 读取或更新偏好，管理提示词优化和生成优化稿 |
+| `GET /api/experiences`、`GET /api/experiences/pending-count` | 读取经验库，或读取待确认经验数量，用于侧栏菜单标识 |
 | `GET/POST /api/runs`、`GET/PUT /api/runs/:id` | 列出、新建或保存任务，读取详情时已归档任务返回恢复所需概要 |
 | `GET /api/runs/page`、`GET /api/runs/:id/related` | 分页读取任务记录和当前续改链 |
 | `GET /api/runs/recent-groups?projectId=…&iterationId=…&limit=…` | 按会话读取项目或迭代的最近任务。每组返回会话来源、范围内的最近任务和分支数。迭代可省略，默认返回 5 组 |

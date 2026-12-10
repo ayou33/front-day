@@ -32,6 +32,12 @@ function storedExperiences(store: Store, projectId?: string) {
     .all(projectId ?? null, projectId ?? null).map(parse<StoredExperience>)
 }
 
+export function pendingExperienceCount(store: Store): number {
+  const row = store.db.prepare(`SELECT COUNT(*) AS count FROM project_experiences
+    WHERE json_extract(json, '$.status') = 'pending'`).get()
+  return Number(row?.count ?? 0)
+}
+
 export function listProjectExperiences(store: Store, projectId?: string): ProjectExperience[] {
   if (projectId) experienceProject(store, projectId)
   const counts = store.db.prepare(`WITH latest_feedback AS (

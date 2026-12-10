@@ -31,7 +31,7 @@ const ContinueTaskDialog = lazy(() => import('./tasks/TaskDialog.tsx').then(modu
 export function App() {
   const [route, setRoute] = useState(() => readRoute(window.location.hash))
   const { historyScope } = route
-  const { catalog, preferences, running, service, serviceError, briefing,
+  const { catalog, preferences, running, pendingExperiences, service, serviceError, briefing,
     refresh, refreshPlans, acceptPreferences, markRunning } = useWorkspaceData()
   const attention = useTaskAttention(preferences.dataDirectory, service === 'ready')
   const runs = useRecentRuns(route.page === 'projects' ? route.id : '', route.iterationId, preferences.recentTaskLimit, preferences.dataDirectory)
@@ -109,9 +109,12 @@ export function App() {
       <nav aria-label="工作区"><div className="nav-label">工作区</div>{Object.entries(pages).map(([page, { label, icon: Icon }]) => {
         const live = page === 'runs' && running
         const active = route.page === page
-        return <a key={page} href={`#/${page}`} aria-current={active ? 'page' : undefined} className={active ? 'active' : ''}>
+        const pending = page === 'experiences' ? pendingExperiences : 0
+        return <a key={page} href={`#/${page}`} aria-current={active ? 'page' : undefined}
+          aria-label={pending ? `${label}，${pending} 条待确认经验` : undefined} className={active ? 'active' : ''}>
           {live ? <LoaderCircle size={18} strokeWidth={1.8} className="nav-spinner" /> : <Icon size={18} strokeWidth={1.8} />}
-          <span>{label}</span>{active && <ChevronRight size={15} className="nav-chevron" />}</a>
+          <span>{label}{pending > 0 && <span className="nav-badge" title={`${pending} 条待确认经验`}>+{pending}</span>}</span>
+          {active && <ChevronRight size={15} className="nav-chevron" />}</a>
       })}</nav>
       <div className="sidebar-footer"><div className="service-indicator"><i data-status={service} aria-hidden="true" /><div><strong>{service === 'ready' ? '本机服务在线' : service === 'loading' ? '正在连接' : '本机服务未连接'}</strong><small>本地数据</small></div></div></div>
     </aside>

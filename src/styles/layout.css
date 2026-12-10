@@ -257,6 +257,14 @@ button:disabled { cursor: default; opacity: .5; }
   box-shadow: inset 3px 0 0 var(--brand-600);
 }
 .nav-chevron { margin-left: auto; color: var(--brand-500); }
+.nav-badge {
+  margin-left: 3px;
+  color: var(--brand-ink);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .nav-spinner { animation: spin 1s linear infinite; }
 
 .sidebar-footer { margin-top: auto; padding: 14px 6px 2px; border-top: 1px solid var(--line); }

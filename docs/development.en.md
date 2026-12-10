@@ -44,6 +44,7 @@ The UI calls the local server via same-origin `/api`. Common routes are listed b
 | `GET/POST /api/model-apis`, `PUT/DELETE /api/model-apis/:id` | Manage provider API profiles |
 | `POST /api/model-apis/:id/health` | Check provider API key and model |
 | `GET/PUT /api/preferences`, `GET/PUT/POST /api/prompt-optimizer` | Read or update preferences, manage prompt optimization, and generate optimized drafts |
+| `GET /api/experiences`, `GET /api/experiences/pending-count` | Read the experience library, or the pending-experience count used by the sidebar badge |
 | `GET/POST /api/runs`, `GET/PUT /api/runs/:id` | List, create, or save runs; archived runs return summary fields needed for restoration |
 | `GET /api/runs/page`, `GET /api/runs/:id/related` | Paginate task history and fetch the current follow-up chain |
 | `GET /api/runs/recent-groups?projectId=…&iterationId=…&limit=…` | List recent task groups for a project or iteration. Each group includes the source, the latest matching task, and the fork count. The iteration is optional and the default limit is five groups |

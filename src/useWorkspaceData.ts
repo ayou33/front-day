@@ -3,6 +3,7 @@ import type { Catalog, PlanItem } from '../shared/contracts.ts'
 import { localPlanDate } from '../shared/plans.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
 import type { Preferences } from '../shared/preferences.ts'
+import type { ExperiencePendingCount } from '../shared/project-experiences.ts'
 import { read } from './api.ts'
 import { message } from './components/ui.tsx'
 import { planBriefing } from './plans/plan-summary.ts'
@@ -16,6 +17,7 @@ export function useWorkspaceData() {
   const [preferences, setPreferences] = useState<Preferences>(defaultPreferences)
   const [plans, setPlans] = useState<PlanItem[]>([])
   const [running, setRunning] = useState(false)
+  const [pendingExperiences, setPendingExperiences] = useState(0)
   const [connection, setConnection] = useState<{ status: 'loading' | 'ready' | 'error'; error: string }>({ status: 'loading', error: '' })
   const catalogRevision = useRef(0)
   const plansRevision = useRef(0)
@@ -51,6 +53,9 @@ export function useWorkspaceData() {
       refreshPlans(signal),
       read<{ active: boolean }>('/runs/activity', signal).then(value => {
         if (!signal.aborted && activityVersion === activityRevision.current) setRunning(value.active)
+      }),
+      read<ExperiencePendingCount>('/experiences/pending-count', signal).then(value => {
+        if (!signal.aborted) setPendingExperiences(value.pending)
       }),
       read<Preferences>('/preferences', signal).then(value => {
         if (!signal.aborted && preferencesVersion === preferencesRevision.current) setPreferences(value)

@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { ApiExecutor, Run } from '../shared/contracts.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
 import { deleteExperience, draftFromSource, experienceSources, experienceTurns, feedbackForRun, listProjectExperiences, matchingExperiences,
-  saveExperienceFeedback, scanProjectExperiences, submitExperiences, suggestExperience, updateExperience } from '../server/project-experiences.ts'
+  pendingExperienceCount, saveExperienceFeedback, scanProjectExperiences, submitExperiences, suggestExperience, updateExperience } from '../server/project-experiences.ts'
 import { ExperienceLearning, checkExperienceExecutor, experienceSettings, saveExperienceSettings } from '../server/experience-learning.ts'
 import { continuationOutputs, preparePrompts } from '../server/run/workflow-context.ts'
 import { stamp } from '../server/run/continuation-context.ts'
@@ -66,6 +66,23 @@ test('手工提炼保留已送达的来源，人工确认后匹配范围，停�
   assert.deepEqual(matchingExperiences(store, run), [])
   assert.equal(store.getRun(run.id)!.attempts[0][0].projectExperiences?.[0].text, draft.text)
   assert.deepEqual(listProjectExperiences(store, project.id)[0].feedback, { helpful: 0, inapplicable: 1 })
+})
+
+test('菜单标识统计待确认经验，审核或忽略后归零', async t => {
+  const { store, project, completed, correction } = fixture(t)
+  assert.equal(pendingExperienceCount(store), 0)
+  const run = await completed('菜单标识')
+  const { seq } = correction(run, '修改功能后同步帮助')
+  await draftFromSource(store, { runId: run.id, seq }, '修改功能时同步应用内帮助')
+  assert.equal(pendingExperienceCount(store), 1)
+  const [draft] = listProjectExperiences(store, project.id)
+  updateExperience(store, project.id, draft.id, { ...draft, status: 'dismissed' })
+  assert.equal(pendingExperienceCount(store), 0)
+  await draftFromSource(store, { runId: run.id, seq }, '调整入口时同步帮助说明')
+  assert.equal(pendingExperienceCount(store), 1)
+  const pending = listProjectExperiences(store, project.id).find(item => item.status === 'pending')!
+  updateExperience(store, project.id, pending.id, { ...pending, status: 'active' })
+  assert.equal(pendingExperienceCount(store), 0)
 })
 
 test('扫描要求来自独立续改链的真实引用并去重', async t => {

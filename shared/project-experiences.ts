@@ -28,6 +28,7 @@ export type ExperienceScanState = {
   running: boolean; lastScan?: string; nextScan?: string; error?: string
 }
 export type ExperienceScanResult = { runs: number; created: number; more: boolean }
+export type ExperiencePendingCount = { pending: number }
 export type ExperienceOrigin = { turn?: string; scope: 'iteration' | 'project' | 'global'; taskType?: string }
 
 export const experienceStatusLabels: Record<ExperienceStatus, string> = {

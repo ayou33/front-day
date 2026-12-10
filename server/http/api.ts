@@ -19,7 +19,7 @@ import { HttpError } from '../errors.ts'
 import { normalizeGuideFile } from '../resources/guide-files.ts'
 import { generateLocalText } from '../prompts/local.ts'
 import { buildPlanReport } from '../plan-report.ts'
-import { deleteExperience, draftFromSource, experienceProject, experienceSources, experienceTurns, feedbackForRun, listProjectExperiences, saveExperienceFeedback, scanProjectExperiences, submitExperiences, suggestExperience, updateExperience } from '../project-experiences.ts'
+import { deleteExperience, draftFromSource, experienceProject, experienceSources, experienceTurns, feedbackForRun, listProjectExperiences, pendingExperienceCount, saveExperienceFeedback, scanProjectExperiences, submitExperiences, suggestExperience, updateExperience } from '../project-experiences.ts'
 import { checkExperienceExecutor, experienceGenerator, experienceSettings, saveExperienceSettings } from '../experience-learning.ts'
 import type { ExperienceLearning } from '../experience-learning.ts'
 import { agentPromptOptimizerSchema, generateModelText, generateOptimization, inspectModelApi, modelApiProviderSchema, modelApiSettingsSchema, optimizeAgentPrompt, optimizePrompt, optimizerInputSchema, optimizerSettingsSchema } from '../executors/api/model.ts'
@@ -226,6 +226,7 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     if (id === 'scan' && req.method === 'POST' && deps.experienceLearning) {
       return send(res, await deps.experienceLearning.runNow(store))
     }
+    if (id === 'pending-count' && req.method === 'GET') return send(res, { pending: pendingExperienceCount(store) })
     if (id === 'settings') {
       if (req.method === 'GET') return send(res, { settings: experienceSettings(store), scan: deps.experienceLearning?.status(store) ?? { running: false } })
       if (req.method === 'PUT') {
