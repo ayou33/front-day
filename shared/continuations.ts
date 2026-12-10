@@ -41,13 +41,22 @@ export function continuationSession(run: Run) {
 export type Handoff = { changes: string; constraints: string; files: string; verification: string }
 export type ContextStamp = { id: string; label: string; digest: string }
 
+function handoffField(value: unknown) {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value) && value.every(item => typeof item === 'string')) return value.join('、')
+}
+
 export function splitHandoff(text: string): { text: string; handoff?: Handoff } {
   let handoff: Handoff | undefined
   const body = text.replace(/<front-day-handoff>\s*([\s\S]*?)\s*<\/front-day-handoff>/gi, (block, json: string) => {
     try {
       const payload = json.trim().replace(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i, '$1')
-      const { changes, constraints, files, verification } = JSON.parse(payload) as Record<keyof Handoff, unknown>
-      if (typeof changes !== 'string' || typeof constraints !== 'string' || typeof files !== 'string' || typeof verification !== 'string') return block
+      const parsed = JSON.parse(payload) as Record<string, unknown>
+      const changes = handoffField(parsed.changes)
+      const constraints = handoffField(parsed.constraints)
+      const files = handoffField(parsed.files)
+      const verification = handoffField(parsed.verification)
+      if (changes === undefined || constraints === undefined || files === undefined || verification === undefined) return block
       handoff = { changes, constraints, files, verification }
       return '\n\n'
     } catch { return block }

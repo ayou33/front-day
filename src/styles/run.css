@@ -302,7 +302,8 @@
 
 .run-context { min-width: 0; padding: 16px; }
 .run-context, .run-overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--run-content-gap); }
-.run-context .project-facts { padding: 0; }
+.run-context > .project-facts { padding: 0; }
+.run-context .handoff-facts { padding-inline: 16px; }
 .output-viewport :is(.project-facts, .scope-body) { row-gap: var(--run-content-gap); }
 .run-context a { text-decoration: none; }
 .conversation-branch-select { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }

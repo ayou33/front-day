@@ -43,7 +43,8 @@ function previewAttempts(attempts: Run['attempts']) {
   return attempts.map(group => group.map(attempt => {
     const output = attempt.output
     if (!output || output.length <= 12_000) return attempt
-    return { ...attempt, output: output.slice(0, 12_000), handoff: attempt.handoff ?? splitHandoff(output).handoff }
+    const split = splitHandoff(output)
+    return { ...attempt, output: split.text.slice(0, 12_000), handoff: attempt.handoff ?? split.handoff }
   }))
 }
 
