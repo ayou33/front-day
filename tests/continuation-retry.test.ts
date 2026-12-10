@@ -74,6 +74,10 @@ test('显式续接失败后可在同一任务中用交接摘要开启新会话',
   assert.match(prompt.text, /原任务交接摘要/)
   assert.match(prompt.text, /表单保存完成/)
   assert.match(prompt.text, /执行待处理修改/)
+  const compactTurn = conversation(store, failed.id, true)?.branches.flatMap(branch => branch.turns)
+    .find(turn => turn.runId === failed.id)
+  assert.equal(compactTurn?.detailsPending, true)
+  assert.equal(compactTurn?.reply, undefined)
   const state = events.findLast(event => event.kind === 'state')?.data as RunState
   assert.equal(state.continuation?.mode, 'handoff')
   assert.equal(conversation(store, failed.id)?.branches.find(branch => branch.id === failed.id)?.source?.kind, 'handoff')

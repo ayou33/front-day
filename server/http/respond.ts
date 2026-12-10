@@ -1,12 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, relative, resolve } from 'node:path'
+import { z } from 'zod'
 import { maxGoalImages, maxGoalImageBytes } from '../../shared/goal-images.ts'
 import { archivedRun } from '../../shared/contracts.ts'
 import type { Run, RunEvent, RunState } from '../../shared/contracts.ts'
+import { splitHandoff } from '../../shared/continuations.ts'
 import { HttpError } from '../errors.ts'
 import { withinDirectory } from '../resources/index.ts'
 import type { Store } from '../storage/index.ts'
+import { selectedEvent } from '../storage/event-blocks.ts'
+import type { EventSelection } from '../storage/event-blocks.ts'
 import type { TaskNotificationDelivery } from '../task-notification-delivery.ts'
 import type { Workflow } from '../run/workflow.ts'
 
@@ -35,8 +39,27 @@ export function send(res: ServerResponse, body: unknown, status = 200) {
   res.end(JSON.stringify(body))
 }
 
-export function publicRun(run: Run) {
-  return run.archivedAt ? archivedRun(run, run.archivedAt) : run
+function previewAttempts(attempts: Run['attempts']) {
+  return attempts.map(group => group.map(attempt => {
+    const output = attempt.output
+    if (!output || output.length <= 12_000) return attempt
+    return { ...attempt, output: output.slice(0, 12_000), handoff: attempt.handoff ?? splitHandoff(output).handoff }
+  }))
+}
+
+export function publicRun(run: Run, compact = false) {
+  if (run.archivedAt) return archivedRun(run, run.archivedAt)
+  return compact ? { ...run, attempts: previewAttempts(run.attempts) } : run
+}
+
+function streamPayload(event: RunEvent, scope: string | null) {
+  if (scope === 'meta') {
+    if (event.kind === 'turn') return { ...event, data: null }
+    const state = event.data as RunState
+    return { ...event, data: { ...state, attempts: previewAttempts(state.attempts) } }
+  }
+  if (scope === 'timeline' && event.kind === 'state') return { ...event, data: { pending: (event.data as RunState).pending } }
+  return event
 }
 
 export function taskNoticeEvents(res: ServerResponse, client: string, taskNotifications: TaskNotificationDelivery, eventStreams: Set<ServerResponse>) {
@@ -56,13 +79,42 @@ export function taskNoticeEvents(res: ServerResponse, client: string, taskNotifi
 export function events(req: IncomingMessage, res: ServerResponse, id: string, url: URL,
   deps: { workflow: Workflow; store: Store; eventStreams: Set<ServerResponse> }) {
   const { workflow, store, eventStreams } = deps
-  workflow.requireUnarchivedRun(id)
+  const run = workflow.requireUnarchivedRun(id)
+  const selection: EventSelection = {}
+  const scope = url.searchParams.get('scope')
+  let turn: number | undefined
+  let start = 0
+  if (scope === 'meta') selection.kinds = ['state', 'turn']
+  else if (scope !== null) {
+    const kind = z.enum(['timeline', 'context', 'tools', 'test', 'native']).parse(scope)
+    const range = z.object({ stage: z.coerce.number().int().nonnegative(), attempt: z.coerce.number().int().nonnegative(),
+      turn: z.coerce.number().int().positive().optional() }).parse(Object.fromEntries(url.searchParams))
+    Object.assign(selection, { stage: range.stage, attempt: range.attempt })
+    selection.kinds = {
+      timeline: ['input', 'system', 'turn', 'state', 'agent_text', 'test_result'],
+      context: ['input'],
+      tools: ['turn', 'agent_item', 'test_output'],
+      test: ['test_output', 'test_result'],
+      native: ['turn', 'native'],
+    }[kind] as EventSelection['kinds']
+    turn = range.turn
+    if (turn !== undefined) {
+      start = turn - 1
+      selection.through = store.turnBoundary(id, range.stage, range.attempt, turn)
+    } else {
+      const bounds = store.attemptRange(run, range.stage, range.attempt)
+      start = bounds.after
+      selection.through = bounds.through
+    }
+  }
   let last = Math.max(0, Number(req.headers['last-event-id'] ?? url.searchParams.get('after') ?? 0) || 0)
   if (!Number.isSafeInteger(last)) last = 0
+  last = Math.max(last, start)
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive' })
   res.flushHeaders()
   const batchSize = 100
   let replaying = true
+  let announced = false
   let scheduled: NodeJS.Immediate | undefined
   let archiveSeq: number | undefined
   let latest = last
@@ -81,7 +133,8 @@ export function events(req: IncomingMessage, res: ServerResponse, id: string, ur
   }
 
   function write(event: RunEvent) {
-    const ready = res.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`)
+    const payload = streamPayload(event, scope)
+    const ready = res.write(`id: ${event.seq}\ndata: ${JSON.stringify(payload)}\n\n`)
     last = event.seq
     if (event.seq === archiveSeq) {
       res.end()
@@ -96,7 +149,7 @@ export function events(req: IncomingMessage, res: ServerResponse, id: string, ur
     if (!open()) return
     try {
       if (offset === batch.length) {
-        batch = store.history(id, last, batchSize)
+        batch = store.history(id, last, batchSize, selection)
         offset = 0
       }
       while (offset < batch.length) {
@@ -107,7 +160,13 @@ export function events(req: IncomingMessage, res: ServerResponse, id: string, ur
       batch = []
       offset = 0
       if (more) scheduleReplay()
-      else replaying = false
+      else {
+        replaying = false
+        if (scope && !announced) {
+          announced = true
+          if (!res.write('event: ready\ndata: {}\n\n')) waitForDrain()
+        }
+      }
     } catch {
       res.destroy()
     }
@@ -115,6 +174,15 @@ export function events(req: IncomingMessage, res: ServerResponse, id: string, ur
 
   const unsubscribe = store.subscribe(id, event => {
     if (!open()) return
+    if (turn !== undefined && selection.through === undefined && event.stageIndex === selection.stage && event.attempt === selection.attempt
+      && event.kind === 'turn' && event.seq > turn) {
+      if (event.name === 'started') selection.through = event.seq - 1
+      if (event.name === 'finished' && (event.data as { turn?: number } | undefined)?.turn === turn) selection.through = event.seq
+    }
+    if (!selectedEvent(event, selection)) {
+      if (event.kind === 'state' && (event.data as RunState).archivedAt) res.end()
+      return
+    }
     latest = event.seq
     // A restored run may contain earlier archive events in its history.
     if (event.kind === 'state' && (event.data as RunState).archivedAt) archiveSeq ??= event.seq

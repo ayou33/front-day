@@ -46,9 +46,9 @@ function fixture() {
   const eventStreams = new Set<ServerResponse>()
   const append = () => store.append(run, 'agent_text', 'chunk', { text: '输出' })
   const archive = () => store.saveRun({ ...run, archivedAt: date })
-  const open = (response: Response, headers: IncomingMessage['headers'] = {}, after = 0) => events(
+  const open = (response: Response, headers: IncomingMessage['headers'] = {}, after = 0, options = '') => events(
     { headers } as IncomingMessage, response as unknown as ServerResponse, run.id,
-    new URL(`http://localhost/api/runs/sample/events?after=${after}`), { workflow, store, eventStreams },
+    new URL(`http://localhost/api/runs/sample/events?after=${after}${options}`), { workflow, store, eventStreams },
   )
   return { store, run, eventStreams, append, archive, open }
 }
@@ -73,6 +73,40 @@ test('分批回放让出事件循环，期间产生的输出按序进入实时�
   assert.deepEqual(response.sent, store.history(run.id, 0).map(event => event.seq))
   assert.equal(response.sent.at(-1), latest.seq)
   assert.equal(response.writableEnded, false, 'restored tasks can replay past an old archive event')
+})
+
+test('状态流从快照断点连接，按轮读取只发送所选类型并保留续读顺序', async t => {
+  const { store, run, open } = fixture()
+  const meta = new Response()
+  const timeline = new Response()
+  const raw = new Response()
+  t.after(() => { meta.destroy(); timeline.destroy(); raw.destroy(); store.close() })
+  run.status = 'running'
+  run.attempts = [[{ number: 1, status: 'running', startedAt: run.createdAt }]]
+  store.saveRun(run)
+  const earlierTurn = store.append(run, 'turn', 'started', { text: '早期任务' })
+  for (let index = 0; index < 200; index++) store.append(run, 'native', 'session/update', { output: '较早的调试记录' })
+  store.append(run, 'agent_text', 'chunk', { text: '旧输出' })
+  store.append(run, 'turn', 'finished', { turn: earlierTurn.seq, text: '旧结果' })
+  const cursor = store.eventCursor(run.id)
+  open(meta, {}, cursor, '&scope=meta')
+  const current = store.append(run, 'turn', 'started', { text: '当前任务' })
+  const first = store.append(run, 'agent_text', 'chunk', { text: '当前输出' })
+  const firstNative = store.append(run, 'native', 'session/update', {})
+  open(timeline, {}, 0, `&scope=timeline&stage=0&attempt=1&turn=${current.seq}`)
+  await tick()
+  assert.deepEqual(meta.sent, [current.seq])
+  assert.deepEqual(timeline.sent, [current.seq, first.seq])
+  const last = store.append(run, 'agent_text', 'chunk', { text: '续读输出' })
+  const finish = store.append(run, 'turn', 'finished', { turn: current.seq, text: '当前结果' })
+  const next = store.append(run, 'turn', 'started', { text: '下一轮' })
+  store.append(run, 'native', 'session/update', { output: '下一轮的原始事件' })
+  store.saveRun({ ...run, status: 'succeeded' })
+  open(raw, { 'last-event-id': String(current.seq) }, 0, `&scope=native&stage=0&attempt=1&turn=${current.seq}`)
+  await tick()
+  assert.deepEqual(timeline.sent, [current.seq, first.seq, last.seq, finish.seq])
+  assert.deepEqual(raw.sent, [firstNative.seq, finish.seq])
+  assert.ok(meta.sent.includes(next.seq))
 })
 
 test('历史和实时输出遵守背压，重连按 Last-Event-ID 续读并在归档后关闭', async t => {

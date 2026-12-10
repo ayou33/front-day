@@ -32,7 +32,7 @@ import { useElapsed } from './useElapsed.ts'
 import { runAlert } from './run-alert.ts'
 import { details, textOf, transcriptMessages } from './run-text.ts'
 import type { Frame, RecordData } from './run-text.ts'
-import { useRun } from './useRun.ts'
+import { useExecutionLog, useRun } from './useRun.ts'
 import { rawLogEvents, stageLogKey, turnLogKey } from './run-log.ts'
 
 const emptyFrames: Frame[] = []
@@ -80,7 +80,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   catalog: Catalog
   focusTurn?: string; executionFocus?: string; focusOverview?: boolean; focusInteraction?: string
 }) {
-  const { run, archived, log, connected, error: loadError, accept } = useRun(id)
+  const { run, archived, turnRevision, connected, error: loadError, accept } = useRun(id)
   const [stageOverride, setStageOverride] = useState<number | null>(null)
   const [attemptOverride, setAttemptOverride] = useState<number | null>(null)
   const [tab, setTab] = useState<'overview' | 'timeline' | 'context' | 'files' | 'tools' | 'test' | 'native' | null>(null)
@@ -99,13 +99,16 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const stageGate = useRef<HTMLElement>(null)
   const [difference, setDifference] = useState<ContextDifference>()
   const [conversation, setConversation] = useState<Conversation>()
+  const [conversationLoaded, setConversationLoaded] = useState(false)
+  const [wholeAttempt, setWholeAttempt] = useState('')
   const unarchived = !!run
   const savedRevision = run?.status === 'saved' ? run.revision : undefined
-  const turnRevision = log?.turnRevision
   useEffect(() => {
     if (!unarchived || renaming) return
     let active = true
-    void request<Conversation>(`/runs/${id}/conversation`).then(result => { if (active) setConversation(result) }).catch(() => {})
+    void request<Conversation>(`/runs/${id}/conversation?compact=1`)
+      .then(result => { if (active) setConversation(result) }).catch(() => {})
+      .finally(() => { if (active) setConversationLoaded(true) })
     return () => { active = false }
   }, [id, unarchived, run?.status, run?.title, savedRevision, turnRevision, renaming])
   const branch = conversation?.branches.find(item => item.id === conversation.activeBranchId)
@@ -174,16 +177,19 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   }, [editable, id, revision])
   const stageIndex = stageOverride ?? run?.stageIndex ?? 0
   const attempt = attemptOverride ?? (run?.status === 'queued' && stageIndex === run.stageIndex ? 0 : run?.attempts[stageIndex]?.length ?? 0)
-  const stageLog = log?.logs.get(stageLogKey(stageIndex, attempt))
-  const latestTurn = stageLog?.latestTurn
-  const latestTurnSeq = latestTurn?.name === 'started' ? latestTurn.seq : Number(details(latestTurn?.data).turn) || undefined
-  const scopedTurn = overviewTurn?.stage === stageIndex && overviewTurn.attempt === attempt ? overviewTurn : undefined
-  const hasOtherTurns = scopedTurn && branch?.turns.some(turn => turn.runId === id && turn.stage === stageIndex
-    && turn.attempt === attempt && turn.id !== scopedTurn.id)
-  const recordedTurnSeq = scopedTurn?.legacy ? undefined : scopedTurn?.seq
-  const followLatestTurn = !executionFocus && (hasOtherTurns || (recordedTurnSeq && latestTurnSeq !== undefined && recordedTurnSeq < latestTurnSeq))
-  const selectedTurnSeq = focusTurn ? recordedTurnSeq : followLatestTurn ? latestTurnSeq ?? recordedTurnSeq : undefined
-  const selectedLog = selectedTurnSeq === undefined ? stageLog : log?.logs.get(turnLogKey(selectedTurnSeq))
+  const currentTurns = branch?.turns.filter(turn => turn.runId === id && turn.stage === stageIndex && turn.attempt === attempt && !turn.legacy) ?? []
+  const latestTurn = currentTurns.at(-1)
+  const scopedTurn = selectedTurn && currentTurns.includes(selectedTurn) ? selectedTurn : undefined
+  const preferredTab = tab ?? defaultTab ?? statusTab
+  const preferredScope = preferredTab === 'timeline' || preferredTab === 'context' || preferredTab === 'tools'
+    || preferredTab === 'test' || preferredTab === 'native' ? preferredTab : undefined
+  const attemptKey = `${stageIndex}:${attempt}`
+  const narrowedTurn = scopedTurn?.seq ?? (currentTurns.length > 1 && !executionFocus ? latestTurn?.seq : undefined)
+  const selectedTurnSeq = wholeAttempt === attemptKey || preferredScope === 'context' || preferredScope === 'test' ? undefined : narrowedTurn
+  const history = useExecutionLog(id, run && conversationLoaded ? preferredScope : undefined, stageIndex, attempt, selectedTurnSeq,
+    !!liveStatus && terminalStatuses.has(liveStatus))
+  const stageLog = history?.log?.logs.get(stageLogKey(stageIndex, attempt))
+  const selectedLog = selectedTurnSeq === undefined ? stageLog : history?.log?.logs.get(turnLogKey(selectedTurnSeq))
   const frames = selectedLog?.frames ?? emptyFrames
   const toolFrames = useMemo(() => frames.filter(frame => frame.kind === 'agent_item' || frame.kind === 'test_output'), [frames])
   const messageFrames = useMemo(() => transcriptMessages(frames), [frames])
@@ -234,17 +240,16 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   }
   const visibleTabs = ([['overview', '任务概览'], ['timeline', '执行过程'], ['context', '任务上下文'], ['files', '文件变更'], ['test', '测试结果'], ['tools', '工具与日志'], ['native', '原始事件']] as const)
     .filter(([key]) => (key !== 'test' || stage.kind === 'test' || stage.acceptance === 'test') && (key !== 'files' || current))
-  const preferredTab = tab ?? defaultTab ?? statusTab
   const activeTab = visibleTabs.some(([key]) => key === preferredTab) ? preferredTab : 'timeline'
   const liveStage = run.stages[run.stageIndex]
   const liveAttempt = status === 'queued' ? undefined : run.attempts[run.stageIndex]?.at(-1)
   const activity = status === 'running' && liveAttempt?.status === 'running' && stageIndex === run.stageIndex
-    && attempt === liveAttempt.number && (!focusTurn || (latestTurn?.name === 'started' && selectedTurnSeq === latestTurn.seq))
+    && attempt === liveAttempt.number && (!focusTurn || (latestTurn && !latestTurn.end && selectedTurnSeq === latestTurn.seq))
     ? (connected && stageLog?.activity) || 'executing' : undefined
-  const guidanceTarget = liveAttempt?.sessionId && (!focusTurn || scopedTurn?.seq === latestTurnSeq)
+  const guidanceTarget = liveAttempt?.sessionId && (!focusTurn || scopedTurn?.seq === latestTurn?.seq)
     && stageIndex === run.stageIndex && attempt === liveAttempt.number
     ? { stageIndex, attempt } : undefined
-  const activeTurn = guidanceTarget && actionable && latestTurn?.name === 'started' ? latestTurn.seq : undefined
+  const activeTurn = guidanceTarget && actionable && latestTurn && !latestTurn.end ? latestTurn.seq : undefined
   const nextGuidanceAvailable = actionable && (status === 'waiting_stage' || activeTurn !== undefined)
   const currentGuidanceUnavailable = !activeTurn ? '当前没有执行中的轮次。'
     : !liveStage.engine || isApiExecutor(liveStage.engine) || !engineCapabilities(liveStage.engine.provider).steer ? '当前执行器不支持追加到本轮，可使用「下一轮处理」。' : undefined
@@ -255,6 +260,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const canChangeApproval = actionable && run.stages.slice(run.stageIndex).some(item => item.engine)
   const historical = stageIndex < run.stageIndex || (attempt > 0 && (status === 'queued' || attempt !== run.attempts[stageIndex]?.length))
   const sentPrompt = textOf(details(stageLog?.firstInput?.data).text)
+  const logMessage = history?.failed ? '执行记录连接中断，正在重连…' : '正在加载此范围的执行记录…'
   const handoffStage = stage.engine ? stageIndex : run.stages.findLastIndex((item, index) => item.engine && index < stageIndex)
   const contextStage = handoffStage < 0 ? stageIndex : handoffStage
   const desktopAttempt = contextStage === stageIndex ? current : run.attempts[contextStage]?.at(-1)
@@ -418,18 +424,24 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
           </select>}
         </div></div>
           <OutputReader viewKey={`${stageIndex}:${attempt}:${activeTab}:${focusTurn ?? ''}`} followInitially={followOutput && !focusTurn && (activeTab === 'timeline' || activeTab === 'tools')}
+            attemptScope={narrowedTurn && (activeTab === 'timeline' || activeTab === 'tools' || activeTab === 'native') ? {
+              expanded: wholeAttempt === attemptKey,
+              onToggle: () => setWholeAttempt(current => current === attemptKey ? '' : attemptKey),
+            } : undefined}
             toolbar={navigation => <div className="run-toolbar">
               <div className="tabs" role="tablist" aria-label="任务执行详情">{visibleTabs.map(([key, label]) =>
                 <button role="tab" aria-selected={key === activeTab} key={key} className={key === activeTab ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}</div>
               {navigation}
             </div>}>
             {activeTab === 'overview' && <section className="run-overview-page" aria-label="任务概览">
+              <RunOverview run={run} onInspect={inspect} />
               {conversation && branch && turns && <ExecutionRecords conversation={conversation} branch={branch} turns={turns}
                 activeTurnId={overviewTurn?.id} focus={focusTurn} />}
-              <RunOverview run={run} onInspect={inspect} />
             </section>}
+            {history?.failed && <p className="caption" role="status">{logMessage}</p>}
             {activeTab === 'timeline' && (messageFrames.length || activity
               ? <Transcript frames={messageFrames} activity={activity} compact />
+              : !history?.ready ? <p role="status">{logMessage}</p>
               : <Empty icon={Activity} title="暂无执行消息">开始执行后将在这里显示进度。</Empty>)}
             {activeTab === 'context' && <RunContext run={run} stageIndex={stageIndex} sentPrompt={sentPrompt} handoff={current?.handoff ?? (savedOutput ? splitHandoff(savedOutput).handoff : undefined)} historical={historical} optimizer={optimizer}
               onSaved={accept} difference={difference} catalog={catalog} experiences={current?.projectExperiences} promptAttempt={current}
@@ -441,12 +453,12 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
               } : undefined} />}
             {activeTab === 'files' && current && <FileChanges key={`${run.id}:${stageIndex}:${current.number}`}
               attempt={current} runId={run.id} stage={stageIndex} />}
-            {activeTab === 'tools' && <ToolLogs frames={toolFrames} />}
+            {activeTab === 'tools' && (history?.ready || toolFrames.length ? <ToolLogs frames={toolFrames} /> : <p role="status">{logMessage}</p>)}
             {activeTab === 'test' && (current?.test ? <div className="test-detail"><div className="test-header"><Status status={current.test.code === 0 ? 'succeeded' : 'failed'} />
               <span>退出码 {current.test.code ?? '—'}</span><span>{current.test.ms} ms</span>{current.test.signal && <span>{current.test.signal}</span>}</div>
               <ErrorLine text={current.test.error ?? current.analysisError ?? ''} /><Transcript frames={(stageLog?.frames ?? emptyFrames).filter(frame => frame.kind === 'test_output')} />
             </div> : <Empty icon={FlaskConical} title="暂无测试结果">测试命令结束后会在这里记录结果。</Empty>)}
-            {activeTab === 'native' && <RawLog chunk={selectedLog?.raw} />}
+            {activeTab === 'native' && (history?.ready || selectedLog?.raw ? <RawLog chunk={selectedLog?.raw} /> : <p role="status">{logMessage}</p>)}
           </OutputReader>
         </section>
         {guidanceTarget && <GuidanceComposer key={`${stageIndex}:${attempt}`} currentUnavailable={currentGuidanceUnavailable}

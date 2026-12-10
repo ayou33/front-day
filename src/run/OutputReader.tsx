@@ -2,8 +2,9 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ArrowDownToLine, ArrowUpToLine } from 'lucide-react'
 
-export function OutputReader({ viewKey, followInitially, toolbar, children }: {
-  viewKey: string; followInitially: boolean; toolbar: (navigation: ReactNode) => ReactNode; children: ReactNode
+export function OutputReader({ viewKey, followInitially, attemptScope, toolbar, children }: {
+  viewKey: string; followInitially: boolean; attemptScope?: { expanded: boolean; onToggle: () => void }
+  toolbar: (navigation: ReactNode) => ReactNode; children: ReactNode
 }) {
   const viewport = useRef<HTMLDivElement>(null)
   const [scroll, setScroll] = useState({ viewKey, following: followInitially })
@@ -23,7 +24,9 @@ export function OutputReader({ viewKey, followInitially, toolbar, children }: {
   }
 
   return <>
-    {toolbar(<div className="output-navigation" role="group" aria-label="跳转执行输出">
+    {toolbar(<div className="output-navigation" role="group" aria-label="执行输出工具">
+      {attemptScope && <button type="button" className="output-scope-toggle" aria-pressed={attemptScope.expanded}
+        title={attemptScope.expanded ? '切回本轮' : '查看整个尝试'} onClick={attemptScope.onToggle}>整个尝试</button>}
       <button type="button" aria-label="跳到输出开头" title="跳到输出开头" onClick={() => jump(false)}><ArrowUpToLine size={16} /></button>
       <button type="button" aria-label="跳到最新输出" aria-pressed={following} title={following ? '正在跟随最新输出' : '跳到最新输出'}
         className={following ? 'following' : undefined} onClick={() => jump(true)}><ArrowDownToLine size={16} /></button>

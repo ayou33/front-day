@@ -33,7 +33,7 @@ import type { TaskNotificationDelivery } from '../task-notification-delivery.ts'
 import type { Workflow } from '../run/workflow.ts'
 import type { AutomaticWorkspaceMcp } from '../workspace/mcp-setup.ts'
 import { createWorkspaceConnection, defaultWorkspace, revokeWorkspaceConnections, saveWorkspaceSharing, workspaceSharing } from '../workspace/sharing.ts'
-import { conversation } from '../run/conversation-branches.ts'
+import { conversation, conversationTurns } from '../run/conversation-branches.ts'
 import { sessionContextUsage } from '../run/session-context-usage.ts'
 import { events, json, publicRun, send, taskNoticeEvents, taskRequestLimit } from './respond.ts'
 
@@ -451,7 +451,13 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     }
     if (id && req.method === 'GET' && action === 'conversation') {
       workflow.requireUnarchivedRun(id)
-      return send(res, conversation(store, id))
+      return send(res, conversation(store, id, url.searchParams.get('compact') === '1'))
+    }
+    if (id && req.method === 'GET' && action === 'conversation-turn' && parts.length === 4) {
+      const run = workflow.requireUnarchivedRun(id)
+      const turn = conversationTurns(store, run).find(turn => turn.id === url.searchParams.get('turn'))
+      if (!turn) throw new HttpError(404, '找不到该轮会话')
+      return send(res, turn)
     }
     if (id && req.method === 'GET' && action === 'related') {
       return send(res, store.relatedRuns(id))
@@ -495,7 +501,11 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       const page = z.coerce.number().int().min(1).parse(url.searchParams.get('page') ?? 1)
       return send(res, await workflow.readContext(id, stage, requestId, undefined, undefined, page))
     }
-    if (id && req.method === 'GET' && !action) return send(res, publicRun(workflow.requireRun(id)))
+    if (id && req.method === 'GET' && !action) {
+      const compact = url.searchParams.get('view') === '1'
+      const record = publicRun(workflow.requireRun(id), compact)
+      return send(res, compact ? { record, cursor: store.eventCursor(id) } : record)
+    }
     if (id && req.method === 'POST' && action) {
       const body = object(await json(req))
       if (action !== 'unarchive') workflow.requireUnarchivedRun(id)

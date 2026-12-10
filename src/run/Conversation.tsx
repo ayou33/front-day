@@ -3,7 +3,8 @@ import { ChevronDown, ChevronUp, Crosshair, GitFork, MessageSquare } from 'lucid
 import type { Conversation, ConversationBranch, ConversationTurn } from '../../shared/contracts.ts'
 import { RichTextContent } from '../rich-text/RichTextContent.tsx'
 import { taskGoalValue } from '../tasks/task-goal.ts'
-import { dateTime, Empty, Status } from '../components/ui.tsx'
+import { dateTime, Empty, ErrorLine, message, Status } from '../components/ui.tsx'
+import { read } from '../api.ts'
 import { AgentResult, MessageText } from './Transcript.tsx'
 import { turnTitle } from './turn-title.ts'
 
@@ -31,6 +32,30 @@ function BranchSelector({ conversation, branch }: { conversation: Conversation; 
       if (next) window.location.hash = recordsLink(next.latestRunId)
     }}>{conversation.branches.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select>
   </label>
+}
+
+function TurnDetails({ turn }: { turn: ConversationTurn }) {
+  const [loaded, setLoaded] = useState<ConversationTurn>()
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const { id, runId, end, status, detailsPending } = turn
+  useEffect(() => {
+    if (!detailsPending) return
+    const controller = new AbortController()
+    read<ConversationTurn>(`/runs/${encodeURIComponent(runId)}/conversation-turn?turn=${encodeURIComponent(id)}`, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setLoaded(value) })
+      .catch(error => { if (!controller.signal.aborted) setError(message(error)) })
+    return () => controller.abort()
+  }, [runId, id, end, status, detailsPending, retry])
+  const detail = detailsPending ? loaded : turn
+  return <>
+    <section><h4>目标</h4>{detail?.goalImages?.length
+      ? <RichTextContent value={taskGoalValue({ id: runId, goal: detail.input, goalImages: detail.goalImages })} />
+      : <MessageText text={detail?.input ?? turn.input} />}</section>
+    {detail?.reply && <section><h4>结果</h4><AgentResult text={detail.reply} handoff={detail.handoff} /></section>}
+    {error ? <><ErrorLine text={error} /><button type="button" className="button compact" onClick={() => { setError(''); setRetry(value => value + 1) }}>重新加载本轮</button></>
+      : !detail && <p className="caption" role="status">正在加载本轮详情…</p>}
+  </>
 }
 
 export function ExecutionRecords({ conversation, branch, turns, activeTurnId, focus }: {
@@ -65,12 +90,6 @@ export function ExecutionRecords({ conversation, branch, turns, activeTurnId, fo
         const detailsId = `conversation-details-${turn.id}`
         const title = turnTitle(`${turn.legacy ? '早期执行记录' : `第 ${index + 1} 轮`} · ${turn.input}`)
         const related = conversation.branches.filter(item => item.source?.turnId === turn.id)
-        const evidence = <>
-          <section><h4>目标</h4>{turn.goalImages?.length
-            ? <RichTextContent value={taskGoalValue({ id: turn.runId, goal: turn.input, goalImages: turn.goalImages })} />
-            : <MessageText text={turn.input} />}</section>
-          {turn.reply && <section><h4>结果</h4><AgentResult text={turn.reply} handoff={turn.handoff} /></section>}
-        </>
         return <article key={turn.id} id={`conversation-turn-${turn.id}`} className="conversation-turn">
           <header className="conversation-turn-header">
             <div className="conversation-turn-heading">
@@ -90,7 +109,7 @@ export function ExecutionRecords({ conversation, branch, turns, activeTurnId, fo
               {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
             </button>
           </header>
-          <div id={detailsId} className="conversation-evidence" hidden={!expanded}>{expanded && evidence}</div>
+          <div id={detailsId} className="conversation-evidence" hidden={!expanded}>{expanded && <TurnDetails turn={turn} />}</div>
           {related.map(item => <a className="conversation-child" key={item.id} href={recordsLink(item.latestRunId)}>
             <GitFork size={15} />{item.source?.kind === 'fork' ? '分支' : '另开的会话'} · {item.title}
           </a>)}

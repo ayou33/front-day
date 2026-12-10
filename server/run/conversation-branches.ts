@@ -6,8 +6,8 @@ import { sameSessionEngine } from './continuation-context.ts'
 import { object, string } from '../rpc.ts'
 import type { Store } from '../storage/index.ts'
 
-export function conversationTurns(store: Store, run: Run): ConversationTurn[] {
-  const events = store.conversationEvents(run.id)
+export function conversationTurns(store: Store, run: Run, compact = false): ConversationTurn[] {
+  const events = store.conversationEvents(run.id, compact)
   const turns: ConversationTurn[] = []
   const recorded = new Map<number, ConversationTurn>()
   for (const event of events) {
@@ -68,10 +68,13 @@ export function conversationTurns(store: Store, run: Run): ConversationTurn[] {
     id: run.id, runId: run.id, stage: run.stageIndex, attempt: 0, input: run.goal || run.title, goalImages: run.goalImages,
     at: run.createdAt, status: run.status, legacy: terminalStatuses.has(run.status),
   })
-  return turns
+  if (!compact) return turns
+  return turns.map(({ reply, supplements, handoff, goalImages, ...turn }) => ({
+    ...turn, input: turn.input.slice(0, 320), detailsPending: true,
+  }))
 }
 
-export function conversation(store: Store, id: string): Conversation | undefined {
+export function conversation(store: Store, id: string, compact = false): Conversation | undefined {
   const group = store.relatedRuns(id)
   if (!group) return undefined
   const runs = new Map(group.runs.flatMap(summary => {
@@ -80,7 +83,7 @@ export function conversation(store: Store, id: string): Conversation | undefined
   }))
   const branches = new Map<string, ConversationBranch>()
   const branchIds = new Map<string, string>()
-  const turnsByRun = new Map([...runs].map(([runId, run]) => [runId, conversationTurns(store, run)]))
+  const turnsByRun = new Map([...runs].map(([runId, run]) => [runId, conversationTurns(store, run, compact)]))
   function place(run: Run): ConversationBranch {
     const existing = branchIds.get(run.id)
     if (existing) return branches.get(existing)!

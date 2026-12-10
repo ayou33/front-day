@@ -157,7 +157,7 @@ export type RunEvent = {
 export type ConversationTurn = {
   id: string; runId: string; stage: number; stageName?: string; attempt: number; seq?: number; end?: number
   input: string; goalImages?: InlineImage[]; reply?: string; supplements?: string[]; at: string; status: RunStatus
-  nativeId?: string; canFork?: boolean; legacy?: boolean; handoff?: Handoff
+  nativeId?: string; canFork?: boolean; legacy?: boolean; handoff?: Handoff; detailsPending?: boolean
   files?: number; test?: Pick<TestResult, 'code' | 'ms'>
 }
 export type ConversationBranch = {

@@ -31,6 +31,8 @@ export function initializeStorage(store: Store) {
     CREATE TABLE IF NOT EXISTS run_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id), json TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS run_events_order ON run_events(run_id, seq);
     CREATE INDEX IF NOT EXISTS run_conversation_events ON run_events(run_id, seq) WHERE ${conversationEventFilter};
+    CREATE INDEX IF NOT EXISTS run_stage_states ON run_events(run_id, json_extract(json, '$.stageIndex'), json_extract(json, '$.attempt'), seq)
+      WHERE json_extract(json, '$.kind') = 'state';
     CREATE TABLE IF NOT EXISTS run_native_event_blocks (
       run_id TEXT NOT NULL REFERENCES runs(id), last_seq INTEGER NOT NULL, payload BLOB NOT NULL,
       PRIMARY KEY (run_id, last_seq)

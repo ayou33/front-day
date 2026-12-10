@@ -286,6 +286,16 @@
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 .output-navigation button:hover, .output-navigation button.following { color: var(--brand-ink); background: var(--brand-tint); }
+.output-navigation .output-scope-toggle {
+  width: auto;
+  height: 26px;
+  margin-inline-end: 4px;
+  padding-inline: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.output-navigation .output-scope-toggle[aria-pressed="true"] { color: var(--brand-ink); background: var(--brand-tint); }
 
 .output-viewport { --run-content-gap: 8px; flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .output-viewport:focus-visible { outline-offset: -2px; }

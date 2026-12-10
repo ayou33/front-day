@@ -20,6 +20,7 @@ import { deleteOptionalStorage, storageUsage } from './maintenance.ts'
 import { conversationEventFilter, initializeStorage } from './migrations.ts'
 import { ModelApiSettings } from './model-apis.ts'
 import { packRunEvents, readEventPage, sessionUsageFilter } from './event-blocks.ts'
+import type { EventSelection } from './event-blocks.ts'
 import { parse } from './parse.ts'
 
 function accountBinding(account: Account) {
@@ -700,12 +701,46 @@ export class Store {
     for (const { id, event } of committed) this.events.emit(id, event)
   }
 
-  history(runId: string, after: number, limit = 500): RunEvent[] {
-    return readEventPage(this.db, runId, after, limit)
+  history(runId: string, after: number, limit = 500, selection?: EventSelection): RunEvent[] {
+    return readEventPage(this.db, runId, after, limit, selection)
   }
 
-  conversationEvents(runId: string): RunEvent[] {
-    return this.db.prepare(`SELECT seq, json FROM run_events WHERE run_id = ?
+  eventCursor(runId: string) {
+    return Number(this.db.prepare('SELECT max(seq) AS seq FROM run_events WHERE run_id = ?').get(runId)?.seq ?? 0)
+  }
+
+  attemptRange(run: Run, stage: number, attempt: number) {
+    const firstState = this.db.prepare(`SELECT seq FROM run_events WHERE run_id = ?
+      AND json_extract(json, '$.kind') = 'state'
+      AND json_extract(json, '$.stageIndex') = ? AND json_extract(json, '$.attempt') = ?
+      ORDER BY seq LIMIT 1`)
+    const start = firstState.get(run.id, stage, attempt)?.seq
+    const nextStage = run.attempts.findIndex((attempts, index) => index > stage && attempts.length > 0)
+    const nextAttempt = run.attempts[stage]?.find(item => item.number > attempt)
+    const end = nextAttempt ? firstState.get(run.id, stage, nextAttempt.number)?.seq
+      : nextStage >= 0 ? firstState.get(run.id, nextStage, run.attempts[nextStage][0].number)?.seq : undefined
+    // An attempt's running state is saved before any of its prompt or output events.
+    return { after: start === undefined ? 0 : Number(start) - 1, through: end === undefined ? undefined : Number(end) - 1 }
+  }
+
+  turnBoundary(runId: string, stage: number, attempt: number, seq: number) {
+    const start = this.db.prepare(`SELECT 1 FROM run_events WHERE run_id = ? AND seq = ?
+      AND json_extract(json, '$.kind') = 'turn' AND json_extract(json, '$.name') = 'started'
+      AND json_extract(json, '$.stageIndex') = ? AND json_extract(json, '$.attempt') = ?`).get(runId, seq, stage, attempt)
+    if (!start) throw new HttpError(404, '找不到该次尝试下的会话轮次')
+    const end = this.db.prepare(`SELECT seq, json_extract(json, '$.name') AS name FROM run_events
+      WHERE run_id = ? AND seq > ? AND json_extract(json, '$.kind') = 'turn'
+      AND json_extract(json, '$.stageIndex') = ? AND json_extract(json, '$.attempt') = ?
+      AND (json_extract(json, '$.name') = 'started'
+        OR (json_extract(json, '$.name') = 'finished' AND json_extract(json, '$.data.turn') = ?))
+      ORDER BY seq LIMIT 1`).get(runId, seq, stage, attempt, seq)
+    return end ? Number(end.seq) - (end.name === 'started' ? 1 : 0) : undefined
+  }
+
+  conversationEvents(runId: string, compact = false): RunEvent[] {
+    return this.db.prepare(`SELECT seq, ${compact ? `CASE WHEN json_extract(json, '$.name') = 'started'
+      THEN json_set(json, '$.data.text', substr(json_extract(json, '$.data.text'), 1, 320))
+      ELSE json_remove(json, '$.data.text') END` : 'json'} AS json FROM run_events WHERE run_id = ?
       AND (${conversationEventFilter})
       ORDER BY seq`).all(runId).map(row => ({ ...parse<RunEvent>(row), seq: Number(row.seq) }))
   }

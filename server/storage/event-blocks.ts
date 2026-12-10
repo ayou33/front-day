@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { brotliCompressSync, brotliDecompressSync, constants, gunzipSync, gzipSync } from 'node:zlib'
-import type { RunEvent } from '../../shared/contracts.ts'
+import type { EventKind, RunEvent } from '../../shared/contracts.ts'
 import { parse } from './parse.ts'
 
 export const sessionUsageFilter = `json_extract(json, '$.kind') = 'native'
@@ -20,6 +20,13 @@ const blockFormats = {
     compress: (input: string) => brotliCompressSync(input, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }) },
 }
 type BlockKind = keyof typeof blockFormats
+export type EventSelection = { kinds?: EventKind[]; stage?: number; attempt?: number; through?: number }
+
+export function selectedEvent(event: RunEvent, selection: EventSelection) {
+  return (!selection.kinds || selection.kinds.includes(event.kind))
+    && (selection.stage === undefined || event.stageIndex === selection.stage && event.attempt === selection.attempt)
+    && (selection.through === undefined || event.seq <= selection.through)
+}
 
 // The caller owns the transaction that moves each event out of the live table.
 export function packRunEvents(db: DatabaseSync, runId: string) {
@@ -76,26 +83,42 @@ function packEvents(db: DatabaseSync, runId: string, kind: BlockKind) {
   flush()
 }
 
-function* readLiveEvents(db: DatabaseSync, runId: string, after: number): Generator<RunEvent, void> {
-  const select = db.prepare('SELECT seq, json FROM run_events WHERE run_id = ? AND seq > ? ORDER BY seq')
-  for (const row of select.iterate(runId, after)) yield { ...parse<RunEvent>(row), seq: Number(row.seq) }
+function* readLiveEvents(db: DatabaseSync, runId: string, after: number, selection: EventSelection): Generator<RunEvent, void> {
+  const conditions = ['run_id = ?', 'seq > ?']
+  const bindings: (number | string)[] = [runId, after]
+  if (selection.through !== undefined) { conditions.push('seq <= ?'); bindings.push(selection.through) }
+  if (selection.stage !== undefined) {
+    conditions.push("json_extract(json, '$.stageIndex') = ? AND json_extract(json, '$.attempt') = ?")
+    bindings.push(selection.stage, selection.attempt!)
+  }
+  if (selection.kinds) {
+    conditions.push(`json_extract(json, '$.kind') IN (${selection.kinds.map(() => '?').join(',')})`)
+    bindings.push(...selection.kinds)
+  }
+  const select = db.prepare(`SELECT seq, json FROM run_events WHERE ${conditions.join(' AND ')} ORDER BY seq`)
+  for (const row of select.iterate(...bindings)) yield { ...parse<RunEvent>(row), seq: Number(row.seq) }
 }
 
-function* readPackedEvents(db: DatabaseSync, runId: string, after: number, kind: BlockKind): Generator<RunEvent, void> {
+function* readPackedEvents(db: DatabaseSync, runId: string, after: number, kind: BlockKind, selection: EventSelection): Generator<RunEvent, void> {
   const { table, decompress } = blockFormats[kind]
-  const blocks = db.prepare(`SELECT payload FROM ${table} WHERE run_id = ? AND last_seq > ? ORDER BY last_seq`)
+  const blocks = db.prepare(`SELECT last_seq, payload FROM ${table} WHERE run_id = ? AND last_seq > ? ORDER BY last_seq`)
   for (const row of blocks.iterate(runId, after)) {
     const entries = JSON.parse(decompress(row.payload as Uint8Array).toString()) as [number, Omit<RunEvent, 'seq'>][]
     for (const [seq, event] of entries) {
-      if (seq > after) yield { ...event, seq }
+      if (selection.through !== undefined && seq > selection.through) return
+      if (seq > after && selectedEvent({ ...event, seq }, selection)) yield { ...event, seq }
     }
+    if (selection.through !== undefined && Number(row.last_seq) >= selection.through) return
   }
 }
 
-export function readEventPage(db: DatabaseSync, runId: string, after: number, limit: number): RunEvent[] {
-  if (limit === 0) return []
-  const streams = [readLiveEvents(db, runId, after),
-    readPackedEvents(db, runId, after, 'native'), readPackedEvents(db, runId, after, 'display')]
+export function readEventPage(db: DatabaseSync, runId: string, after: number, limit: number, selection: EventSelection = {}): RunEvent[] {
+  if (limit === 0 || selection.through !== undefined && after >= selection.through) return []
+  const streams = [readLiveEvents(db, runId, after, selection)]
+  if (!selection.kinds || selection.kinds.includes('native')) streams.push(readPackedEvents(db, runId, after, 'native', selection))
+  if (!selection.kinds || selection.kinds.includes('agent_text') || selection.kinds.includes('agent_item')) {
+    streams.push(readPackedEvents(db, runId, after, 'display', selection))
+  }
   const result: RunEvent[] = []
   try {
     const next = streams.map(stream => stream.next().value)
