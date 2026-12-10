@@ -134,7 +134,8 @@ export function App() {
         {service === 'loading' ? <div className="loading" role="status">正在连接工作台…</div> : <PageBoundary key={route.page} label={pages[route.page].label}>
           {route.page === 'projects' && <ProjectsView catalog={catalog} refresh={refresh} projectId={route.id} iterationId={route.iterationId} focusElements={route.focusElements} select={(id, iterationId) => go('projects', id, iterationId)}
             startTask={(project, iteration, firstReadOnly) => void newTask(project, iteration, firstReadOnly)} runs={runs} openRun={openRun} />}
-          {route.page === 'plans' && <PlansView key={preferences.dataDirectory} catalog={catalog} openRun={openRun} onChange={() => void refreshPlans().catch(() => {})} />}
+          {route.page === 'plans' && <PlansView key={preferences.dataDirectory} catalog={catalog} openRun={openRun}
+            onChange={() => void Promise.allSettled([refreshPlans(), refresh()])} />}
           {route.page === 'experiences' && <ExperiencesView key={preferences.dataDirectory} catalog={catalog} taskRunning={running} />}
           {route.page === 'runs' && <>
             {route.id && route.attention && <a className="button compact attention-return" href={attentionHash(route.attention)}>返回待我处理</a>}

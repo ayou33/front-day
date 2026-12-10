@@ -15,6 +15,8 @@ import { sharing, usesProjectFiles } from '../../shared/task-context.ts'
 import { approvalLabels } from '../../shared/engines.ts'
 import type { ApprovalMode } from '../../shared/engines.ts'
 import type { Preferences } from '../../shared/preferences.ts'
+import { localPlanDate, pastPlanDateError } from '../../shared/plans.ts'
+import type { PlanScheduleChange } from '../../shared/plans.ts'
 import { findExecutable } from '../executors/local/discovery.ts'
 import { compatibleSession, saveHandoff, stamp } from './continuation-context.ts'
 import { forkSource } from './conversation-branches.ts'
@@ -104,6 +106,25 @@ export class Workflow {
     if (this.store.getConfig('projects', run.project.id)?.archivedAt) throw new HttpError(409, '请先恢复归档项目')
     if (run.iteration && this.store.getConfig('iterations', run.iteration.id)?.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
     if (title !== run.title) this.store.saveRunTitle(run, title)
+  }
+
+  updateTaskPlan(id: string, patch: PlanScheduleChange) {
+    const stored = this.requireUnarchivedRun(id)
+    const run = this.active.get(id)?.run ?? stored
+    if (run.iteration || this.store.runRootId(id) !== id || !run.dueDate) throw new HttpError(409, '任务没有可编辑的项目排期')
+    const project = this.store.getConfig('projects', run.project.id)
+    if (!project || project.archivedAt) throw new HttpError(409, '请先恢复任务所属项目')
+    const { name, startDate, endDate, ...metadata } = patch
+    const previous = { startDate: run.taskPlan?.startDate ?? run.dueDate, endDate: run.dueDate }
+    const dates = { startDate: startDate ?? previous.startDate, endDate: endDate ?? previous.endDate }
+    if (dates.startDate > dates.endDate) throw new HttpError(400, '结束日期不能早于开始日期')
+    const error = pastPlanDateError(dates, localPlanDate(), previous)
+    if (error) throw new HttpError(400, error)
+    this.store.saveRunPlan(run, {
+      title: name ?? run.title, hasCustomTitle: name ? true : run.hasCustomTitle, dueDate: dates.endDate,
+      taskPlan: { ...run.taskPlan, ...metadata, startDate: dates.startDate },
+    })
+    return run
   }
 
   recover() {
@@ -243,6 +264,12 @@ export class Workflow {
       workspaceDirectory: selectedWorkspace ? project.directory : undefined,
       stages, resources, pending: [], error: undefined,
       accounts: catalog.accounts.filter(account => resources.some(resource => resource.accountId === account.id)),
+    }
+    if (iterationId || !updated.dueDate) {
+      updated.dueDate = undefined
+      updated.taskPlan = undefined
+    } else if (updated.taskPlan?.startDate && updated.taskPlan.startDate > updated.dueDate) {
+      updated.taskPlan = { ...updated.taskPlan, startDate: updated.dueDate }
     }
     this.store.saveRun(updated, true, true, input.goalImages)
     this.store.append(updated, 'system', '任务已更新', { text: '任务配置已更新，尚未开始执行' })

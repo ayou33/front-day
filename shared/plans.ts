@@ -3,8 +3,15 @@ export type PlanStatus = (typeof planStatuses)[number]
 export const planStatusLabels = { planned: '未开始', 'in-progress': '进行中', done: '已完成' }
 export const planMarkStyles = ['border', 'fill'] as const
 export const planMarkLabelMax = 24
+export const planPostponementNoteMax = 2000
 
 export type PlanDates = { startDate: string; endDate: string }
+export type PlanSchedule = PlanDates & { status: PlanStatus; notes?: string; postponementNote?: string }
+export type PlanScheduleChange = Partial<PlanSchedule & { name: string }>
+
+export function scheduledPlanStatus(task: { plan?: { status?: PlanStatus }; complete: boolean; status: string }): PlanStatus {
+  return task.plan?.status ?? (task.complete ? 'done' : task.status === 'saved' || task.status === 'queued' ? 'planned' : 'in-progress')
+}
 
 export function deliveryDates(today: string) {
   const date = new Date(`${today}T00:00:00Z`)

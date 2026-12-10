@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import ExcelJS from 'exceljs'
 import type { Run } from '../shared/contracts.ts'
-import { deliveryDates, planReportDates } from '../shared/plans.ts'
+import { deliveryDates, localPlanDate, planReportDates, scheduledPlanStatus } from '../shared/plans.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
 import { dispatchSchema, planReportSchema } from '../shared/schemas.ts'
 import { buildPlanReport } from '../server/plan-report.ts'
 import { Workflow } from '../server/run/workflow.ts'
 import { Store } from '../server/storage/index.ts'
+import { api } from '../server/http/api.ts'
+import type { ApiDeps } from '../server/http/api.ts'
 import { workspaceContext } from '../server/workspace/context.ts'
 import { listWorkspaceTasks, readWorkspaceTask } from '../server/workspace/tasks.ts'
 
@@ -16,6 +20,52 @@ test('总结范围支持本周截至今天、上周和所选月份', () => {
   assert.deepEqual(planReportDates('week', '2026-01-02', '2025-12'), { startDate: '2025-12-29', endDate: '2026-01-02' })
   assert.deepEqual(planReportDates('previous-week', '2026-01-02', '2025-12'), { startDate: '2025-12-22', endDate: '2025-12-28' })
   assert.deepEqual(planReportDates('month', '2026-01-02', '2024-02'), { startDate: '2024-02-01', endDate: '2024-02-29' })
+})
+
+test('月历写回任务和迭代的计划属性，延期说明和混合排序可回读', async t => {
+  const store = new Store(':memory:')
+  const workflow = new Workflow(store, () => defaultPreferences, () => '')
+  t.after(async () => { await workflow.close(); store.close() })
+  const project = store.saveConfig('projects', { name: '计划项目', directory: process.cwd(), description: '', testCommand: null })
+  const today = localPlanDate()
+  const tomorrow = deliveryDates(today).tomorrow
+  const dates = { startDate: today, endDate: tomorrow }
+  const iteration = store.saveIteration({ projectId: project.id, name: '旧迭代', description: '迭代内容', schedule: { ...dates, status: 'planned' } })
+  const task = await workflow.dispatch(dispatchSchema.parse({
+    requestId: randomUUID(), projectId: project.id, iterationId: null, engineId: 'codex-default', dueDate: tomorrow, goal: '原任务', start: false,
+  }))
+  const deps = { store: () => store, workflow: () => workflow } as ApiDeps
+  const request = async (path: string, method: string, value: object) => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(value))]), {
+      method, headers: { 'content-type': 'application/json' },
+    }) as unknown as IncomingMessage
+    const res = { writeHead() {}, end() {} } as unknown as ServerResponse
+    const url = new URL(path, 'http://localhost')
+    await api(deps, req, res, url, url.pathname.split('/').filter(Boolean))
+  }
+  await request(`/api/plans/iterations/${iteration.id}`, 'PATCH', {
+    name: '更名迭代', endDate: tomorrow, status: 'in-progress', postponementNote: '等待评审',
+  })
+  const updatedIteration = store.getConfig('iterations', iteration.id)!
+  assert.equal(updatedIteration.name, '更名迭代')
+  assert.equal(updatedIteration.description, '迭代内容')
+  assert.equal(updatedIteration.schedule?.postponementNote, '等待评审')
+  await request(`/api/plans/tasks/${task.id}`, 'PATCH', {
+    startDate: today, name: '更名任务', status: 'done', postponementNote: '完成前补充验证',
+  })
+  const updated = workflow.requireRun(task.id)
+  assert.equal(updated.title, '更名任务')
+  assert.equal(updated.status, 'saved')
+  assert.equal(updated.dueDate, tomorrow)
+  assert.equal(updated.taskPlan?.postponementNote, '完成前补充验证')
+  const scheduled = store.scheduledTasks({ startDate: today, endDate: today })[0]
+  assert.equal(scheduledPlanStatus(scheduled), 'done')
+  assert.equal(scheduled.complete, false)
+  const manual = store.saveConfig('plan-items', { ...dates, name: '独立计划', status: 'in-progress', notes: '', postponementNote: '等待材料' })
+  const order = [`task:${task.id}`, manual.id, `iteration:${iteration.id}`]
+  await request('/api/plans/order', 'POST', { date: today, ids: order })
+  assert.deepEqual(store.calendarPlanOrder(dates)[today], order)
+  assert.throws(() => store.saveCalendarPlanOrder(tomorrow, order), /日期已变化/)
 })
 
 test('报告以截止日前的复验为准，月历和 MCP 读取当前且已授权的交付结果', async t => {

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronDown, ChevronUp, Folder, FolderOpen, KeyRound, Link2, Milestone, Pencil, Plus, Terminal } from 'lucide-react'
 import { elementTypeGroups, elementTypeHints, projectFields, taskElements, taskTypeLabel } from '../../shared/context.ts'
 import type { Account, Iteration, IterationAction, Project, ProjectAction, Resource, RunGroup } from '../../shared/contracts.ts'
-import { localPlanDate, planStatuses, planStatusLabels } from '../../shared/plans.ts'
+import { localPlanDate, planPostponementNoteMax, planStatuses, planStatusLabels } from '../../shared/plans.ts'
 import type { PlanStatus } from '../../shared/plans.ts'
 import { request } from '../api.ts'
 import { attentionHash, taskHistoryHash } from '../routes.ts'
@@ -314,6 +314,10 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
           onChange={event => setIterationEdit({ ...iterationEdit, schedule: { ...schedule, status: event.target.value as PlanStatus } })}>
           {planStatuses.map(status => <option value={status} key={status}>{planStatusLabels[status]}</option>)}
         </select></Field>
+        <Field label="计划备注"><textarea rows={2} value={schedule.notes ?? ''}
+          onChange={event => setIterationEdit({ ...iterationEdit, schedule: { ...schedule, notes: event.target.value } })} /></Field>
+        <Field label="延期说明（可选）"><textarea rows={2} maxLength={planPostponementNoteMax} value={schedule.postponementNote ?? ''}
+          onChange={event => setIterationEdit({ ...iterationEdit, schedule: { ...schedule, postponementNote: event.target.value } })} /></Field>
         <button type="button" className="button compact" onClick={() => setIterationEdit({ ...iterationEdit, schedule: null })}>移除迭代排期</button>
       </> : <button type="button" className="button compact" onClick={() => setIterationEdit({ ...iterationEdit,
         schedule: { startDate: '', endDate: '', status: 'planned' } })}>设置迭代排期</button>}

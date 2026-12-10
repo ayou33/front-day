@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Catalog, PlanItem } from '../shared/contracts.ts'
 import { localPlanDate } from '../shared/plans.ts'
+import type { PlanSchedule } from '../shared/plans.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
 import type { Preferences } from '../shared/preferences.ts'
 import type { ExperiencePendingCount } from '../shared/project-experiences.ts'
@@ -16,6 +17,7 @@ export function useWorkspaceData() {
   const [catalog, setCatalog] = useState(emptyCatalog)
   const [preferences, setPreferences] = useState<Preferences>(defaultPreferences)
   const [plans, setPlans] = useState<PlanItem[]>([])
+  const [taskPlanBrief, setTaskPlanBrief] = useState<Pick<PlanSchedule, 'endDate' | 'status'>[]>([])
   const [running, setRunning] = useState(false)
   const [pendingExperiences, setPendingExperiences] = useState(0)
   const [connection, setConnection] = useState<{ status: 'loading' | 'ready' | 'error'; error: string }>({ status: 'loading', error: '' })
@@ -31,8 +33,14 @@ export function useWorkspaceData() {
   }, [])
   const refreshPlans = useCallback(async (signal?: AbortSignal) => {
     const revision = ++plansRevision.current
-    const value = await read<PlanItem[]>('/config/plan-items', signal)
-    if (!signal?.aborted && revision === plansRevision.current) setPlans(value)
+    const [value, tasks] = await Promise.all([
+      read<PlanItem[]>('/config/plan-items', signal),
+      read<Pick<PlanSchedule, 'endDate' | 'status'>[]>('/plans/task-brief', signal).catch(() => undefined),
+    ])
+    if (!signal?.aborted && revision === plansRevision.current) {
+      setPlans(value)
+      if (Array.isArray(tasks)) setTaskPlanBrief(tasks)
+    }
   }, [])
   const acceptPreferences = useCallback((value: Preferences) => {
     preferencesRevision.current++
@@ -76,7 +84,10 @@ export function useWorkspaceData() {
   }, [preferences.theme])
 
   const today = localPlanDate()
-  const briefing = useMemo(() => planBriefing(plans, today, catalog.iterations), [plans, today, catalog.iterations])
-  return { catalog, preferences, running, service: connection.status, serviceError: connection.error, briefing,
+  const briefing = useMemo(() => {
+    const openProjects = new Set(catalog.projects.filter(project => !project.archivedAt).map(project => project.id))
+    return planBriefing(plans, today, catalog.iterations.filter(iteration => openProjects.has(iteration.projectId)), taskPlanBrief)
+  }, [plans, today, catalog, taskPlanBrief])
+  return { catalog, preferences, running, pendingExperiences, service: connection.status, serviceError: connection.error, briefing,
     refresh, refreshPlans, acceptPreferences, markRunning }
 }

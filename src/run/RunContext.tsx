@@ -15,6 +15,7 @@ import { ContextScope } from '../tasks/ContextScope.tsx'
 import { HandoffSummary } from './Transcript.tsx'
 import { AppliedExperiences } from './RunExperiences.tsx'
 import { PromptContext } from './PromptContext.tsx'
+import { planStatusLabels } from '../../shared/plans.ts'
 
 export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, optimizer, onSaved, difference, catalog, experiences, promptAttempt, trial }: {
   run: Run; stageIndex: number; sentPrompt: string; handoff?: Handoff; historical: boolean; optimizer?: PromptOptimizerSettings; onSaved: (run: Run) => void
@@ -101,6 +102,10 @@ export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, o
     {!historical && <dl className="project-facts">
       <div><dt>任务目标</dt><dd><RichTextContent value={run.goal || run.goalImages?.length ? taskGoalValue(run) : { text: run.title, images: [] }} /></dd></div>
       {!run.iteration && run.dueDate && <div><dt>交付日期</dt><dd>{run.dueDate}</dd></div>}
+      {run.taskPlan?.startDate && run.taskPlan.startDate !== run.dueDate && <div><dt>计划开始日期</dt><dd>{run.taskPlan.startDate}</dd></div>}
+      {run.taskPlan?.status && <div><dt>计划状态</dt><dd>{planStatusLabels[run.taskPlan.status]}</dd></div>}
+      {run.taskPlan?.notes && <div><dt>计划备注</dt><dd>{run.taskPlan.notes}</dd></div>}
+      {run.taskPlan?.postponementNote && <div><dt>延期说明</dt><dd>{run.taskPlan.postponementNote}</dd></div>}
       <div><dt>工作目录</dt><dd className="mono path">{project.directory}</dd></div>
       {project.description && <div><dt>项目说明</dt><dd>{project.description}</dd></div>}
       {projectFields.map(({ key, label }) => project.context?.[key]?.trim() && <div key={key}><dt>{label}</dt><dd>{project.context[key]}</dd></div>)}

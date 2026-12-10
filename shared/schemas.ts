@@ -3,7 +3,7 @@ import { goalImageTypes, maxGoalImageBytes, maxGoalImages } from './goal-images.
 
 import { approvalModes, engineProviders } from './engines.ts'
 import { continuationModes } from './continuations.ts'
-import { maxPlanWorkbookBytes, planMarkLabelMax, planMarkStyles, planStatuses } from './plans.ts'
+import { maxPlanWorkbookBytes, planMarkLabelMax, planMarkStyles, planPostponementNoteMax, planStatuses } from './plans.ts'
 import { runFollowupMaxLength } from './contracts.ts'
 import { agentGuideModes, agentGuideTextLimit } from './agent-guides.ts'
 import { maxOptimizationInput } from './prompt-optimizer.ts'
@@ -41,8 +41,11 @@ const planDateFields = z.object({ startDate: planDateSchema, endDate: planDateSc
 export const planDatePatchSchema = planDateFields.partial().refine(dates => dates.startDate || dates.endDate, '请填写要修改的起止日期')
 export const planDatesSchema = planDateFields
   .refine(item => item.startDate <= item.endDate, { path: ['endDate'], message: '结束日期不能早于开始日期' })
+const postponementNote = z.string().trim().max(planPostponementNoteMax).optional()
+const planScheduleFields = { status: z.enum(planStatuses), notes: notes.optional(), postponementNote }
+export const planScheduleChangeSchema = planDateFields.extend({ ...planScheduleFields, name }).partial().strict()
 export const iterationWriteSchema = z.object({ projectId: id, name, description: notes.default(''), agentGuide,
-  schedule: planDatesSchema.safeExtend({ status: z.enum(planStatuses) }).nullish(),
+  schedule: planDatesSchema.safeExtend(planScheduleFields).nullish(),
 })
 export const iterationActionSchema = z.enum(['activate', 'archive', 'restore'])
 export const projectActionSchema = z.enum(['archive', 'restore'])
@@ -53,7 +56,7 @@ export const planReportSchema = planDatesSchema.safeExtend({
 }).refine(input => !input.template || !input.workbookTemplate, '请选择一种任务总结模板')
 
 export const configSchemas = {
-  'plan-items': planDatesSchema.safeExtend({ name, status: z.enum(planStatuses), notes: notes.default(''), order: z.number().int().nonnegative().optional() }),
+  'plan-items': planDatesSchema.safeExtend({ ...planScheduleFields, name, notes: notes.default(''), order: z.number().int().nonnegative().optional() }),
   'plan-day-marks': z.object({ marks: z.array(z.object({
     label: z.string().trim().min(1, '请输入标记名称').max(planMarkLabelMax),
     style: z.enum(planMarkStyles), color: z.string().regex(/^#[0-9a-f]{6}$/i, '请选择有效的标记颜色'), notes: notes.optional(),

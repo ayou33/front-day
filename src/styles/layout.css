@@ -175,6 +175,8 @@ button:disabled { cursor: default; opacity: .5; }
 .plan-brief-item.has-items b { color: var(--brand-ink); }
 .plan-brief-active.has-items { border-color: var(--info-line); background: var(--info-soft); color: var(--info); }
 .plan-brief-active.has-items b { color: var(--info); }
+.plan-brief-overdue.has-items { border-color: var(--danger-line); background: var(--danger-soft); color: var(--danger); }
+.plan-brief-overdue.has-items b { color: var(--danger); }
 .plan-brief-sep { width: 1px; height: 14px; background: var(--line); }
 
 .main-content {

@@ -1,8 +1,11 @@
 import type { Iteration, PlanItem } from '../../shared/contracts.ts'
+import { isPlanOverdue } from '../../shared/plans.ts'
+import type { PlanSchedule } from '../../shared/plans.ts'
 
 export type PlanBriefing = {
   pending: { today: number; tomorrow: number; week: number; fiveWorkdays: number }
   active: number
+  overdue: number
 }
 
 const dayMs = 86_400_000
@@ -21,12 +24,13 @@ function fifthWorkday(today: string) {
   return date
 }
 
-export function planBriefing(items: PlanItem[], today: string, iterations: readonly Pick<Iteration, 'schedule'>[] = []): PlanBriefing {
+export function planBriefing(items: PlanItem[], today: string, iterations: readonly Pick<Iteration, 'schedule' | 'archivedAt'>[] = [],
+  tasks: readonly Pick<PlanSchedule, 'endDate' | 'status'>[] = []): PlanBriefing {
   const tomorrow = addDays(today, 1)
   const monday = addDays(today, -((utcDate(today).getUTCDay() + 6) % 7))
   const sunday = addDays(monday, 6)
   const workdayEnd = fifthWorkday(today)
-  const plans = [...items, ...iterations.flatMap(({ schedule }) => schedule ? [schedule] : [])]
+  const plans = [...items, ...iterations.flatMap(({ schedule, archivedAt }) => schedule && !archivedAt ? [schedule] : []), ...tasks]
   const pending = plans.filter(item => item.status !== 'done' && item.endDate >= today)
   const due = (limit: string) => pending.filter(item => item.endDate <= limit).length
   return {
@@ -37,5 +41,6 @@ export function planBriefing(items: PlanItem[], today: string, iterations: reado
       fiveWorkdays: due(workdayEnd),
     },
     active: plans.filter(item => item.status === 'in-progress').length,
+    overdue: plans.filter(item => isPlanOverdue(item, today)).length,
   }
 }

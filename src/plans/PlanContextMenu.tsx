@@ -3,14 +3,15 @@ import type { KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, CalendarClock, Play, Trash2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { PlanItem } from '../../shared/contracts.ts'
+import { isDerivedPlan } from './plan-calendar.ts'
+import type { CalendarPlan } from './plan-calendar.ts'
 import { isPlanOverdue, planCompleteBlockedReason, planStartBlockedReason } from '../../shared/plans.ts'
 
 export type PlanAction = 'start' | 'postpone' | 'complete' | 'delete'
 export type PlanMenuPoint = { x: number; y: number }
 
 export function PlanContextMenu({ item, point, today, onAction, onClose }: {
-  item: PlanItem; point: PlanMenuPoint; today: string
+  item: CalendarPlan; point: PlanMenuPoint; today: string
   onAction: (action: PlanAction) => void; onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -66,7 +67,7 @@ export function PlanContextMenu({ item, point, today, onAction, onClose }: {
     { action: 'start', label: '开始', Icon: Play, reason: startReason },
     ...(overdue ? [{ action: 'postpone' as const, label: '延期到今天', Icon: CalendarClock }] : []),
     { action: 'complete', label: '完成', Icon: Check, reason: completeReason },
-    { action: 'delete', label: '删除', Icon: Trash2, danger: true },
+    { action: 'delete', label: '删除', Icon: Trash2, danger: true, reason: isDerivedPlan(item) ? '关联计划不能从月历删除' : undefined },
   ]
 
   return createPortal(<div ref={ref} className="plan-context-menu" role="menu" aria-label="计划操作"

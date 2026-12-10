@@ -1,4 +1,4 @@
-import { Activity, CalendarClock } from 'lucide-react'
+import { Activity, AlertTriangle, CalendarClock } from 'lucide-react'
 import type { PlanBriefing } from './plan-summary.ts'
 
 const buckets = [
@@ -21,6 +21,9 @@ export function PlanBrief({ briefing }: { briefing: PlanBriefing }) {
     <span className="plan-brief-sep" aria-hidden="true" />
     <a href="#/plans" className={`plan-brief-item plan-brief-active${briefing.active ? ' has-items' : ''}`} title={`进行中 ${briefing.active} 项`}>
       <span className="plan-brief-label"><Activity size={14} aria-hidden="true" />进行中</span><b>{briefing.active}</b>
+    </a>
+    <a href="#/plans" className={`plan-brief-item plan-brief-overdue${briefing.overdue ? ' has-items' : ''}`} title={`逾期 ${briefing.overdue} 项`}>
+      <span className="plan-brief-label"><AlertTriangle size={14} aria-hidden="true" />逾期</span><b>{briefing.overdue}</b>
     </a>
   </div>
 }

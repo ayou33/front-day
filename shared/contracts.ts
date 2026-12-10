@@ -115,6 +115,7 @@ export type Run = {
   id: string; title: string; brief: string; goal?: string; taskType?: string; details?: Dispatch['details']; project: Project; templateName: string; templateId?: string
   hasCustomTitle?: boolean
   dueDate?: string
+  taskPlan?: Partial<Omit<import('./plans.ts').PlanSchedule, 'endDate'>>
   workspaceDirectory?: string
   iteration?: IterationSnapshot
   stages: StageSnapshot[]; resources: Resource[]; accounts: Account[]
@@ -199,7 +200,7 @@ export const statusLabels: Record<RunStatus, string> = {
 
 export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs' | 'continuation' | 'sessionWait' | 'queuedFollowups' | 'recovery' | 'reviewItems'> & {
   error?: string | null; archivedAt?: string | null; context?: ContextSnapshot & Pick<Run, 'savedContext'>
-  task?: Pick<Run, 'title' | 'hasCustomTitle' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded' | 'extraResourceIds' | 'workspaceDirectory' | 'dueDate'>
+  task?: Pick<Run, 'title' | 'hasCustomTitle' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded' | 'extraResourceIds' | 'workspaceDirectory' | 'dueDate' | 'taskPlan'>
 }
 
-export type ScheduledTask = { rootId: string; runId: string; title: string; projectId: string; dueDate: string; status: RunStatus; complete: boolean; delivery?: string }
+export type ScheduledTask = { rootId: string; runId: string; title: string; projectId: string; dueDate: string; status: RunStatus; complete: boolean; delivery?: string; plan?: Run['taskPlan'] }

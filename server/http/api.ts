@@ -9,6 +9,7 @@ import { isApiExecutor, statusLabels } from '../../shared/contracts.ts'
 import type { Config, ConfigKind } from '../../shared/contracts.ts'
 import { accountWriteSchema, agentGuideWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, launchCheckSchema, planDatePatchSchema, planDateSchema, planDatesSchema, planReportSchema, projectActionSchema, runFollowupSchema, runTitleSchema } from '../../shared/schemas.ts'
 import { localPlanDate, pastPlanDateError } from '../../shared/plans.ts'
+import { planScheduleChangeSchema } from '../../shared/schemas.ts'
 import { approvalModes } from '../../shared/engines.ts'
 import { modelApiId } from '../../shared/prompt-optimizer.ts'
 import { storageCleanupKinds } from '../../shared/storage-management.ts'
@@ -98,6 +99,32 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
   }
   if (section === 'plans' && id === 'tasks' && parts.length === 3 && req.method === 'GET') {
     return send(res, store.scheduledTasks(planDatesSchema.parse(Object.fromEntries(url.searchParams))))
+  }
+  if (section === 'plans' && id === 'task-brief' && parts.length === 3 && req.method === 'GET') {
+    return send(res, store.scheduledTaskBrief())
+  }
+  if (section === 'plans' && id === 'order' && parts.length === 3) {
+    if (req.method === 'GET') return send(res, store.calendarPlanOrder(planDatesSchema.parse(Object.fromEntries(url.searchParams))))
+    if (req.method === 'POST') {
+      const { date, ids } = z.object({ date: planDateSchema, ids: z.array(z.string().min(1).max(120)).min(2).max(1000)
+        .refine(ids => new Set(ids).size === ids.length, '计划顺序有重复项') }).parse(await json(req))
+      store.saveCalendarPlanOrder(date, ids)
+      return send(res, { date, ids })
+    }
+  }
+  if (section === 'plans' && action && parts.length === 4 && req.method === 'PATCH') {
+    if (id === 'tasks') return send(res, publicRun(workflow.updateTaskPlan(action, planScheduleChangeSchema.parse(await json(req)))))
+    if (id === 'iterations') {
+      const patch = planScheduleChangeSchema.parse(await json(req))
+      const iteration = store.getConfig('iterations', action)
+      if (!iteration?.schedule) throw new HttpError(404, '找不到迭代排期')
+      const { name, ...fields } = patch
+      const schedule = { ...iteration.schedule, ...fields }
+      planDatesSchema.parse(schedule)
+      const error = pastPlanDateError(schedule, localPlanDate(), iteration.schedule)
+      if (error) throw new HttpError(400, error)
+      return send(res, store.saveIteration({ ...iteration, name: name ?? iteration.name, schedule }, action))
+    }
   }
   if (section === 'plans' && id === 'report' && parts.length === 3 && req.method === 'POST') {
     return send(res, await buildPlanReport(store, planReportSchema.parse(await json(req)), deps.workbenchOrigin()))
