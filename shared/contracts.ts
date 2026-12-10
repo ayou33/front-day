@@ -3,6 +3,7 @@ import type { z } from 'zod'
 import type { configSchemas, dispatchSchema, iterationActionSchema, projectActionSchema } from './schemas.ts'
 import type { ApprovalMode } from './engines.ts'
 import type { InlineImage } from './goal-images.ts'
+import type { ReviewItem } from './task-review.ts'
 import type { ContextStamp, Handoff } from './continuations.ts'
 import type { ModelApiProfile, PromptOptimizerSettings } from './prompt-optimizer.ts'
 
@@ -107,6 +108,7 @@ export type LaunchCheckResult = {
 }
 export type Run = {
   goalImages?: InlineImage[]
+  reviewItems?: ReviewItem[]
   id: string; title: string; brief: string; goal?: string; taskType?: string; details?: Dispatch['details']; project: Project; templateName: string; templateId?: string
   hasCustomTitle?: boolean
   dueDate?: string
@@ -144,6 +146,7 @@ export function archivedRun(run: Run, archivedAt: string): ArchivedRun {
 export type RunSummary = Pick<Run, 'id' | 'title' | 'taskType' | 'status' | 'stageIndex' | 'started' | 'createdAt' | 'updatedAt' | 'archivedAt' | 'durationMs'> & {
   projectId: string; projectName: string; iterationId?: string; iterationName?: string; templateName: string; stageName: string; stageCount: number
   continuation?: Run['continuation']; contextMode?: Attempt['contextMode']
+  openReviewIds?: string[]; stageNeedsReview?: true
 }
 export type RunGroup = { source: RunSummary; runs: RunSummary[]; forkCount?: number }
 export type RunPage = { records: RunGroup[]; next?: string; scopeHasRuns: boolean;
@@ -166,6 +169,7 @@ export type ConversationBranch = {
 }
 export type Conversation = {
   id: string; title: string; activeBranchId: string; branches: ConversationBranch[]
+  reviewFollowups?: Record<string, string>
 }
 
 export type EngineHealth = {
@@ -190,7 +194,7 @@ export const statusLabels: Record<RunStatus, string> = {
   stopped: '已停止', interrupted: '已中断',
 }
 
-export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs' | 'continuation' | 'sessionWait' | 'queuedFollowups' | 'recovery'> & {
+export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs' | 'continuation' | 'sessionWait' | 'queuedFollowups' | 'recovery' | 'reviewItems'> & {
   error?: string | null; archivedAt?: string | null; context?: ContextSnapshot & Pick<Run, 'savedContext'>
   task?: Pick<Run, 'title' | 'hasCustomTitle' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded' | 'extraResourceIds' | 'workspaceDirectory' | 'dueDate'>
 }

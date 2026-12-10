@@ -40,8 +40,8 @@ function FilePreview({ runId, stage, attempt, path, id }: {
   </div>
 }
 
-export function FileChanges({ attempt, runId, stage }: { attempt: Attempt; runId: string; stage: number }) {
-  const [previewPath, setPreviewPath] = useState<string>()
+export function FileChanges({ attempt, runId, stage, initialPath }: { attempt: Attempt; runId: string; stage: number; initialPath?: string }) {
+  const [previewPath, setPreviewPath] = useState(initialPath)
   const previewId = useId()
   const changes = attempt.fileChanges
   const legacy = attempt.acceptance?.files?.map(path => ({ path, kind: 'unknown' as const }))

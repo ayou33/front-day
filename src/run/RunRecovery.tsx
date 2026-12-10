@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, FileDiff, FlaskConical, History } from 'lucide-react'
 import { isApiExecutor, statusLabels } from '../../shared/contracts.ts'
 import type { Run } from '../../shared/contracts.ts'
@@ -7,10 +7,16 @@ import { CopyButton } from '../components/CopyButton.tsx'
 import { DisclosureSummary } from '../components/ui.tsx'
 import { fileCheckIssue } from './run-summary.ts'
 
-export function RunRecovery({ run, onResume, onInspect, busy }: {
-  run: Run; onResume?: () => void; onInspect: (stage: number, tab: 'files' | 'test') => void; busy: boolean
+export function RunRecovery({ run, onResume, onInspect, busy, focus }: {
+  run: Run; onResume?: () => void; onInspect: (stage: number, tab: 'files' | 'test') => void; busy: boolean; focus?: boolean
 }) {
   const [manualCopy, setManualCopy] = useState('')
+  const region = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!focus) return
+    region.current?.scrollIntoView({ block: 'nearest' })
+    region.current?.focus({ preventScroll: true })
+  }, [focus])
   const stage = run.stages[run.stageIndex]
   const attempt = run.attempts[run.stageIndex]?.at(-1)
   const files = attempt?.fileChanges
@@ -18,7 +24,7 @@ export function RunRecovery({ run, onResume, onInspect, busy }: {
   const drafts = run.recovery?.followups ?? []
   const unconfirmed = run.recovery?.unconfirmed ?? []
   const interrupted = run.status === 'interrupted'
-  return <section className="run-recovery-card" aria-label="中断恢复">
+  return <section ref={region} tabIndex={-1} className="run-recovery-card" aria-label="中断恢复">
     <header className="run-recovery-header">
       <span className="run-recovery-icon" aria-hidden="true"><History size={16} /></span>
       <div className="run-recovery-heading">

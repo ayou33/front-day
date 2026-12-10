@@ -36,6 +36,8 @@ import { createWorkspaceConnection, defaultWorkspace, revokeWorkspaceConnections
 import { conversation, conversationTurns } from '../run/conversation-branches.ts'
 import { sessionContextUsage } from '../run/session-context-usage.ts'
 import { events, json, publicRun, send, taskNoticeEvents, taskRequestLimit } from './respond.ts'
+import { taskReviewSchema } from '../../shared/schemas.ts'
+import { attentionContinuations, taskAttention } from '../run/task-attention.ts'
 
 export type ApiDeps = {
   root: string
@@ -408,6 +410,11 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     if (req.method === 'GET' && !action) {
       const params = url.searchParams
       if (id === 'activity') return send(res, { active: store.hasActiveRuns() })
+      if (id === 'attention') {
+        const query = z.object({ projectId: z.string().min(1).max(100).optional(), iterationId: z.string().min(1).max(100).optional() })
+          .parse(Object.fromEntries(params))
+        return send(res, taskAttention(store, { ...query, iterationId: query.iterationId === 'unassigned' ? '' : query.iterationId }))
+      }
       if (id === 'recent') {
         const query = z.object({ project: z.string().min(1).max(100), iteration: z.string().max(100).optional(),
           limit: z.coerce.number().int().min(1).max(30).default(5) }).parse(Object.fromEntries(params))
@@ -450,8 +457,13 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       return send(res, store.filePreview(id, query.stage, query.attempt, query.path))
     }
     if (id && req.method === 'GET' && action === 'conversation') {
-      workflow.requireUnarchivedRun(id)
-      return send(res, conversation(store, id, url.searchParams.get('compact') === '1'))
+      const run = workflow.requireUnarchivedRun(id)
+      const value = conversation(store, id, url.searchParams.get('compact') === '1')
+      if (value && run.reviewItems?.length) value.reviewFollowups = Object.fromEntries(
+        attentionContinuations(store, run.id).reverse().flatMap(child =>
+          child.continuation?.reviewItemId ? [[child.continuation.reviewItemId, child.id]] : []),
+      )
+      return send(res, value)
     }
     if (id && req.method === 'GET' && action === 'conversation-turn' && parts.length === 4) {
       const run = workflow.requireUnarchivedRun(id)
@@ -505,6 +517,10 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       const compact = url.searchParams.get('view') === '1'
       const record = publicRun(workflow.requireRun(id), compact)
       return send(res, compact ? { record, cursor: store.eventCursor(id) } : record)
+    }
+    if (id && action === 'review' && requestId && parts.length === 5 && req.method === 'POST') {
+      workflow.review(id, requestId, taskReviewSchema.parse(await json(req, taskRequestLimit)))
+      return send(res, publicRun(workflow.requireRun(id)))
     }
     if (id && req.method === 'POST' && action) {
       const body = object(await json(req))

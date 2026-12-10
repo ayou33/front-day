@@ -29,7 +29,9 @@ export function readRoute(hash: string) {
       iterationId: validId.test(historyIterationId) ? historyIterationId : undefined } : undefined,
     turn: page === 'runs' ? params.get('turn') ?? undefined : undefined,
     interaction: page === 'runs' ? params.get('interaction') ?? undefined : undefined,
-    focusOverview: page === 'runs' && params.has('records'),
+    focusOverview: page === 'runs' && (params.has('records') || params.has('review')),
+    focusReview: page === 'runs' && params.has('review'),
+    focusRecovery: page === 'runs' && params.has('recover'),
     executionFocus: page === 'runs' ? params.get('execution') ?? undefined : undefined }
 }
 

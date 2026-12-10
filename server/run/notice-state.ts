@@ -3,6 +3,12 @@ import type { TaskNotification } from '../../shared/task-notifications.ts'
 
 type TaskNotice = Omit<TaskNotification, 'id'> & { key: string }
 
+export function stageNeedsReview(run: Pick<Run, 'attempts' | 'stages' | 'stageIndex'>) {
+  const acceptance = run.attempts[run.stageIndex]?.at(-1)?.acceptance
+  return !!acceptance && (acceptance.status === 'failed' || acceptance.status === 'blocked'
+    || acceptance.status === 'unchecked' && !!run.stages[run.stageIndex]?.acceptance)
+}
+
 export function taskNotices(run: Run, at: string): TaskNotice[] {
   if (run.archivedAt) return []
   const stage = run.stages[run.stageIndex]
@@ -20,7 +26,9 @@ export function taskNotices(run: Run, at: string): TaskNotice[] {
   }
   if (run.status !== 'succeeded') return []
   const acceptance = attempt?.acceptance
-  const needsReview = acceptance && (['failed', 'blocked'].includes(acceptance.status) || (stage?.acceptance && acceptance.status === 'unchecked'))
+  const needsReview = stageNeedsReview(run)
+  const hasReviewList = !!run.reviewItems?.length
   return [{ ...scope, key: `${key}:succeeded`, kind: needsReview ? 'failed' : 'completed',
-    label: needsReview ? '执行结束，验收需处理' : '任务完成', detail: needsReview ? acceptance.message.slice(0, 180) : undefined }]
+    label: needsReview ? '执行结束，验收需处理' : hasReviewList ? '执行完成，待逐项验收' : '任务完成',
+    detail: needsReview ? acceptance?.message.slice(0, 180) : undefined, ...(hasReviewList && { focus: 'review' }) }]
 }

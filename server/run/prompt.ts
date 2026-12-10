@@ -117,7 +117,9 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
   }
   const title = explicitTaskTitle(run)
   const titleSection = title && `## 任务名称\n${title}`
-  const goalSection = `## 任务目标\n${goal}`
+  const reviewSection = run.reviewItems?.length
+    ? `## 验收清单\n${run.reviewItems.map((item, index) => `${index + 1}. ${item.text}`).join('\n')}` : ''
+  const goalSection = [`## 任务目标\n${goal}`, reviewSection].filter(Boolean).join('\n\n')
   const guideSection = guides.size && [
     '## Agent 指引',
     prompt('guide-precedence'),
@@ -153,7 +155,7 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
     const handoff = from && shareHandoff && `## 原任务交接摘要（供参考，以当前要求为准）\n${handoffText(from)}`
     const artifacts = from && shareHandoff && savedOutputs
     if (stage.promptOverride && !desktop) {
-      return [stage.promptOverride, run.continuation?.mode === 'handoff' && handoff, artifacts, priorStage, results].filter(Boolean).join('\n\n')
+      return [stage.promptOverride, reviewSection, run.continuation?.mode === 'handoff' && handoff, artifacts, priorStage, results].filter(Boolean).join('\n\n')
     }
     return prompt(testLogs !== undefined ? 'task-test' : 'task-fresh', {
       title: titleSection || '', guides: guideSection || '', experiences: experienceSection || '',

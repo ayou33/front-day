@@ -7,6 +7,7 @@ import { maxPlanWorkbookBytes, planMarkLabelMax, planMarkStyles, planStatuses } 
 import { runFollowupMaxLength } from './contracts.ts'
 import { agentGuideModes, agentGuideTextLimit } from './agent-guides.ts'
 import { maxOptimizationInput } from './prompt-optimizer.ts'
+import { maxReviewItems, maxReviewNote, maxReviewRequirement, reviewStatuses } from './task-review.ts'
 const modes = ['agent', 'plan', 'ask'] as const
 const name = z.string().trim().min(1, '请输入名称').max(150)
 export const runTitleSchema = z.object({ title: name })
@@ -84,20 +85,36 @@ export const configSchemas = {
 
 export const accountWriteSchema = configSchemas.accounts.extend({ password: z.string().min(1).max(4000).optional() })
 
+const goalImageContentSchema = z.object({ mimeType: z.enum(goalImageTypes),
+  data: z.string().min(4).max(4 * Math.ceil(maxGoalImageBytes / 3)).base64() })
+const evidencePosition = { stage: z.number().int().nonnegative(), attempt: z.number().int().positive() }
+export const taskReviewSchema = z.object({
+  revision: z.number().int().nonnegative(), status: z.enum(reviewStatuses), note: z.string().trim().max(maxReviewNote).optional(),
+  evidence: z.discriminatedUnion('kind', [
+    z.object({ ...evidencePosition, kind: z.literal('files'), path: z.string().min(1).max(32767) }),
+    z.object({ ...evidencePosition, kind: z.literal('test') }),
+  ]).optional(),
+  screenshot: goalImageContentSchema.nullable().optional(),
+})
+export type TaskReviewWrite = z.infer<typeof taskReviewSchema>
+
 const dispatchFields = z.object({
   requestId: z.uuid(), projectId: id, iterationId: id.nullish(), goal: notes.trim().min(1).optional(), title: name.optional(),
   workspaceDirectory: path.optional(),
   dueDate: planDateSchema.nullish(),
-  goalImages: z.array(z.object({ id: z.uuid(), offset: z.number().int().min(0).max(100_000), content: z.object({ mimeType: z.enum(goalImageTypes),
-    data: z.string().min(4).max(4 * Math.ceil(maxGoalImageBytes / 3)).base64(),
-  }).optional() })).max(maxGoalImages).refine(images => new Set(images.map(image => image.id)).size === images.length, '图片重复').optional(),
+  goalImages: z.array(z.object({ id: z.uuid(), offset: z.number().int().min(0).max(100_000), content: goalImageContentSchema.optional() }))
+    .max(maxGoalImages).refine(images => new Set(images.map(image => image.id)).size === images.length, '图片重复').optional(),
+  reviewItems: z.array(z.object({ id: z.uuid(), text: z.string().trim().min(1).max(maxReviewRequirement) })).max(maxReviewItems)
+    .refine(items => new Set(items.map(item => item.id)).size === items.length, '验收项重复').optional(),
   taskType: z.string().trim().max(100).optional(), details: taskContext.optional(), brief: notes.default(''),
   templateId: id.optional(), engineId: z.string().optional(), approvalMode: z.enum(approvalModes).optional(),
   apiFiles: z.boolean().optional(), apiExcluded: z.array(id).max(1000).optional(), extraResourceIds: z.array(id).max(1000).optional(),
   acceptance: z.enum(['changes', 'test']).optional(),
-  continuation: z.object({ parentId: id, mode: z.enum(continuationModes).default('auto'), turn: z.number().int().positive().safe().optional(), write: z.literal(true).optional() })
+  continuation: z.object({ parentId: id, mode: z.enum(continuationModes).default('auto'), turn: z.number().int().positive().safe().optional(),
+    write: z.literal(true).optional(), reviewItemId: z.uuid().optional(), includeReviewScreenshot: z.literal(true).optional() })
     .refine(value => value.mode === 'fork' ? !!value.turn : !value.turn, { message: '请选择有效的分叉轮次' })
-    .refine(value => !value.write || value.mode === 'handoff', { message: '切换为写入模式需要开启新会话' }).optional(),
+    .refine(value => !value.write || value.mode === 'handoff', { message: '切换为写入模式需要开启新会话' })
+    .refine(value => !value.includeReviewScreenshot || !!value.reviewItemId, { message: '请选择截图所属的验收项' }).optional(),
   start: z.boolean().optional(),
 })
 export const dispatchSchema = dispatchFields.refine(input => input.goal || input.title || input.goalImages?.length, { message: '请输入任务目标' })

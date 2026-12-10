@@ -6,6 +6,9 @@ import { realpath } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import type { Attempt, ContextDifference, ContextSnapshot, Dispatch, FileChange, FileChangePreview, QueuedRunFollowup, Run, RunFollowupDelivery, RunStatus, StageSnapshot } from '../../shared/contracts.ts'
+import { reviewImageId } from '../../shared/task-review.ts'
+import { maxGoalImages } from '../../shared/goal-images.ts'
+import type { TaskReviewWrite } from '../../shared/schemas.ts'
 import { defaultTaskTitle } from '../../shared/context.ts'
 import { handoffRetrySource } from '../../shared/continuations.ts'
 import { sharing, usesProjectFiles } from '../../shared/task-context.ts'
@@ -22,6 +25,7 @@ import { changedWorkspaceFiles, workspaceContents } from './file-acceptance.ts'
 import { fileChangePreview } from './file-preview.ts'
 import { buildHandoffExport } from './handoff-export.ts'
 import { checkLaunch } from './launch-check.ts'
+import { attentionContinuations } from './task-attention.ts'
 import { ModelApiSession } from '../executors/api/session.ts'
 import type { ReadLocalContext } from '../executors/api/session.ts'
 import { CommandProcess } from '../processes.ts'
@@ -80,6 +84,17 @@ export class Workflow {
 
   private requireEditableRun(id: string) {
     return storeEditableRun(this.store, id)
+  }
+
+  private requireFailedReview(parent: Run, itemId: string) {
+    const item = parent.reviewItems?.find(item => item.id === itemId)
+    if (parent.status !== 'succeeded' || item?.review?.status !== 'failed') {
+      throw new HttpError(409, '该验收项已变更，请重新查看任务结果')
+    }
+    if (attentionContinuations(this.store, parent.id).some(child => child.continuation?.reviewItemId === itemId)) {
+      throw new HttpError(409, '该验收项已有续改任务，请在任务记录查看')
+    }
+    return { ...item, review: item.review }
   }
 
   rename(id: string, title: string) {
@@ -145,11 +160,25 @@ export class Workflow {
     const duplicate = this.store.getRun(input.requestId)
     if (duplicate) return duplicate
     if (this.closing) throw new HttpError(503, '服务正在退出')
-    if (parent) this.requireUnarchivedRun(parent.id)
+    const currentParent = parent && this.requireUnarchivedRun(parent.id)
+    let reviewItems: Run['reviewItems'] = input.reviewItems
+    let goalImages = input.goalImages
+    const reviewItemId = input.continuation?.reviewItemId
+    if (reviewItemId) {
+      if (!currentParent) throw new HttpError(400, '请选择验收项来源任务')
+      const item = this.requireFailedReview(currentParent, reviewItemId)
+      reviewItems = [{ id: item.id, text: item.text }]
+      if (input.continuation?.includeReviewScreenshot) {
+        if (!item.review.screenshot) throw new HttpError(409, '该验收项的截图已变更')
+        if ((goalImages?.length ?? 0) >= maxGoalImages) throw new HttpError(400, '本次任务图片已达到上限')
+        const { mimeType, bytes } = this.store.goalImage(currentParent.id, reviewImageId(item.id))
+        goalImages = [...goalImages ?? [], { id: randomUUID(), offset: input.goal?.length ?? 0, content: { mimeType, data: bytes.toString('base64') } }]
+      }
+    }
     const run: Run = {
       id: input.requestId, title: input.title || defaultTaskTitle(input.goal), hasCustomTitle: !!input.title, brief: input.brief,
       dueDate: parent || iterationId ? undefined : input.dueDate ?? undefined,
-      goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })),
+      goalImages: goalImages?.map(({ id, offset }) => ({ id, offset })), reviewItems,
       goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode, project,
       iteration: this.taskIteration(project.id, iterationId), templateName: template?.name ?? '', templateId: template?.id, stages, resources,
       workspaceDirectory: selectedWorkspace ? project.directory : undefined,
@@ -161,7 +190,7 @@ export class Workflow {
       promptTemplates: input.start !== false ? runPromptTemplates(this.store, project.id, taskType) : undefined,
       status: input.start === false ? 'saved' : 'queued', stageIndex: 0, attempts: stages.map(() => []), pending: [], createdAt: time(), updatedAt: time(),
     }
-    this.store.saveRun(run, false, false, input.goalImages)
+    this.store.saveRun(run, false, false, goalImages)
     if (input.start === false) {
       this.store.append(run, 'system', '任务已保存', { text: '尚未开始执行，可在任务页开始' })
       return this.requireRun(run.id)
@@ -199,6 +228,7 @@ export class Workflow {
       dueDate: run.continuation || input.dueDate === undefined ? run.dueDate : iterationId ? undefined : input.dueDate ?? undefined,
       brief: input.brief, goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode,
       goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })) ?? run.goalImages,
+      reviewItems: run.continuation?.reviewItemId ? run.reviewItems : input.reviewItems ?? run.reviewItems,
       apiFiles: input.apiFiles, apiExcluded: input.apiExcluded, extraResourceIds: input.extraResourceIds ?? run.extraResourceIds,
       savedContext: run.savedContext ?? contextSnapshot(run),
       project, iteration: this.taskIteration(project.id, iterationId), templateName: template?.name ?? '', templateId: template?.id,
@@ -209,6 +239,25 @@ export class Workflow {
     this.store.saveRun(updated, true, true, input.goalImages)
     this.store.append(updated, 'system', '任务已更新', { text: '任务配置已更新，尚未开始执行' })
     return this.requireRun(updated.id)
+  }
+
+  review(id: string, itemId: string, input: TaskReviewWrite) {
+    const run = this.requireUnarchivedRun(id)
+    if (run.status !== 'succeeded' || input.revision !== (run.revision ?? 0)) {
+      throw new HttpError(409, '任务已变更，请重新核对验收结果')
+    }
+    const item = run.reviewItems?.find(item => item.id === itemId)
+    if (!item) throw new HttpError(404, '找不到验收项')
+    const evidence = input.evidence
+    if (evidence) {
+      const attempt = run.attempts[evidence.stage]?.find(attempt => attempt.number === evidence.attempt)
+      const valid = evidence.kind === 'test' ? !!attempt?.test
+        : attempt?.fileChanges?.files.some(file => file.path === evidence.path) ?? attempt?.acceptance?.files?.includes(evidence.path)
+      if (!valid) throw new HttpError(400, '找不到该次尝试的验收证据')
+    }
+    const screenshot = input.screenshot === null ? undefined : input.screenshot ? true : item.review?.screenshot
+    item.review = { status: input.status, note: input.note, evidence, screenshot }
+    this.store.saveReview(run, itemId, input.screenshot)
   }
 
   requirePromptStage(id: string, stageIndex: number) {
@@ -312,6 +361,9 @@ export class Workflow {
       throw new HttpError(409, '任务或项目资料已变更，请重新核对上下文')
     }
     if (this.closing) throw new HttpError(503, '服务正在退出')
+    if (run.continuation?.reviewItemId) {
+      this.requireFailedReview(this.requireUnarchivedRun(run.continuation.parentId), run.continuation.reviewItemId)
+    }
     run.savedContext ??= contextSnapshot(run)
     Object.assign(run, latest, { project: { ...latest.project, directory } })
     run.promptTemplates = runPromptTemplates(this.store, run.project.id, run.taskType)
@@ -867,6 +919,7 @@ export class Workflow {
     run.started = true
     run.status = 'queued'
     run.durationMs = undefined
+    if (run.reviewItems) run.reviewItems = run.reviewItems.map(({ id, text }) => ({ id, text }))
     this.store.saveRun(run, refreshContext)
     this.pump()
   }

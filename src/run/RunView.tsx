@@ -23,6 +23,8 @@ import { RunContext } from './RunContext.tsx'
 import type { PromptTemplateTrial } from '../../shared/prompt-templates.ts'
 import { ExtractExperience } from './RunExperiences.tsx'
 import { RunOverview } from './RunOverview.tsx'
+import { RunReview } from './RunReview.tsx'
+import type { ReviewEvidence, ReviewItem } from '../../shared/task-review.ts'
 import { RunRecovery } from './RunRecovery.tsx'
 import { LaunchCheck } from '../tasks/LaunchCheck.tsx'
 import { ToolLogs } from './ToolLogs.tsx'
@@ -71,18 +73,19 @@ function SessionWaitControl({ deadlineAt, disabled, reset }: { deadlineAt: numbe
   </button>
 }
 
-export function RunView({ id, back, followOutput, setArchived, onContinue, onEdit, optimizer, catalog, focusTurn, executionFocus, focusOverview, focusInteraction }: {
+export function RunView({ id, back, followOutput, setArchived, onContinue, onEdit, optimizer, catalog, focusTurn, executionFocus, focusOverview, focusInteraction, focusReview, focusRecovery }: {
   id: string; back: (projectId?: string, iterationId?: string) => void; followOutput: boolean
   setArchived: (id: string, archived: boolean) => Promise<RunRecord>
-  onContinue: (run: Run) => void
+  onContinue: (run: Run, reviewItem?: ReviewItem, handoffOnly?: boolean) => void
   onEdit: (run: Run) => void
   optimizer?: PromptOptimizerSettings
   catalog: Catalog
-  focusTurn?: string; executionFocus?: string; focusOverview?: boolean; focusInteraction?: string
+  focusTurn?: string; executionFocus?: string; focusOverview?: boolean; focusInteraction?: string; focusReview?: boolean; focusRecovery?: boolean
 }) {
   const { run, archived, turnRevision, connected, error: loadError, accept } = useRun(id)
   const [stageOverride, setStageOverride] = useState<number | null>(null)
   const [attemptOverride, setAttemptOverride] = useState<number | null>(null)
+  const [evidencePath, setEvidencePath] = useState<string>()
   const [tab, setTab] = useState<'overview' | 'timeline' | 'context' | 'files' | 'tools' | 'test' | 'native' | null>(null)
   const [defaultTab, setDefaultTab] = useState<'overview' | 'timeline' | 'context'>()
   const [actionError, setActionError] = useState('')
@@ -233,10 +236,14 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const atBranchTip = !branch || branch.latestRunId === id
   const canContinue = !iterationArchived && !projectArchived && atBranchTip && (status === 'succeeded' || status === 'interrupted')
   const savedOutput = current?.output?.trim()
-  function inspect(index: number, selected: 'files' | 'test' | 'timeline', attemptNumber: number | null = null) {
+  function inspect(index: number, selected: 'files' | 'test' | 'timeline', attemptNumber: number | null = null, path?: string) {
     setStageOverride(index)
     setAttemptOverride(attemptNumber)
+    setEvidencePath(path)
     setTab(selected)
+  }
+  function inspectReview(evidence: ReviewEvidence) {
+    inspect(evidence.stage, evidence.kind, evidence.attempt, evidence.kind === 'files' ? evidence.path : undefined)
   }
   const visibleTabs = ([['overview', '任务概览'], ['timeline', '执行过程'], ['context', '任务上下文'], ['files', '文件变更'], ['test', '测试结果'], ['tools', '工具与日志'], ['native', '原始事件']] as const)
     .filter(([key]) => (key !== 'test' || stage.kind === 'test' || stage.acceptance === 'test') && (key !== 'files' || current))
@@ -307,9 +314,9 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     void action('retry', { refreshResources, refreshPromptTemplates, mode })
   }
 
-  function continueRun() {
+  function continueRun(reviewItem?: ReviewItem) {
     setActionError('')
-    try { onContinue(run!) } catch (error) { setActionError(message(error)) }
+    try { onContinue(run!, reviewItem, !!reviewItem && !atBranchTip) } catch (error) { setActionError(message(error)) }
   }
 
   return <div className={`run-detail${hasInteractions && !needsReply ? ' has-docked-interactions' : ''}`}>
@@ -351,7 +358,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     <ErrorLine text={titleError} />
     {saved && !iterationArchived && !projectArchived && <LaunchCheck key={revision} path={`/runs/${id}/launch-check`} />}
     {(status === 'interrupted' || !!run.recovery?.followups.length || !!run.recovery?.unconfirmed.length) &&
-      <RunRecovery run={run} busy={busy} onResume={canContinue && status === 'interrupted' ? () => continueRun() : undefined} onInspect={inspect} />}
+      <RunRecovery run={run} busy={busy} focus={focusRecovery} onResume={canContinue && status === 'interrupted' ? () => continueRun() : undefined} onInspect={inspect} />}
     {projectArchived && !actionable && <section className="acceptance-note"><strong>项目已归档</strong><span>恢复项目后可继续执行任务。</span></section>}
     {iterationArchived && !projectArchived && !actionable && <section className="acceptance-note"><strong>迭代已归档</strong><span>恢复迭代后可继续执行任务。</span></section>}
     {stage.engine && isApiExecutor(stage.engine) && <details className="event-item api-usage"><summary>API 用量与执行限制</summary>
@@ -434,7 +441,9 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
               {navigation}
             </div>}>
             {activeTab === 'overview' && <section className="run-overview-page" aria-label="任务概览">
-              <RunOverview run={run} onInspect={inspect} />
+              <RunReview run={run} focus={focusReview} followups={conversation?.reviewFollowups} editable={status === 'succeeded' && !projectArchived && !iterationArchived} onSaved={accept}
+                onInspect={inspectReview} onContinue={status === 'succeeded' && !projectArchived && !iterationArchived ? continueRun : undefined} />
+              <RunOverview run={run} onInspect={inspect} focus={focusReview && !run.reviewItems?.length} />
               {conversation && branch && turns && <ExecutionRecords conversation={conversation} branch={branch} turns={turns}
                 activeTurnId={overviewTurn?.id} focus={focusTurn} />}
             </section>}
@@ -451,8 +460,8 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
                 if (!updated) throw new Error(failure || '重试尚未开始')
                 setAttemptOverride(null)
               } : undefined} />}
-            {activeTab === 'files' && current && <FileChanges key={`${run.id}:${stageIndex}:${current.number}`}
-              attempt={current} runId={run.id} stage={stageIndex} />}
+            {activeTab === 'files' && current && <FileChanges key={`${run.id}:${stageIndex}:${current.number}:${evidencePath ?? ''}`}
+              attempt={current} runId={run.id} stage={stageIndex} initialPath={evidencePath} />}
             {activeTab === 'tools' && (history?.ready || toolFrames.length ? <ToolLogs frames={toolFrames} /> : <p role="status">{logMessage}</p>)}
             {activeTab === 'test' && (current?.test ? <div className="test-detail"><div className="test-header"><Status status={current.test.code === 0 ? 'succeeded' : 'failed'} />
               <span>退出码 {current.test.code ?? '—'}</span><span>{current.test.ms} ms</span>{current.test.signal && <span>{current.test.signal}</span>}</div>

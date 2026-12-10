@@ -62,6 +62,7 @@ export function initializeStorage(store: Store) {
     CREATE INDEX IF NOT EXISTS summary_scopes ON run_summaries(project_id, iteration_id, project_name, iteration_name);
     CREATE INDEX IF NOT EXISTS summary_by_root ON run_summaries(root_id, updated_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS summary_by_status ON run_summaries(status);
+    CREATE INDEX IF NOT EXISTS summary_by_continuation ON run_summaries(json_extract(json, '$.continuation.parentId')) WHERE archived = 0;
     CREATE TABLE IF NOT EXISTS project_experiences (
       id TEXT PRIMARY KEY, project_id TEXT NOT NULL, iteration_id TEXT, fingerprint TEXT NOT NULL,
       updated_at TEXT NOT NULL, json TEXT NOT NULL, UNIQUE(project_id, fingerprint)

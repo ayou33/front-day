@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Folder, Sparkles, TriangleAlert } from 'lucide-react'
+import { Folder, Plus, Sparkles, TriangleAlert, X } from 'lucide-react'
 import { explicitTaskTitle, projectFields, taskElements, taskFields, taskTypeDefinition } from '../../shared/context.ts'
 import { continuationLabels, continuationSession } from '../../shared/continuations.ts'
 import type { SessionContextUsage } from '../../shared/continuations.ts'
@@ -8,6 +8,9 @@ import type { Catalog, Dispatch, Iteration, Project, Run } from '../../shared/co
 import type { ApprovalMode } from '../../shared/engines.ts'
 import type { Preferences } from '../../shared/preferences.ts'
 import { maxOptimizationInput } from '../../shared/prompt-optimizer.ts'
+import { maxReviewItems, maxReviewRequirement, reviewImageId } from '../../shared/task-review.ts'
+import type { ReviewItem } from '../../shared/task-review.ts'
+import { goalImageUrl } from '../../shared/goal-images.ts'
 import { read, request } from '../api.ts'
 import { DeliveryShortcuts } from '../plans/DeliveryShortcuts.tsx'
 import { ContextScope } from './ContextScope.tsx'
@@ -16,21 +19,34 @@ import { RichTextInput } from '../rich-text/RichTextInput.tsx'
 import { taskGoalPayload, taskGoalValue } from './task-goal.ts'
 import { ApprovalOptions, Check, Dialog, DisclosureSummary, EditForm, ErrorLine, ExecutorOptions, Field, hasExecutor, message, TaskTypeOptions } from '../components/ui.tsx'
 
-export function ContinueTaskDialog({ parent, close, onStart }: { parent: Run; close: () => void; onStart: (run: Run) => void }) {
-  const [goal, setGoal] = useState(() => taskGoalValue())
+export function ContinueTaskDialog({ parent, reviewItem, handoffOnly, close, onStart }: {
+  parent: Run; reviewItem?: ReviewItem; handoffOnly?: boolean; close: () => void; onStart: (run: Run) => void
+}) {
+  const [goal, setGoal] = useState(() => {
+    if (!reviewItem) return taskGoalValue()
+    const evidence = reviewItem.review?.evidence
+    const attempt = evidence && parent.attempts[evidence.stage]?.find(attempt => attempt.number === evidence.attempt)
+    const reference = evidence && [parent.stages[evidence.stage]?.name, `第 ${evidence.attempt} 次尝试`,
+      evidence.kind === 'files' ? evidence.path : `测试退出码 ${attempt?.test?.code ?? '未知'}`].filter(Boolean).join(' · ')
+    const text = [`修正验收项「${reviewItem.text}」`, reviewItem.review?.note, reference && `已有证据 · ${reference}`].filter(Boolean).join('\n\n')
+    return { ...taskGoalValue(), text }
+  })
+  const [includeScreenshot, setIncludeScreenshot] = useState(false)
   const [write, setWrite] = useState(false)
   const [requestIds] = useState(() => ({ resume: crypto.randomUUID(), handoff: crypto.randomUUID(), write: crypto.randomUUID() }))
   const recovering = parent.status === 'interrupted'
   const source = continuationSession(parent)
   const sourceEngine = source?.engine ?? parent.stages[parent.stageIndex]?.engine
   const readOnly = (recovering && parent.stages[parent.stageIndex]?.kind === 'test') || (!!sourceEngine && sourceEngine.mode !== 'agent')
-  const canResume = !write && !!source && !isApiExecutor(source.engine)
+  const canResume = !handoffOnly && !write && !!source && !isApiExecutor(source.engine)
   const empty = !goal.text.trim() && !goal.images.length
 
   async function start(mode: 'resume' | 'handoff') {
     onStart(await request<Run>('/runs', 'POST', {
       requestId: requestIds[write ? 'write' : mode], projectId: parent.project.id, iterationId: parent.iteration?.id, ...await taskGoalPayload(goal), brief: '',
-      taskType: parent.taskType ?? '', approvalMode: recovering ? 'manual' : parent.approvalMode, continuation: { parentId: parent.id, mode, write: write || undefined },
+      taskType: parent.taskType ?? '', approvalMode: recovering ? 'manual' : parent.approvalMode,
+      continuation: { parentId: parent.id, mode, write: write || undefined, reviewItemId: reviewItem?.id,
+        includeReviewScreenshot: includeScreenshot || undefined },
     } satisfies Dispatch))
   }
 
@@ -44,6 +60,11 @@ export function ContinueTaskDialog({ parent, close, onStart }: { parent: Run; cl
       onSubmit={() => start(canResume ? 'resume' : 'handoff')}
       onSave={canResume ? () => start('handoff') : undefined} saveLabel={continuationLabels.handoff} saveDisabled={empty}>
       <RichTextInput autoFocus label="任务目标" value={goal} placeholder="说明这次要修改什么" onChange={setGoal} />
+      {reviewItem && <a href={`#/runs/${encodeURIComponent(parent.id)}?review=1`} target="_blank" rel="noreferrer">查看原验收记录</a>}
+      {reviewItem?.review?.screenshot && <div>
+        <Check checked={includeScreenshot} onChange={setIncludeScreenshot}>随任务发送验收截图给执行器</Check>
+        <a href={goalImageUrl(parent.id, reviewImageId(reviewItem.id))} target="_blank" rel="noreferrer">查看原验收截图</a>
+      </div>}
       {recovering && <p className="caption">先核对工作区已有改动，再填写接下来要做什么。本次恢复使用手动授权。</p>}
       {recovering && !!parent.recovery?.followups.length && <details className="optional-fields">
         <DisclosureSummary>未发送的补充消息</DisclosureSummary>
@@ -107,6 +128,7 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
 }) {
   const runEngine = run?.stages.find(stage => stage.engine)?.engine?.id
   const [goal, setGoal] = useState(() => taskGoalValue(run))
+  const [reviewItems, setReviewItems] = useState(() => run?.reviewItems?.map(({ id, text }) => ({ id, text })) ?? [])
   const preferredEngine = runEngine ?? preferences.defaultEngineId
   const knownType = run?.taskType && taskTypeDefinition(run.taskType) ? run.taskType : ''
   const [form, setForm] = useState<Dispatch>(() => ({ requestId: run?.id ?? crypto.randomUUID(), projectId: project.id,
@@ -160,6 +182,7 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
     const resourceIds = new Set(resources.map(resource => resource.id))
     const task = { ...form, dueDate: form.iterationId ? undefined : form.dueDate,
       title: form.title?.trim() || undefined, taskType, ...await taskGoalPayload(goal),
+      reviewItems: reviewItems.map(item => ({ ...item, text: item.text.trim() })).filter(item => item.text),
       ...(form.iterationId === null && {
         apiExcluded: form.apiExcluded?.filter(id => resourceIds.has(id)),
         extraResourceIds: form.extraResourceIds?.filter(id => resourceIds.has(id)),
@@ -205,6 +228,19 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
         <option value="custom">自定义类型</option>
       </select></Field>
       {type === 'custom' && <Field label="自定义任务类型"><input required maxLength={100} value={customType} onChange={event => setCustomType(event.target.value)} /></Field>}
+      <details className="optional-fields"><DisclosureSummary>验收清单{reviewItems.length ? ` · ${reviewItems.length} 项` : '（可选）'}</DisclosureSummary>
+        <div className="optional-body">
+          {reviewItems.map((item, index) => <div className="action-row task-review-input" key={item.id}>
+            <input aria-label={`验收项 ${index + 1}`} maxLength={maxReviewRequirement} value={item.text} placeholder="例如：窄屏下操作按钮不换行"
+              readOnly={!!run?.continuation?.reviewItemId}
+              onChange={event => setReviewItems(items => items.map(entry => entry.id === item.id ? { ...entry, text: event.target.value } : entry))} />
+            {!run?.continuation?.reviewItemId && <button type="button" className="icon-button" aria-label={`移除验收项 ${index + 1}`}
+              onClick={() => setReviewItems(items => items.filter(entry => entry.id !== item.id))}><X size={16} /></button>}
+          </div>)}
+          {!run?.continuation?.reviewItemId && <div className="action-row"><button type="button" className="button compact" disabled={reviewItems.length >= maxReviewItems}
+            onClick={() => setReviewItems(items => [...items, { id: crypto.randomUUID(), text: '' }])}><Plus size={15} />添加验收项</button></div>}
+        </div>
+      </details>
       <details className="optional-fields"><DisclosureSummary>补充本次任务信息（可选）</DisclosureSummary><div className="optional-body">
         {taskFields.map(({ key, label, hint }) => <Field key={key} label={label}><textarea rows={2} placeholder={hint} value={form.details?.[key] ?? ''}
           onChange={event => setForm({ ...form, details: { ...form.details, [key]: event.target.value } })} /></Field>)}

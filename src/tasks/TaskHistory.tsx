@@ -7,6 +7,7 @@ import { read } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
 import type { TaskHistoryScope } from '../routes.ts'
 import { dateTime, Empty, ErrorLine, formatDuration, message, SectionHeading, Status } from '../components/ui.tsx'
+import { TaskAttentionList } from './TaskAttentionList.tsx'
 
 const viewModes = { list: '列表', project: '按项目', iteration: '按迭代' } as const
 type ViewMode = keyof typeof viewModes
@@ -48,6 +49,7 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
     try { localStorage.setItem(storageKey, JSON.stringify(toolbar)) } catch { /* private mode */ }
   }, [initialScope, storageKey, toolbar])
   const [busy, setBusy] = useState(false)
+  const [attention, setAttention] = useState(false)
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [version, refreshPage] = useState(0)
@@ -59,7 +61,7 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   const cursor = cursors.at(-1)
   const key = filter + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '')
   useEffect(() => {
-    if (!visible) return
+    if (!visible || attention) return
     return pollVisible(async signal => {
       try {
         const value = await read<RunPage>(`/runs/page?${key}`, signal)
@@ -70,7 +72,7 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
         if (!signal.aborted) setLoadError(message(error))
       }
     }, 120)
-  }, [key, version, visible])
+  }, [key, version, visible, attention])
   const current = page?.key === key ? page.value : undefined
   useEffect(() => {
     if (!current) return
@@ -134,7 +136,14 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   }
 
   return <>
-    <SectionHeading title="任务记录" description="回看各项目的任务目标、上下文和执行结果。"><button className="button" onClick={projects}>前往项目<ArrowRight size={16} /></button></SectionHeading>
+    <SectionHeading title="任务记录" description="回看各项目的任务目标、上下文和执行结果。">
+      <div className="history-switch" role="group" aria-label="任务视图">
+        <button type="button" className="button compact" aria-pressed={!attention} onClick={() => setAttention(false)}>全部记录</button>
+        <button type="button" className="button compact" aria-pressed={attention} onClick={() => setAttention(true)}>待我处理</button>
+      </div>
+      <button className="button" onClick={projects}>前往项目<ArrowRight size={16} /></button>
+    </SectionHeading>
+    {attention ? <TaskAttentionList scope={initialScope} /> : <>
     <ErrorLine text={error || loadError} />
     <section className="panel runs-panel">
       <div className="panel-header history-toolbar">
@@ -176,5 +185,6 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
         }}>下一页</button>
       </div>}
     </section>
+    </>}
   </>
 }

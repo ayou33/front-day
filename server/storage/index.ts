@@ -4,6 +4,8 @@ import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync, writeF
 import { dirname, isAbsolute, relative } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { GoalImageContent } from '../../shared/goal-images.ts'
+import { maxGoalImageBytes } from '../../shared/goal-images.ts'
+import { reviewImageId } from '../../shared/task-review.ts'
 import type { Attempt, Dispatch, FileChangePreview } from '../../shared/contracts.ts'
 import { terminalStatuses } from '../../shared/contracts.ts'
 import type { Account, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunStatus, RunSummary, ScheduledTask } from '../../shared/contracts.ts'
@@ -14,7 +16,7 @@ import type { StorageCleanupKind } from '../../shared/storage-management.ts'
 import type { ModelApiConfig, ModelApiPurpose, PromptOptimizerSelection, PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { HttpError } from '../errors.ts'
 import { AccountSecrets } from '../secrets.ts'
-import { taskNotices } from '../run/notice-state.ts'
+import { stageNeedsReview, taskNotices } from '../run/notice-state.ts'
 import type { WorkspaceSettings } from '../workspace/sharing.ts'
 import { deleteOptionalStorage, storageUsage } from './maintenance.ts'
 import { conversationEventFilter, initializeStorage } from './migrations.ts'
@@ -348,13 +350,15 @@ export class Store {
   }
 
   saveSummary({ id, title, taskType, status, stageIndex, started, createdAt, updatedAt, durationMs, archivedAt,
-    project, iteration, templateName, stages, continuation, attempts }: Run, rootId?: string) {
+    project, iteration, templateName, stages, continuation, attempts, reviewItems }: Run, rootId?: string) {
     const root = rootId ?? (continuation && this.db.prepare('SELECT root_id FROM run_summaries WHERE id = ?').get(continuation.parentId)?.root_id) ?? id
     const summary: RunSummary = {
       id, title, taskType, status, stageIndex, started, createdAt, updatedAt, durationMs, archivedAt, projectId: project.id, projectName: project.name, templateName,
       iterationId: iteration?.id, iterationName: iteration?.name,
       stageName: stages[stageIndex]?.name ?? '', stageCount: stages.length,
       continuation, contextMode: continuation && attempts.flat().findLast(attempt => attempt.contextMode)?.contextMode,
+      openReviewIds: status === 'succeeded' ? reviewItems?.filter(item => item.review?.status !== 'passed').map(item => item.id) : undefined,
+      stageNeedsReview: status === 'succeeded' && stageNeedsReview({ stages, stageIndex, attempts }) ? true : undefined,
     }
     const search = [title, project.name, iteration?.name, taskTypeLabel(taskType)].filter(Boolean).join(' ').toLowerCase()
     this.db.prepare(`INSERT INTO run_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -555,16 +559,26 @@ export class Store {
         if (!existing.some(row => row.id === id)) throw new HttpError(400, '任务图片已失效，请重新粘贴')
         continue
       }
-      const bytes = Buffer.from(content.data, 'base64')
-      const valid = content.mimeType === 'image/png' ? bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
-        : content.mimeType === 'image/jpeg' ? bytes.subarray(0, 3).toString('hex') === 'ffd8ff'
-        : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
-      if (!valid) throw new HttpError(400, '图片格式与内容不符')
-      this.db.prepare('INSERT OR REPLACE INTO goal_images (run_id, id, mime, bytes) VALUES (?, ?, ?, ?)').run(runId, id, content.mimeType, bytes)
+      this.writeImage(runId, id, content)
     }
     for (const row of existing) {
       if (!images.some(image => image.id === row.id)) this.db.prepare('DELETE FROM goal_images WHERE run_id = ? AND id = ?').run(runId, row.id)
     }
+  }
+
+  private writeImage(runId: string, id: string, content: GoalImageContent) {
+    const bytes = Buffer.from(content.data, 'base64')
+    const valid = content.mimeType === 'image/png' ? bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+      : content.mimeType === 'image/jpeg' ? bytes.subarray(0, 3).toString('hex') === 'ffd8ff'
+      : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
+    if (bytes.length > maxGoalImageBytes) throw new HttpError(400, '每张图片最大 3 MB')
+    if (!valid) throw new HttpError(400, '图片格式与内容不符')
+    this.db.prepare('INSERT OR REPLACE INTO goal_images (run_id, id, mime, bytes) VALUES (?, ?, ?, ?)').run(runId, id, content.mimeType, bytes)
+  }
+
+  saveReview(run: Run, itemId: string, screenshot?: GoalImageContent | null) {
+    run.updatedAt = new Date().toISOString()
+    this.persistRun(run, false, false, undefined, { id: reviewImageId(itemId), content: screenshot })
   }
 
   saveRun(run: Run, contextChanged = false, taskChanged = false, images?: Dispatch['goalImages']) {
@@ -579,12 +593,18 @@ export class Store {
     Object.assign(run, { title, hasCustomTitle: renamed.hasCustomTitle, revision: renamed.revision })
   }
 
-  private persistRun(run: Run, contextChanged: boolean, taskChanged: boolean, images?: Dispatch['goalImages']) {
+  private persistRun(run: Run, contextChanged: boolean, taskChanged: boolean, images?: Dispatch['goalImages'],
+    reviewImage?: { id: string; content?: GoalImageContent | null }) {
     this.flushOutput()
     const attempt = run.attempts[run.stageIndex]?.at(-1)
     const previews = attempt && this.pendingFilePreviews.get(attempt)
     const { event, changed, created } = this.transaction(() => {
       const event = this.writeRun(run, contextChanged, taskChanged, images)
+      if (reviewImage?.content) this.writeImage(run.id, reviewImage.id, reviewImage.content)
+      if (reviewImage?.content === null) this.db.prepare('DELETE FROM goal_images WHERE run_id = ? AND id = ?').run(run.id, reviewImage.id)
+      if (run.status === 'queued' && run.reviewItems?.length) {
+        this.db.prepare("DELETE FROM goal_images WHERE run_id = ? AND id LIKE 'review-%'").run(run.id)
+      }
       if (attempt && previews) {
         this.db.prepare('DELETE FROM run_file_previews WHERE run_id = ? AND stage = ? AND attempt = ?')
           .run(run.id, run.stageIndex, attempt.number)
@@ -643,6 +663,7 @@ export class Store {
     const { status, stageIndex, attempts, pending, queuedFollowups, started, updatedAt, archivedAt, error, approvalMode, revision, durationMs, continuation, sessionWait } = run
     const state: RunState = { status, stageIndex, attempts, pending, queuedFollowups: queuedFollowups ?? [], started, updatedAt, archivedAt: archivedAt ?? null, error: error ?? null, approvalMode, revision, durationMs, continuation, sessionWait }
     if (run.recovery) state.recovery = run.recovery
+    if (run.reviewItems) state.reviewItems = run.reviewItems
     if (contextChanged) {
       const { project, iteration, resources, stages, accounts, savedContext } = run
       state.context = { project, iteration, resources, stages, accounts, savedContext }

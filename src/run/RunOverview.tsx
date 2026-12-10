@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { ArrowRight, CircleCheck, FileDiff, FlaskConical } from 'lucide-react'
 import type { Acceptance, Run, TestResult } from '../../shared/contracts.ts'
 import { splitHandoff } from '../../shared/continuations.ts'
@@ -181,9 +182,15 @@ function DeliverySummary({ run, rows, onInspect }: { run: Run; rows: StageEviden
   </article>
 }
 
-export function RunOverview({ run, onInspect }: { run: Run; onInspect: Inspect }) {
+export function RunOverview({ run, onInspect, focus }: { run: Run; onInspect: Inspect; focus?: boolean }) {
   const rows = runEvidence(run)
-  return <section className="run-overview" aria-label="变更与验证">
+  const region = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!focus) return
+    region.current?.scrollIntoView({ block: 'nearest' })
+    region.current?.focus({ preventScroll: true })
+  }, [focus])
+  return <section ref={region} tabIndex={-1} className="run-overview" aria-label="变更与验证">
     <div className="run-overview-section-head">
       <h3>变更与验证</h3>
     </div>

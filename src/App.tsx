@@ -1,6 +1,7 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { ChevronRight, Layers3, LoaderCircle } from 'lucide-react'
 import type { Iteration, Project, Run } from '../shared/contracts.ts'
+import type { ReviewItem } from '../shared/task-review.ts'
 import type { WorkspaceOption } from '../shared/workspaces.ts'
 import { request, runAction } from './api.ts'
 import { PlanBrief } from './plans/PlanBrief.tsx'
@@ -33,7 +34,8 @@ export function App() {
   const runs = useRecentRuns(route.page === 'projects' ? route.id : '', route.iterationId, preferences.recentTaskLimit, preferences.dataDirectory)
   const [error, setError] = useState('')
   const [runVersion, setRunVersion] = useState(0)
-  const [taskTarget, setTaskTarget] = useState<{ projectId: string; iterationId?: string; workspaceDirectory?: string; chooseProjectScope?: boolean; parent?: Run; edit?: Run } | null>(null)
+  const [taskTarget, setTaskTarget] = useState<{ projectId: string; iterationId?: string; workspaceDirectory?: string; chooseProjectScope?: boolean
+    parent?: Run; edit?: Run; reviewItem?: ReviewItem; handoffOnly?: boolean } | null>(null)
   const setArchived = useCallback((id: string, archived: boolean) => runAction(id, archived ? 'archive' : 'unarchive'), [])
 
   useEffect(() => {
@@ -52,7 +54,7 @@ export function App() {
   const taskProject = catalog.projects.find(project => project.id === taskTarget?.projectId)
   const taskIteration = catalog.iterations.find(item => item.id === taskTarget?.iterationId && item.projectId === taskProject?.id)
 
-  function continueTask(parent: Run) {
+  function continueTask(parent: Run, reviewItem?: ReviewItem, handoffOnly?: boolean) {
     const iteration = catalog.iterations.find(item => item.id === parent.iteration?.id)
     const project = catalog.projects.find(item => item.id === parent.project.id)
     if (!project || (parent.iteration && !iteration)) {
@@ -60,7 +62,7 @@ export function App() {
     }
     if (project.archivedAt) throw new Error('请先恢复归档项目')
     if (iteration?.archivedAt) throw new Error('请先恢复归档迭代')
-    setTaskTarget({ projectId: parent.project.id, iterationId: parent.iteration?.id, parent })
+    setTaskTarget({ projectId: parent.project.id, iterationId: parent.iteration?.id, parent, reviewItem, handoffOnly })
   }
 
   function editTask(run: Run) {
@@ -125,6 +127,7 @@ export function App() {
           {route.page === 'runs' && <>
             {route.id && <RunView key={`${route.id}-${runVersion}`} id={route.id} followOutput={preferences.followOutput} setArchived={setArchived} onContinue={continueTask} onEdit={editTask} optimizer={catalog.promptOptimizer} catalog={catalog}
               focusTurn={route.turn} executionFocus={route.executionFocus} focusOverview={route.focusOverview} focusInteraction={route.interaction}
+              focusReview={route.focusReview} focusRecovery={route.focusRecovery}
               back={(projectId, iterationId) => go('projects', projectId,
               catalog.iterations.some(item => item.id === iterationId && item.projectId === projectId) ? iterationId : undefined)} />}
             <TaskHistory key={`${preferences.dataDirectory}:${historyScope?.projectId ?? ''}:${historyScope?.iterationId ?? ''}`}
@@ -142,7 +145,7 @@ export function App() {
       </main>
     </div>
     {taskProject && (!taskTarget?.iterationId || taskIteration) && <Suspense fallback={null}>{taskTarget?.parent
-      ? <ContinueTaskDialog parent={taskTarget.parent} close={() => setTaskTarget(null)} onStart={taskReady} />
+      ? <ContinueTaskDialog parent={taskTarget.parent} reviewItem={taskTarget.reviewItem} handoffOnly={taskTarget.handoffOnly} close={() => setTaskTarget(null)} onStart={taskReady} />
       : <TaskDialog project={taskProject} iteration={taskIteration} workspaceDirectory={taskTarget?.workspaceDirectory} chooseProjectScope={taskTarget?.chooseProjectScope} run={taskTarget?.edit} catalog={catalog}
         preferences={preferences} close={() => setTaskTarget(null)} onStart={taskReady} />}</Suspense>}
   </div>
