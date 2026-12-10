@@ -14,7 +14,7 @@ import { approvalModes } from '../../shared/engines.ts'
 import { modelApiId } from '../../shared/prompt-optimizer.ts'
 import { storageCleanupKinds } from '../../shared/storage-management.ts'
 import { experienceFeedbackSchema, experienceOriginSchema, experienceRuleSchema, experienceSettingsSchema, experienceUpdateSchema } from '../../shared/project-experience-schemas.ts'
-import { browseDirectories } from '../directories.ts'
+import { browseDirectories, findDroppedPath } from '../directories.ts'
 import { inspectEngine, localEngines } from '../executors/local/connections.ts'
 import { HttpError } from '../errors.ts'
 import { normalizeGuideFile } from '../resources/guide-files.ts'
@@ -270,6 +270,11 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
   }
   if (req.method === 'GET' && section === 'directories' && parts.length === 2) {
     return send(res, await browseDirectories(deps.root, url.searchParams.get('path'), url.searchParams.get('files') === '1'))
+  }
+  if (req.method === 'POST' && section === 'directories' && id === 'dropped-path' && parts.length === 3) {
+    const input = z.object({ name: z.string().min(1).max(255), size: z.number().int().nonnegative().optional(),
+      currentDirectory: z.string().max(4096).optional(), projectRoot: z.string().max(4096).optional() }).parse(await json(req))
+    return send(res, await findDroppedPath(input))
   }
   if (section === 'config' && id === 'plan-day-marks' && parts.length <= 4) {
     if (req.method === 'GET' && !action) return send(res, store.listConfig(id))

@@ -38,8 +38,9 @@ export type TestCommand = NonNullable<Project['testCommand']>
 export type Provider = Engine['provider']
 
 export type DirectoryEntry = { name: string; path: string; kind: 'directory' | 'file' }
-export type DirectoryBrowser = { kind: 'locations'; entries: DirectoryEntry[] }
-  | { kind: 'directory'; path: string; parent: string | null; entries: DirectoryEntry[]; selectedFile?: string }
+export type DirectoryShortcuts = Partial<Record<'downloads' | 'desktop', string>>
+export type DirectoryBrowser = { entries: DirectoryEntry[]; shortcuts?: DirectoryShortcuts } &
+  ({ kind: 'locations' } | { kind: 'directory'; path: string; parent: string | null; selectedFile?: string })
 
 export type Dispatch = z.infer<typeof dispatchSchema>
 
