@@ -265,6 +265,7 @@ button:disabled { cursor: default; opacity: .5; }
 .service-indicator strong { color: var(--ink-3); font-weight: 600; }
 .service-indicator small { margin-top: 2px; color: var(--muted-2); }
 .service-indicator i {
+  flex: 0 0 8px;
   width: 8px;
   height: 8px;
   margin-left: 4px;
@@ -272,8 +273,8 @@ button:disabled { cursor: default; opacity: .5; }
   background: var(--warn);
   box-shadow: 0 0 0 4px var(--warn-soft);
 }
-.service-indicator i.ready { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
-.service-indicator i.error { background: var(--danger); box-shadow: 0 0 0 4px var(--danger-soft); }
+.service-indicator i[data-status="ready"] { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
+.service-indicator i[data-status="error"] { background: var(--danger); box-shadow: 0 0 0 4px var(--danger-soft); }
 
 /* ==========================================================================
    Headings & generic layout helpers
