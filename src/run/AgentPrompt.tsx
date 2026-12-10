@@ -5,6 +5,7 @@ import { maxOptimizationInput } from '../../shared/prompt-optimizer.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { request } from '../api.ts'
 import { Dialog, EditForm, ErrorLine, Field, message } from '../components/ui.tsx'
+import { PromptContext } from './PromptContext.tsx'
 
 export function AgentPrompt({ run, stageIndex, optimizer, onSaved, contextVersion }: {
   run: Run; stageIndex: number; optimizer?: PromptOptimizerSettings; onSaved: (run: Run) => void; contextVersion?: string
@@ -49,7 +50,8 @@ export function AgentPrompt({ run, stageIndex, optimizer, onSaved, contextVersio
         </summary>
         <pre>{preview.text}</pre>
       </details>
-      <p className="caption">{preview.edited ? '执行时使用保存的正文，并补入适用的阶段结果。' : '在线要素在预览中以资料入口展示。执行时会补入适用的阶段结果。'}</p>
+      {preview.context ? <PromptContext runId={run.id} stage={stageIndex} preview={preview.context} />
+        : <p className="caption">执行时会确认资料的实际使用方式，并补入适用的阶段结果。</p>}
       {editing && <PromptEditor initial={preview.text} optimizer={optimizer}
         optimizePath={`${base}/optimize-prompt?stage=${stageIndex}`} close={() => setEditing(false)}
         save={async text => {

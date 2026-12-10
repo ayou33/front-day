@@ -41,8 +41,11 @@ export function promptTemplateError(definition: PromptTemplateDefinition, body: 
   if (missing) return `请保留 {{${missing}}}`
 }
 
-export function renderPromptTemplate(body: string, values: Record<string, string> = {}) {
+export function renderPromptTemplate(body: string, values: Record<string, string> = {}, used?: Set<string>) {
   return body.split(/\r?\n\r?\n/).map(paragraph =>
-    paragraph.replace(placeholder, (_, key: string) => Object.hasOwn(values, key) ? values[key] : ''),
+    paragraph.replace(placeholder, (_, key: string) => {
+      used?.add(key)
+      return Object.hasOwn(values, key) ? values[key] : ''
+    }),
   ).filter(paragraph => paragraph.trim()).join('\n\n')
 }

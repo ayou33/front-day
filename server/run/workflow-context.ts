@@ -1,5 +1,6 @@
 import { runPromptTemplates } from '../prompts/templates.ts'
 import type { PromptTemplateSnapshot } from '../../shared/prompt-templates.ts'
+import type { PromptContextItem } from '../../shared/prompt-context.ts'
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { canEditTask, isApiExecutor } from '../../shared/contracts.ts'
@@ -96,6 +97,7 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
   const apiExecutor = !!stage.engine && isApiExecutor(stage.engine)
   const snapshot = run
   if (apiExecutor) run = effectiveApiRun(store, run)
+  const permittedGuides = new Set(agentGuides(run).map(guide => guide.id))
   const guideFiles = await resolveGuideScope(run, run.project.directory,
     apiExecutor ? run.resources.filter(resource => sharing(resource, run, stage) === 'excluded') : [])
   run = guideFiles.scope
@@ -109,6 +111,20 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
   const parentHasPrivateContext = apiExecutor && parent && (hasLocalExperienceContext(parent) || hasHiddenGuides(parent, effectiveApiRun(store, parent)))
   const resources = new Map(run.resources.map(resource => [resource.id, resource]))
   const ordered = stageResourceIds(stage, run).flatMap(id => resources.get(id) ?? [])
+  const resolvedGuides = new Set(agentGuides(run).map(guide => guide.id))
+  const scopeItems: PromptContextItem[] = [
+    ...agentGuides(snapshot).filter(guide => !resolvedGuides.has(guide.id)).map(({ id, label }): PromptContextItem => ({
+      id, label, status: permittedGuides.has(id) ? 'unavailable' : 'excluded',
+    })),
+    ...ordered.flatMap((resource): PromptContextItem[] => {
+      if (!apiExecutor || sharing(resource, run, stage) !== 'excluded') return []
+      return [{ id: `resource:${resource.id}`, label: resource.name, status: 'excluded',
+        detail: '资料发送范围已排除' }]
+    }),
+  ]
+  if (run.resources.length > ordered.length) scopeItems.push({
+    id: 'outside-stage', label: '未纳入本阶段的要素', status: 'excluded', detail: `${run.resources.length - ordered.length} 项`,
+  })
   const deferUrl = preview || !!stage.promptOverride || (!!parent && !compareContext)
   const readResource = (resource: Run['resources'][number]) => resolveResource(resource, run.accounts,
     run.project.directory, signal, account => store.readAccountPassword(account))
@@ -123,7 +139,8 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
       if (share === 'on-demand' || use === 'on-demand') {
         const apiTool = apiExecutor && !desktop
         sources.push({ id: entryId, level, reference: true, name: resource.name, category: resource.category,
-          source: apiTool ? '通过资料工具按需读取' : '通过任务资料索引按需读取', content: apiTool ? '' : detailUrl, prompt: '' })
+          source: apiTool ? '通过资料工具按需读取' : '通过任务资料索引按需读取', content: apiTool ? '' : detailUrl, prompt: '',
+          disposition: 'on-demand' })
         entries.push({ id: entryId, label: resource.name, value: '' })
         return
       }
@@ -143,7 +160,8 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
       const document = pagination && pagination.pages.length > 1
         ? { pageCount: pagination.pages.length, sections: pagination.sections.slice(0, 6) } : undefined
       const file = resource.kind === 'file' ? await stat(resolve(run.project.directory, resolved.content)) : undefined
-      sources.push({ id: entryId, level, reference, ...resolved, document })
+      sources.push({ id: entryId, level, reference, ...resolved, document,
+        disposition: deferred ? stage.promptOverride ? 'on-demand' : preview ? 'pending' : 'on-demand' : undefined })
       entries.push({ id: entryId, label: resource.name, value: JSON.stringify({ level, ...resolved }),
         version: file ? `${file.size}:${file.mtimeMs}:${file.ctimeMs}` : undefined })
     } catch (error) {
@@ -151,6 +169,7 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
       if (!preview && !run.goal && !stage.promptOverride) throw error
       const note = errorMessage(error)
       missing.push(note)
+      scopeItems.push({ id: `resource:${resource.id}`, label: resource.name, status: 'unavailable' })
       if (!preview) store.append(run, 'system', '资料暂不可用', { text: note })
     }
   }
@@ -170,9 +189,9 @@ export async function preparePrompts(store: Store, getOrigin: () => string, run:
   const previous = restricted ? undefined : run.attempts[run.stageIndex - 1]?.at(-1)
   const outgoingLogs = restricted && testLogs ? JSON.stringify({ code: run.attempts[run.stageIndex]?.at(-1)?.test?.code }) : testLogs
   const prompts = buildPrompts({
-    run, stage, parent, source, previous, sources, entries, missing,
+    run, stage, parent, source, previous, sources, entries, missing, scopeItems,
     outputs: parent && !hiddenGuides ? continuationOutputs(store, run, stage, parent) : undefined,
-    testLogs: outgoingLogs,
+    testLogs: outgoingLogs, restrictDerived: restricted,
     origin, compareContext, preview, desktop,
     templates: templates ?? run.promptTemplates ?? runPromptTemplates(store, run.project.id, run.taskType),
     original: source?.attempt.contextStamps ?? (parent && source ? originalContext(parent, source.stage) : []),

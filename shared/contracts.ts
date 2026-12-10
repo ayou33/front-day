@@ -65,6 +65,7 @@ export type AttemptFileChanges = {
 export type ApiMetrics = { rounds: number; elapsedMs: number; inputTokens?: number; outputTokens?: number; totalTokens?: number; measuredRounds: number }
 export type TestResult = { code: number | null; signal: string | null; ms: number; error?: string }
 export type Attempt = {
+  promptContext?: import('./prompt-context.ts').PromptContextComparison
   promptTemplates?: PromptTemplateSnapshot; promptTemplateId?: string; systemPrompt?: string
   number: number; status: AttemptStatus; startedAt: string; endedAt?: string; output?: string
   sessionId?: string; error?: string; test?: TestResult; analysisError?: string
@@ -82,7 +83,7 @@ export type Interaction = {
   change?: { beforeBytes: number; afterBytes: number; preview: string }
 }
 export type StageSnapshot = Stage & { engine: Executor | null; resourceIds: string[]; promptOverride?: string; projectTest?: boolean }
-export type AgentPromptPreview = { text: string; edited: boolean }
+export type AgentPromptPreview = { text: string; edited: boolean; context?: import('./prompt-context.ts').PromptContextManifest }
 export type HandoffExport = { heading: string; body: string; filename: string; elementCount: number; sensitiveCount: number; privateExecution?: boolean }
 export type ContextSnapshot = Pick<Run, 'project' | 'iteration' | 'resources' | 'accounts' | 'stages'>
 export type ContextDifference = {

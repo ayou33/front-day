@@ -34,7 +34,9 @@ test('交接旧的只读流水线原稿，保留完整长稿并显式切换写�
   assert.equal(dispatchSchema.safeParse({ ...followup, requestId: randomUUID(), continuation: { ...continuation, mode: 'resume' } }).success, false)
   const write = await workflow.dispatch(dispatchSchema.parse({ ...followup, requestId: randomUUID(), continuation }))
   assert.equal(write.stages[0].engine?.mode, 'agent')
-  const prompt = (await workflow.previewPrompt(write.id, 0)).text
+  const { text: prompt, context } = await workflow.previewPrompt(write.id, 0)
+  assert.equal(context.items.find(item => item.id === 'output:0:1')?.status, 'on-demand')
+  assert.equal(context.items.find(item => item.id === 'output:1:1')?.status, 'excerpt')
   assert.match(prompt, /已完成需求预览/)
   assert.match(prompt, /全文入口（按需读取）.*output%3A0%3A1/)
   assert.match(prompt, /全文入口（下方为节选）/)

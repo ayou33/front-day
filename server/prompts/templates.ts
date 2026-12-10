@@ -68,9 +68,9 @@ export function runPromptTemplates(store: Store, project: string, taskType?: str
     .map(definition => [definition.id, promptTemplateDetail(store, definition.id, scope).effective]))
 }
 
-export function promptBody(id: string, version?: PromptTemplateVersion, values?: Record<string, string>) {
+export function promptBody(id: string, version?: PromptTemplateVersion, values?: Record<string, string>, used?: Set<string>) {
   const definition = requirePromptTemplate(id)
-  return renderPromptTemplate(version?.body ?? definition.body, values)
+  return renderPromptTemplate(version?.body ?? definition.body, values, used)
 }
 
 export function promptInstructions(id: string, version?: PromptTemplateVersion) {

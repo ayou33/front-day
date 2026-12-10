@@ -281,14 +281,15 @@ export class Workflow {
 
   async previewPrompt(id: string, stageIndex: number) {
     const { run, stage } = this.requirePromptStage(id, stageIndex)
-    if (stage.promptOverride) return { text: stage.promptOverride, edited: true }
     const latest = latestContext(this.store, run)
-    const { freshPrompt, resumePrompt, useResume, parent, shareHandoff } = await preparePrompts(this.store, this.origin,
+    const { freshAssembly, resumePrompt, resumeContext, useResume, parent, shareHandoff } = await preparePrompts(this.store, this.origin,
       { ...run, ...latest, stageIndex }, latest.stages[stageIndex], AbortSignal.timeout(15_000),
       stage.kind === 'test' ? '测试执行后提供结果。' : undefined, true,
     )
     if (this.requireEditableRun(id).revision !== run.revision) throw new HttpError(409, '任务已变更，请重新查看提示词')
-    return { text: (useResume && resumePrompt) || freshPrompt(parent, shareHandoff), edited: false }
+    if (!stage.promptOverride && useResume && resumePrompt) return { text: resumePrompt, edited: false, context: resumeContext }
+    const result = freshAssembly(parent, shareHandoff)
+    return { ...result, text: stage.promptOverride ?? result.text, edited: !!stage.promptOverride }
   }
 
   async desktopPrompt(id: string, stageIndex: number) {
@@ -600,7 +601,16 @@ export class Workflow {
     }
     const executable = isApiExecutor(engine) ? undefined : await findExecutable(engine)
     if (!isApiExecutor(engine) && !executable) throw new Error(`未找到 ${engine.name} 的本地 CLI，请检查引擎设置`)
-    const { freshPrompt, resumePrompt, useResume, parent, source, fork, history, entries, shareHandoff, experiences } = await preparePrompts(this.store, this.origin, run, stage, abort.signal, testLogs, false, false, templates)
+    const estimated = preparePrompts(this.store, this.origin, run, stage, AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]),
+      testLogs === undefined ? undefined : '测试执行后提供结果。', true, false, templates).then(preview =>
+        !stage.promptOverride && preview.useResume && preview.resumePrompt ? preview.resumeContext
+          : preview.freshAssembly(preview.parent, preview.shareHandoff).context)
+      .catch(() => undefined)
+    const [estimate, prepared] = await Promise.all([
+      estimated, preparePrompts(this.store, this.origin, run, stage, abort.signal, testLogs, false, false, templates),
+    ])
+    abort.signal.throwIfAborted()
+    const { freshAssembly, resumePrompt, resumeContext, useResume, parent, source, fork, history, entries, shareHandoff, experiences } = prepared
     this.store.append(run, 'system', isApiExecutor(engine) ? '连接 API' : '连接 Agent', { text: engine.name })
     const hooks: EngineHooks = {
       emit: (kind, name, data) => {
@@ -669,7 +679,8 @@ export class Workflow {
       if (experiences.length || hasLocalExperienceContext(run) || (parent && hasLocalExperienceContext(parent))) attempt.localExperienceContext = true
     }
     const resumeText = !stage.promptOverride && resumed && resumePrompt
-    const prompt = resumeText || freshPrompt(parent, shareHandoff)
+    const submitted = resumeText ? { text: resumeText, context: resumeContext } : freshAssembly(parent, shareHandoff)
+    const prompt = submitted.text
     const templateId = stage.promptOverride ? undefined : resumeText ? 'task-resume' : testLogs === undefined ? 'task-fresh' : 'task-test'
     const applied = [templateId, templateId === 'task-test' ? 'test-analysis' : undefined, systemPrompt ? 'api-agent' : undefined]
       .filter((id): id is string => !!id)
@@ -677,6 +688,7 @@ export class Workflow {
       throw new HttpError(409, '本次尝试的会话或执行器已变化，试用模板无法应用')
     }
     attempt.promptTemplates = Object.fromEntries(applied.map(id => [id, templates[id]]))
+    attempt.promptContext = { preview: estimate, submitted: submitted.context }
     attempt.promptTemplateId = templateId
     attempt.systemPrompt = systemPrompt
     attempt.historyChars = (attempt.historyChars ?? 0) + prompt.length + (resumed ? history : 0)

@@ -41,6 +41,64 @@ test('项目覆盖和全局版本独立保存，可恢复旧版本及继承，�
   assert.throws(() => promptTemplateDetail(store, 'plan-summary', project.id), /没有对应/)
 })
 
+test('提示词记录逐阶段区分在线资料预览、实发节选、读取失败、排除与自定义正文', async t => {
+  const store = new Store(':memory:')
+  const workflow = new Workflow(store, () => defaultPreferences, () => 'http://localhost')
+  t.after(async () => { await workflow.close(); store.close() })
+  const project = store.saveConfig('projects', { name: '资料演示', directory: process.cwd(), description: '现有背景', testCommand: null })
+  const api = store.saveModelApi({ provider: 'deepseek', model: 'fixture' }, 'fixture-key')
+  const resources = Object.fromEntries(['ready', 'blocked', 'private', 'on-demand'].map(key => [key, store.saveConfig('resources', {
+    projectId: project.id, name: key, category: '需求', kind: 'url', value: `https://front-day.test/${key}`, prompt: '',
+    fetch: true, accountId: '', apiShare: key === 'private' ? 'excluded' : key === 'on-demand' ? 'on-demand' : 'auto',
+  })]))
+  const reads: string[] = []
+  const prompts: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (String(url) === 'https://api.deepseek.com/chat/completions') {
+      prompts.push(JSON.parse(String(init.body)).messages[1].content)
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '已核对' } }] })
+    }
+    reads.push(url.pathname)
+    assert.ok(['/ready', '/blocked'].includes(url.pathname))
+    return url.pathname === '/ready' ? new Response('资料正文'.repeat(1000), { headers: { 'Content-Type': 'text/plain' } })
+      : new Response(null, { status: 503 })
+  })
+  const draft = () => workflow.dispatch(dispatchSchema.parse({
+    requestId: randomUUID(), projectId: project.id, engineId: api.id, goal: '核对资料', start: false,
+  }))
+  const item = (context: Awaited<ReturnType<typeof workflow.previewPrompt>>['context'], key: string) =>
+    context.items.find(item => item.id === `resource:${resources[key].id}`)
+  const run = await draft()
+  const preview = await workflow.previewPrompt(run.id, 0)
+  assert.equal(item(preview.context, 'ready')?.status, 'pending')
+  assert.equal(item(preview.context, 'private')?.link, undefined)
+  assert.deepEqual(reads, [])
+  await workflow.start(run.id, run.revision)
+  await workflow.waitForCleanup()
+  const attempt = store.getRun(run.id)?.attempts[0][0]
+  const actual = attempt?.promptContext?.submitted
+  assert.ok(actual)
+  assert.equal(item(actual, 'ready')?.status, 'excerpt')
+  assert.equal(item(actual, 'blocked')?.status, 'unavailable')
+  assert.equal(item(actual, 'private')?.status, 'excluded')
+  assert.equal(item(actual, 'on-demand')?.status, 'on-demand')
+  assert.match(prompts[0], /资料正文/)
+  assert.doesNotMatch(prompts[0], /front-day\.test\/private|disposition/)
+  assert.deepEqual(reads.sort(), ['/blocked', '/ready'])
+
+  const customDraft = await draft()
+  const custom = workflow.updatePrompt(customDraft.id, 0, '仅使用自定义文字', customDraft.revision)
+  const edited = await workflow.previewPrompt(custom.id, 0)
+  assert.equal(edited.context.mode, 'custom')
+  assert.equal(edited.text, '仅使用自定义文字')
+  assert.equal(item(edited.context, 'ready')?.status, 'omitted')
+  await workflow.start(custom.id, custom.revision)
+  await workflow.waitForCleanup()
+  assert.equal(store.getRun(custom.id)?.attempts[0][0].promptContext?.submitted.mode, 'custom')
+  assert.equal(prompts[1], '仅使用自定义文字')
+  assert.equal(reads.length, 2)
+})
+
 test('开始时确定版本，默认重试沿用，试用只应用一次，更新后旧尝试仍可回看', async t => {
   const store = new Store(':memory:')
   const origin = () => 'http://127.0.0.1:4317'

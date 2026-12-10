@@ -124,6 +124,10 @@ test('运行中退出后保留排队消息，可在新工作流中显式续接�
   assert.equal(resumed.status, 'succeeded', resumed.error)
   assert.equal(resumed.attempts[0][0].sessionId, priorSession)
   assert.equal(resumed.attempts[0][0].contextMode, 'resume')
+  const context = resumed.attempts[0][0].promptContext
+  assert.equal(context?.preview?.mode, 'resume')
+  assert.equal(context?.submitted.mode, 'resume')
+  assert.equal(context?.submitted.items.find(item => item.id === 'project:name')?.status, 'inherited')
   assert.doesNotMatch(JSON.stringify(store.history(next.id, 0)), /待发送的补充/)
 })
 

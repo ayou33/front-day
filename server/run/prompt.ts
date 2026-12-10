@@ -7,6 +7,7 @@ import { isApiExecutor } from '../../shared/contracts.ts'
 import { goalImageUrl, inlineParts } from '../../shared/goal-images.ts'
 import type { Attempt, Run, StageSnapshot } from '../../shared/contracts.ts'
 import type { ContextStamp } from '../../shared/continuations.ts'
+import type { PromptContextItem, PromptContextManifest, PromptContextStatus } from '../../shared/prompt-context.ts'
 import { contextChanges, excerpt, handoffText, projectEntries, resumeDeltaLimit, stamp } from './continuation-context.ts'
 import type { ContextEntry } from './continuation-context.ts'
 
@@ -15,6 +16,7 @@ export type ContextSource = {
   name: string; category: string; source: string; content: string; prompt: string; accountUsage?: string
   document?: { pageCount: number; sections: { title: string; page: number }[] }
   readError?: string
+  disposition?: 'reference' | 'on-demand' | 'pending'
 }
 
 export function agentGuideEntries(scope: GuideScope, fileVersions?: Map<string, string>): ContextEntry[] {
@@ -33,13 +35,16 @@ export function originalContext(run: Run, stage: StageSnapshot) {
 }
 
 /** Builds the fresh prompt plus the optional resume/continuation prompt for one agent turn. */
-export function buildPrompts({ run, stage, parent, source, previous, sources, entries, missing, outputs, testLogs, origin, compareContext, original, preview, desktop, templates }: {
+export function buildPrompts({ run, stage, parent, source, previous, sources, entries, missing, scopeItems = [], outputs, testLogs,
+  restrictDerived, origin, compareContext, original, preview, desktop, templates }: {
   run: Run; stage: StageSnapshot; parent?: Run; source?: { stage: StageSnapshot; attempt: Attempt }
   previous?: Attempt; sources: ContextSource[]; entries: ContextEntry[]; missing: string[]; testLogs?: string
   outputs?: ContextEntry[]
+  scopeItems?: PromptContextItem[]
+  restrictDerived?: boolean
   origin: string; compareContext: boolean | undefined; original: ContextStamp[]; preview?: boolean; desktop?: boolean; templates?: PromptTemplateSnapshot
 }) {
-  const prompt = (id: string, values?: Record<string, string>) => promptBody(id, templates?.[id], values)
+  const prompt = (id: string, values?: Record<string, string>, used?: Set<string>) => promptBody(id, templates?.[id], values, used)
   const images = run.goalImages ?? []
   const goal = images.length ? inlineParts(run.goal ?? '', images).map(part => {
     if (typeof part === 'string') return part
@@ -89,22 +94,39 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
   }
   const backgroundTextLimit = 1500
   const sourceTextLimit = Math.min(1800, Math.floor(8000 / Math.max(1, sources.filter(source => !source.reference).length)))
-  const renderScope = (scope: 'project' | 'iteration', compact: boolean) => {
+  type Facts = Map<string, PromptContextStatus>
+  const sourceDisposition = (source: ContextSource, limit: number): PromptContextStatus =>
+    source.readError ? 'unavailable' : source.disposition ?? (source.reference ? 'reference'
+      : source.content.length > limit ? 'excerpt' : 'included')
+  function compactEntries(rows: { id: string; text: string; status: PromptContextStatus }[], limit: number, facts: Facts) {
+    let offset = 0
+    for (const { id, text, status } of rows) {
+      if (offset < limit) facts.set(id, offset + text.length > limit && (status === 'included' || status === 'reference') ? 'excerpt' : status)
+      offset += text.length + 2
+    }
+    return excerpt(rows.map(row => row.text).join('\n\n'), limit)
+  }
+  const renderScope = (scope: 'project' | 'iteration', compact: boolean, facts: Facts) => {
     const isProject = scope === 'project'
     const item = run[scope]
     if (!item) return ''
     const level = isProject ? '项目要素' : '迭代要素'
     const notes = entries.filter(({ id }) => id.startsWith(`${scope}:`) && id !== `${scope}:name` && !guides.has(id))
     const scopedSources = sources.filter(source => source.level === level)
+    facts.set(`${scope}:name`, 'included')
     const renderedNotes = compact
-      ? excerpt(notes.map(entryLine).join('\n\n'), run.iteration ? 1800 : 3600)
+      ? compactEntries(notes.map(entry => ({ id: entry.id, text: entryLine(entry),
+        status: entry.value.trim().length > 700 ? 'excerpt' : 'included' })), run.iteration ? 1800 : 3600, facts)
       : notes.map(({ id, label, value }) => {
+        facts.set(id, value.trim().length > backgroundTextLimit ? 'excerpt' : 'included')
         const fullTextLink = value.trim().length > backgroundTextLimit ? `\n全文 ${entryLink(id)}` : ''
         return `### ${label}\n${excerpt(value, backgroundTextLimit)}${fullTextLink}`
       }).join('\n\n')
     const renderedSources = compact
-      ? excerpt(scopedSources.map(source => entryLine({ id: source.id, label: source.name, value: '' })).join('\n\n'), run.iteration ? 1050 : 2100)
-      : JSON.stringify(scopedSources.map(({ id, reference, ...source }) => {
+      ? compactEntries(scopedSources.map(source => ({ id: source.id, text: entryLine({ id: source.id, label: source.name, value: '' }),
+        status: sourceDisposition(source, 240) })), run.iteration ? 1050 : 2100, facts)
+      : JSON.stringify(scopedSources.map(({ id, reference, disposition, ...source }) => {
+        facts.set(id, sourceDisposition({ id, reference, disposition, ...source }, sourceTextLimit))
         if (reference || source.content.length <= sourceTextLimit) return apiExecutor ? { ...source, contextId: id } : source
         return { ...source, content: excerpt(source.content, sourceTextLimit), contentStatus: '节选',
           ...(apiExecutor ? { contextId: id } : { detailUrl: entryLink(id) }) }
@@ -134,9 +156,11 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
   const indexGuide = prompt(apiExecutor ? 'api-context-index' : 'local-context-index', { index: contextIndex, stage: String(run.stageIndex) })
   const contextGuide = (run.goal || run.iteration) && prompt('task-guidance')
   let remainingOutputChars = 12_000
+  const artifactItems: PromptContextItem[] = []
   const outputSections = outputs?.slice().reverse().map(({ id, label, value }) => {
     const preview = remainingOutputChars ? excerpt(value, remainingOutputChars) : ''
     const availability = !preview ? '全文入口（按需读取）' : value.trim().length > remainingOutputChars ? '全文入口（下方为节选）' : '全文入口'
+    artifactItems.unshift({ id, label, link: true, status: !preview ? 'on-demand' : value.trim().length > remainingOutputChars ? 'excerpt' : 'included' })
     remainingOutputChars = Math.max(0, remainingOutputChars - preview.length)
     return [`### ${label}`, `${availability} · ${entryLink(id)}`, preview].filter(Boolean).join('\n')
   }).reverse()
@@ -145,7 +169,19 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
     prompt('saved-output'),
     ...outputSections,
   ].join('\n\n')
-  const freshPrompt = (from?: Run, shareHandoff = true) => {
+  function manifest(mode: PromptContextManifest['mode'], facts: Facts, index: boolean,
+    additions: PromptContextItem[] = []): PromptContextManifest {
+    const rows = new Map(scopeItems.map(item => [item.id, item]))
+    for (const { id, label } of entries) {
+      const source = sourceById.get(id)
+      const link = !id.startsWith('experience:')
+      rows.set(id, { id, label, ...(link && { link: true }),
+        status: source?.readError ? 'unavailable' : facts.get(id) ?? (index && link ? 'on-demand' : 'omitted'),
+        ...(source?.readError && { detail: '正文未读到，可查看原资料入口' }) })
+    }
+    return { mode, items: [...rows.values(), ...additions] }
+  }
+  const freshAssembly = (from?: Run, shareHandoff = true) => {
     const compact = Boolean(from) && !desktop
     const hasLongBackground = entries.some(entry => !sourceById.has(entry.id) && entry.value.trim().length > backgroundTextLimit)
     const previousResult = compact ? excerpt(previous?.output, 900)
@@ -154,20 +190,49 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
     const results = testLogs !== undefined && `### 真实测试结果与日志片段\n${testLogs}`
     const handoff = from && shareHandoff && `## 原任务交接摘要（供参考，以当前要求为准）\n${handoffText(from)}`
     const artifacts = from && shareHandoff && savedOutputs
-    if (stage.promptOverride && !desktop) {
-      return [stage.promptOverride, reviewSection, run.continuation?.mode === 'handoff' && handoff, artifacts, priorStage, results].filter(Boolean).join('\n\n')
+    const additions: PromptContextItem[] = []
+    const add = (id: string, label: string, status?: PromptContextStatus, detail?: string) => {
+      if (status) additions.push({ id, label, status, detail })
     }
-    return prompt(testLogs !== undefined ? 'task-test' : 'task-fresh', {
+    const trackAdditions = (used: Set<string>) => {
+      if (used.has('previous') && run.stageIndex > 0) {
+        const clipped = compact && (previous?.output?.trim().length ?? 0) > 900
+        add('previous', '上一阶段结果', restrictDerived ? 'excluded' : priorStage ? clipped ? 'excerpt' : 'included'
+          : preview ? 'pending' : undefined, restrictDerived ? '受资料发送范围限制' : undefined)
+      }
+      if (used.has('tests') && results) add('tests', '本阶段测试结果', preview ? 'pending' : 'excerpt',
+        restrictDerived ? '按发送范围仅保留退出码' : '仅包含适用的日志片段')
+      if (used.has('handoff') && handoff) add('handoff', '原任务交接摘要', 'included')
+      else if (used.has('handoff') && from && !shareHandoff) add('handoff', '原任务交接摘要', 'excluded', '受资料发送范围限制')
+      if (used.has('artifacts') && artifacts) additions.push(...artifactItems)
+      if (reviewSection && used.has('goal')) add('review', '验收清单', 'included')
+    }
+    if (stage.promptOverride && !desktop) {
+      const useHandoff = run.continuation?.mode === 'handoff'
+      trackAdditions(new Set(['goal', 'previous', 'tests', 'artifacts', ...(useHandoff ? ['handoff'] : [])]))
+      return { text: [stage.promptOverride, reviewSection, useHandoff && handoff, artifacts, priorStage, results].filter(Boolean).join('\n\n'),
+        context: manifest('custom', new Map(), false, additions) }
+    }
+    const project = new Map<string, PromptContextStatus>()
+    const iteration = new Map<string, PromptContextStatus>()
+    const used = new Set<string>()
+    const hasIndex = !!(compact || sources.length || hasLongBackground)
+    const text = prompt(testLogs !== undefined ? 'task-test' : 'task-fresh', {
       title: titleSection || '', guides: guideSection || '', experiences: experienceSection || '',
-      resourceGuide: resourceGuide || '', project: renderScope('project', compact), iteration: renderScope('iteration', compact),
-      index: compact || sources.length || hasLongBackground ? indexGuide : '', evidence: taskEvidence || '',
+      resourceGuide: resourceGuide || '', project: renderScope('project', compact, project), iteration: renderScope('iteration', compact, iteration),
+      index: hasIndex ? indexGuide : '', evidence: taskEvidence || '',
       handoff: handoff || '', artifacts: artifacts || '',
       custom: desktop && stage.promptOverride ? `## 自定义 Agent 提示词\n${stage.promptOverride}` : '',
       previous: priorStage || '',
       missing: missing.length ? `### 暂不可用的资料\n${compact ? excerpt(missing.join('\n'), 700) : missing.join('\n')}` : '',
       tests: results || '', guidance: contextGuide || '', execution: taskExecution, goal: goalSection,
       analysis: testLogs !== undefined ? promptInstructions('test-analysis', templates?.['test-analysis']) : '',
-    })
+    }, used)
+    const facts: Facts = new Map([...(used.has('project') ? project : []), ...(used.has('iteration') ? iteration : [])])
+    if (used.has('guides')) for (const guide of guides.values()) facts.set(guide.id, guide.path ? 'reference' : 'included')
+    if (used.has('experiences')) for (const item of experiences) facts.set(item.id, 'included')
+    trackAdditions(used)
+    return { text, context: manifest('fresh', facts, hasIndex && !!indexGuide && used.has('index'), additions) }
   }
   const { changed, removed } = compareContext ? contextChanges(entries, original) : { changed: [], removed: [] }
   const changedContext = changed.filter(entry => !entry.id.startsWith('experience:'))
@@ -182,9 +247,23 @@ export function buildPrompts({ run, stage, parent, source, previous, sources, en
   if (!preview && run.continuation?.mode === 'resume' && run.stageIndex === 0 && !useResume) {
     throw new Error('原会话已有后续任务或无法恢复。请用交接摘要开启新会话。')
   }
+  const resumeUsed = new Set<string>()
   const resumePrompt = source && prompt('task-resume', {
     title: titleSection || '', resume: prompt('resume-guidance'), experiences: experienceSection || '',
     delta, index: delta ? indexGuide : '', evidence: taskEvidence || '', execution: taskExecution, goal: goalSection,
-  })
-  return { freshPrompt, resumePrompt, useResume }
+  }, resumeUsed)
+  const resumeFacts: Facts = new Map(entries.map(item => [item.id, 'inherited']))
+  for (const item of changedContext) {
+    const source = sourceById.get(item.id)
+    const guide = guides.get(item.id)
+    resumeFacts.set(item.id, !resumeUsed.has('delta') ? 'omitted' : source ? sourceDisposition(source, 240)
+      : guide?.path ? 'reference' : !guide && item.value.trim().length > 700 ? 'excerpt' : 'included')
+  }
+  for (const item of experiences) resumeFacts.set(item.id, resumeUsed.has('experiences') ? 'included' : 'omitted')
+  const resumeAdditions: PromptContextItem[] = resumeUsed.has('delta') ? removed.filter(item =>
+    !scopeItems.some(row => row.id === item.id)).map(({ id, label }) => ({ id, label, status: 'removed' })) : []
+  if (reviewSection && resumeUsed.has('goal')) resumeAdditions.push({ id: 'review', label: '验收清单', status: 'included' })
+  const resumeContext = manifest('resume', resumeFacts, !!delta && !!indexGuide && resumeUsed.has('index'), resumeAdditions)
+  return { freshPrompt: (from?: Run, shareHandoff?: boolean) => freshAssembly(from, shareHandoff).text,
+    freshAssembly, resumePrompt, resumeContext, useResume }
 }

@@ -14,6 +14,7 @@ import { taskGoalValue } from '../tasks/task-goal.ts'
 import { ContextScope } from '../tasks/ContextScope.tsx'
 import { HandoffSummary } from './Transcript.tsx'
 import { AppliedExperiences } from './RunExperiences.tsx'
+import { PromptContext } from './PromptContext.tsx'
 
 export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, optimizer, onSaved, difference, catalog, experiences, promptAttempt, trial }: {
   run: Run; stageIndex: number; sentPrompt: string; handoff?: Handoff; historical: boolean; optimizer?: PromptOptimizerSettings; onSaved: (run: Run) => void
@@ -90,6 +91,8 @@ export function RunContext({ run, stageIndex, sentPrompt, handoff, historical, o
       } : undefined} />}
     {sentPrompt && promptAttempt?.systemPrompt && <details className="event-item"><summary>本次厂商 API 系统指令</summary>
       <pre>{promptAttempt.systemPrompt}</pre></details>}
+    {promptAttempt?.promptContext && <PromptContext runId={run.id} stage={stageIndex}
+      preview={promptAttempt.promptContext.preview} submitted={promptAttempt.promptContext.submitted} />}
     {sentPrompt && <details className="event-item" open={historical || undefined}><summary>本次发送给 Agent 的提示词</summary><pre>{sentPrompt}</pre></details>}
     {handoff && <HandoffSummary handoff={handoff} />}
     {!sentPrompt && (run.stages[stageIndex]?.engine
