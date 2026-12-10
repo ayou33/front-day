@@ -37,8 +37,10 @@
 .iteration-menu-group .project-choice > svg { flex: none; }
 .iteration-menu-group .chip { margin-left: auto; flex: none; white-space: nowrap; }
 
-.project-summary { display: flex; align-items: flex-start; gap: 14px; padding: 20px; }
-.project-info { flex: 1; min-width: 0; }
+.project-summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 14px; padding: 20px; }
+.project-info { min-width: 0; }
+.project-summary-actions { display: grid; justify-items: end; gap: 8px; min-width: 0; }
+.project-summary-actions > .action-row { justify-content: flex-end; }
 .project-info h2 { font-size: 19px; letter-spacing: -.02em; }
 .project-info p { margin-top: 5px; color: var(--muted); font-size: 12.5px; }
 .project-info .iteration-description { margin-top: 9px; white-space: pre-wrap; overflow-wrap: anywhere; }

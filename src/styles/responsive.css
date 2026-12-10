@@ -28,6 +28,12 @@
   .run-layout { grid-template-columns: 176px minmax(0, 1fr); gap: 12px; }
 }
 
+@media (max-width: 940px) {
+  .project-summary { grid-template-columns: auto minmax(0, 1fr); }
+  .project-summary-actions { grid-column: 1 / -1; justify-items: start; }
+  .project-summary-actions > .action-row { justify-content: flex-start; }
+}
+
 @media (max-width: 760px) {
   .app { --rail-w: 0px; display: block; background-image: none; }
   .sidebar {
@@ -90,8 +96,6 @@
 }
 
 @media (max-width: 560px) {
-  .iteration-summary { flex-wrap: wrap; }
-  .iteration-summary > .action-row { flex-basis: 100%; }
   .section-heading { flex-wrap: wrap; }
   .section-heading .heading-actions { width: 100%; }
   .section-heading .heading-actions .button { flex: 1; }
