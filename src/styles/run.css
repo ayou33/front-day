@@ -667,6 +667,10 @@
 .event-item summary:has(small) small { margin-left: auto; }
 .event-item summary:has(small)::after { margin-left: 4px; }
 .event-item[open] summary::after { content: '−'; }
+.event-item .prompt-context-matching:not([open]) > summary::after { content: '+'; }
+.prompt-context-table :is(th, td) { text-align: left; white-space: normal; }
+.prompt-context-table th:first-child { width: 46%; }
+.prompt-context-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
 .transcript--compact > .transcript-entry { background: var(--surface-2); border: 0; border-radius: var(--radius-sm); overflow: visible; }
 .transcript--compact > .transcript-entry > summary { gap: 6px; padding: 5px 9px; background: transparent; border-radius: var(--radius-sm); }
 .transcript--compact > .transcript-entry > summary:hover { background: var(--surface-3); }

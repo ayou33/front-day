@@ -1,4 +1,5 @@
 import { BookOpen, Cable, CalendarRange, Database, FolderKanban, GitBranch, GitFork, KeyRound, ListTodo, Network, Rocket, Sparkles } from 'lucide-react'
+import { promptContextLabels } from '../shared/prompt-context.ts'
 import { DisclosureSummary, SectionHeading } from './components/ui.tsx'
 import './styles/help.css'
 
@@ -382,7 +383,16 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
                 <li>Cursor 在任务阶段只返回 <code>resource_exhausted</code> 等可重试的执行错误时，阶段和任务会标为「失败」，「任务执行」栏显示原始错误。服务启动时也会修正末阶段已有同类错误的历史任务。</li>
                 <li>使用模板的任务在左侧显示阶段列表，点击可以切换查看每个阶段的过程、结果和文件变更。</li>
                 <li>任务开始前，可以在「任务上下文」查看当前阶段的提示词和「本阶段预计使用的资料」。预览先给在线资料入口，执行时才会按配置尝试读取。修改后的自定义正文会替代自动组装部分，点「恢复自动生成」可以还原；验收清单和适用的阶段结果仍会附加。</li>
-                <li>执行后，在所选阶段和尝试的「资料预览与实际提交」对照发送前估计与首次请求。可查看正文、节选、引用、按需、排除、读取失败和续接沿用的资料。资料链接会遵循当前访问范围，点击才读取详情。旧尝试仍可查看已有的发送正文。</li>
+                <li>执行后，在所选阶段和尝试的「本次提交的资料明细」查看尝试开始时哪些资料发给了 Agent、是怎么发的。Agent 后续有没有打开查看，不在这里记录。有差异时，优先展示变化项，每项下方标明「原预计」。展开「与预计一致的资料」可以查看其余条目。点击「打开资料」可在当前权限范围内查看详情。更早的尝试可在「本次发送给 Agent 的提示词」查看已有的正文。
+                  <ul className="help-list">
+                    <li>「{promptContextLabels.included}」表示提示词带了这份资料的正文。「{promptContextLabels.excerpt}」表示提示词只带了节选。</li>
+                    <li>「{promptContextLabels.reference}」表示提示词里给了打开资料的入口。「{promptContextLabels['on-demand']}」表示 Agent 可以在需要时从可用的资料索引或工具查阅。</li>
+                    <li>「{promptContextLabels.inherited}」表示这次继续原会话，沿用原会话里的资料，无需重发。</li>
+                    <li>「{promptContextLabels.excluded}」表示资料被本阶段范围或发送权限排除。「{promptContextLabels.unavailable}」表示 Front Day 没有读到正文。</li>
+                    <li>「{promptContextLabels.omitted}」表示系统没有自动把这份资料加进提示词。「{promptContextLabels.removed}」表示提示词已提醒 Agent，先前可用的资料现在已移除或无法使用。</li>
+                    <li>预览里的「{promptContextLabels.pending}」表示要等执行时才能确认，例如上一阶段结果是否会随提示词附上。</li>
+                  </ul>
+                </li>
                 <li>失败或停止后，可在任务详情顶部点击「重试任务」，流水线任务点击「重试当前阶段」从该阶段继续执行。勾选「使用最新项目、迭代和要素」可以在重试时刷新资料。</li>
                 <li>上一阶段的结果和交接摘要会自动带入下一阶段，不需要重复描述背景。</li>
               </ul>

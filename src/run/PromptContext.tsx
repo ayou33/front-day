@@ -1,45 +1,66 @@
 import { promptContextLabels } from '../../shared/prompt-context.ts'
-import type { PromptContextManifest } from '../../shared/prompt-context.ts'
+import type { PromptContextItem, PromptContextManifest } from '../../shared/prompt-context.ts'
 import { DisclosureSummary } from '../components/ui.tsx'
 
-const modes: Record<PromptContextManifest['mode'], string> = { fresh: '新轮完整组装', resume: '续接时发送增量', custom: '自定义正文' }
+const modeLabels: Record<PromptContextManifest['mode'], string> = {
+  fresh: '自动组装提示词', resume: '接着原会话，沿用已有资料并补充本轮更新', custom: '使用手动编辑的提示词',
+}
+
+type ContextRow = { id: string; estimated?: PromptContextItem; actual?: PromptContextItem }
+
+function ContextTable({ rows, runId, stage, submitted, showEstimate = false }: {
+  rows: ContextRow[]; runId: string; stage: number; submitted: boolean; showEstimate?: boolean
+}) {
+  return <div className="table-scroll"><table className="scope-table prompt-context-table">
+    <thead><tr><th scope="col">资料</th><th scope="col">{submitted ? '本次提交时如何处理' : '预计如何处理'}</th></tr></thead>
+    <tbody>{rows.map(({ id, estimated, actual }) => {
+      const item = submitted ? actual : estimated
+      return <tr key={id}>
+        <td><div className="prompt-context-source"><strong>{(actual ?? estimated)?.label}</strong>
+          {item?.link && <a className="run-evidence-action" href={`/api/runs/${encodeURIComponent(runId)}/context/${encodeURIComponent(id)}?stage=${stage}`}
+            target="_blank" rel="noreferrer">打开资料</a>}</div></td>
+        <td>
+          {item ? promptContextLabels[item.status] : '本次提交记录中未列出'}
+          {item?.detail && <small>{item.detail}</small>}
+          {showEstimate && <small>原预计 · {estimated ? promptContextLabels[estimated.status] : '提交前的预览中未列出'}
+            {estimated?.detail && estimated.detail !== item?.detail && `（${estimated.detail}）`}</small>}
+        </td>
+      </tr>
+    })}</tbody>
+  </table></div>
+}
 
 export function PromptContext({ runId, stage, preview, submitted }: {
   runId: string; stage: number; preview?: PromptContextManifest; submitted?: PromptContextManifest
 }) {
-  if (!preview && !submitted) return null
+  const mode = submitted?.mode ?? preview?.mode
+  if (!mode) return null
   const before = new Map(preview?.items.map(item => [item.id, item]))
   const after = new Map(submitted?.items.map(item => [item.id, item]))
-  const ids = [...new Set([...before.keys(), ...after.keys()])]
+  const rows = [...new Set([...before.keys(), ...after.keys()])].map(id => ({ id, estimated: before.get(id), actual: after.get(id) }))
   const compare = !!preview && !!submitted
-  const differences = compare ? ids.filter(id => before.get(id)?.status !== after.get(id)?.status).length : 0
-  const mode = submitted?.mode ?? preview?.mode
-  return <details className="event-item" open={compare && (differences > 0 || preview.mode !== submitted.mode) || undefined}>
-    <DisclosureSummary>{submitted ? '资料预览与实际提交' : '本阶段预计使用的资料'}{differences ? ` · ${differences} 项差异` : ''}</DisclosureSummary>
+  const changed = compare ? rows.filter(({ estimated, actual }) => estimated?.status !== actual?.status) : []
+  const matching = changed.length ? rows.filter(({ estimated, actual }) => estimated?.status === actual?.status) : rows
+  const modeChanged = compare && preview.mode !== submitted.mode
+  const title = submitted ? '本次提交的资料明细' : '本阶段预计使用的资料'
+  return <details className="event-item" open={changed.length > 0 || modeChanged || undefined}>
+    <DisclosureSummary><span>{title}{changed.length > 0 && ` · ${changed.length} 项与预计不同`}</span></DisclosureSummary>
     <div className="scope-body">
-      <p className="caption">{compare
-        ? `发送前估计：${modes[preview.mode]}。实际提交：${modes[submitted.mode]}。`
-        : mode && modes[mode]}</p>
+      <p><strong>{submitted ? '本轮' : '预计'}{modeLabels[mode]}。</strong></p>
+      {modeChanged && <p className="caption">提交前原预计{modeLabels[preview.mode]}。</p>}
+      {mode === 'custom' && <p className="caption">手动编辑的正文替代自动填入的背景、指引和要素。验收清单及适用的阶段结果仍会附上。</p>}
       <p className="caption">{submitted
-        ? '预览列按本次执行配置在提交前生成。实际列记录首次请求如何携带资料；引用和按需条目可能在后续读取。'
-        : '预览不读取在线正文。上一阶段结果、测试日志以及续接方式会在执行时确认。'}</p>
-      {mode === 'custom' && <p className="caption">自定义正文替代自动组装的背景、指引和要素正文。验收清单与适用的阶段结果仍会补入；允许使用的资料可从索引访问。</p>}
-      {!!ids.length && <div className="table-scroll"><table className="scope-table">
-        <thead><tr><th scope="col">资料</th>{preview && <th scope="col">预览</th>}{submitted && <th scope="col">实际提交</th>}</tr></thead>
-        <tbody>{ids.map(id => {
-          const estimated = before.get(id)
-          const actual = after.get(id)
-          const item = actual ?? estimated!
-          const link = submitted ? actual?.link : estimated?.link
-          return <tr key={id}>
-            <td><strong>{item.label}</strong>{item.detail && <small>{item.detail}</small>}
-              {link && <a className="run-evidence-action" href={`/api/runs/${encodeURIComponent(runId)}/context/${encodeURIComponent(id)}?stage=${stage}`}
-                target="_blank" rel="noreferrer">打开资料</a>}</td>
-            {preview && <td>{estimated ? promptContextLabels[estimated.status] : '预览时未列出'}</td>}
-            {submitted && <td>{actual ? promptContextLabels[actual.status] : '本次未使用'}</td>}
-          </tr>
-        })}</tbody>
-      </table></div>}
+        ? '这里记录当前阶段这次尝试开始时，哪些资料发给了 Agent、是怎么发的。Agent 后续有没有打开查看，不在这里记录。'
+        : '在线正文、上一阶段结果和测试日志会在执行时按配置读取或补入。'}</p>
+      {changed.length > 0 && <ContextTable rows={changed} runId={runId} stage={stage} submitted showEstimate />}
+      {matching.length > 0 && (changed.length > 0
+        ? <details className="event-item prompt-context-matching"><DisclosureSummary>与预计一致的资料（{matching.length} 项）</DisclosureSummary>
+          <ContextTable rows={matching} runId={runId} stage={stage} submitted /></details>
+        : <>
+          {compare && <p className="caption">资料处理方式与提交前的预计一致。</p>}
+          <ContextTable rows={matching} runId={runId} stage={stage} submitted={!!submitted} />
+        </>)}
+      {rows.length === 0 && <p className="caption">此阶段没有列出资料。</p>}
     </div>
   </details>
 }
