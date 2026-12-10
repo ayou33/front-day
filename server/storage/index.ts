@@ -32,6 +32,14 @@ function accountBinding(account: Account) {
 }
 
 type HistoryFilters = { archived: boolean; limit: number; projectId?: string; iterationId?: string; status?: string; query?: string; cursor?: string }
+
+function historyScope({ archived, projectId, iterationId }: HistoryFilters) {
+  const where = ['archived = ?']
+  const params: (string | number)[] = [Number(archived)]
+  if (projectId !== undefined) { where.push('project_id = ?'); params.push(projectId) }
+  if (iterationId !== undefined) { where.push('iteration_id = ?'); params.push(iterationId === 'unassigned' ? '' : iterationId) }
+  return { sql: where.join(' AND '), params }
+}
 const taskNoticeEvent = Symbol('task-notifications')
 
 function lockDatabase(file: string) {
@@ -515,27 +523,33 @@ export class Store {
   }
 
   private runGroups(filters: HistoryFilters, paginate: boolean): Pick<RunPage, 'records' | 'next'> {
-    const where = ['archived = ?']
-    const params: (string | number)[] = [Number(filters.archived)]
-    for (const [key, value] of [['project_id', filters.projectId], ['iteration_id', filters.iterationId === 'unassigned' ? '' : filters.iterationId], ['status', filters.status]]) {
-      if (value !== undefined) { where.push(`${key} = ?`); params.push(value) }
+    const { sql: scope, params } = historyScope(filters)
+    const conditions: string[] = []
+    const conditionParams: (string | number)[] = []
+    if (filters.status) {
+      conditions.push(`(SELECT status FROM run_summaries WHERE root_id = summary.root_id AND ${scope}
+        ORDER BY updated_at DESC, id DESC LIMIT 1) = ?`)
+      conditionParams.push(...params, filters.status)
     }
     if (filters.query) {
-      where.push(`(instr(search, ?) > 0 OR EXISTS (SELECT 1 FROM configs WHERE
-        ((kind = 'projects' AND id = project_id) OR (kind = 'iterations' AND id = iteration_id))
-        AND instr(lower(json_extract(configs.json, '$.name')), ?) > 0))`)
-      params.push(filters.query.toLowerCase(), filters.query.toLowerCase())
+      conditions.push(`MAX(instr(summary.search, ?) > 0 OR EXISTS (SELECT 1 FROM configs WHERE
+        ((kind = 'projects' AND id = summary.project_id) OR (kind = 'iterations' AND id = summary.iteration_id))
+        AND instr(lower(json_extract(configs.json, '$.name')), ?) > 0)) = 1`)
+      conditionParams.push(filters.query.toLowerCase(), filters.query.toLowerCase())
     }
-    const filtered = where.join(' AND ')
     const [priority, updated, rootId] = filters.cursor?.split('|', 3) ?? []
+    if (updated && rootId) {
+      conditions.push('(priority, latest, root_id) < (?, ?, ?)')
+      conditionParams.push(Number(priority ?? 0), updated, rootId)
+    }
     const roots = this.db.prepare(`SELECT root_id, MAX(updated_at) AS latest,
         MAX(CASE WHEN status = 'saved' THEN 1 ELSE 0 END) AS priority
-      FROM run_summaries WHERE ${filtered} GROUP BY root_id
-      ${updated && rootId ? 'HAVING (priority, latest, root_id) < (?, ?, ?)' : ''}
+      FROM run_summaries AS summary WHERE ${scope} GROUP BY root_id
+      ${conditions.length ? `HAVING ${conditions.join(' AND ')}` : ''}
       ORDER BY priority DESC, latest DESC, root_id DESC LIMIT ?`)
-      .all(...params, ...(updated && rootId ? [Number(priority ?? 0), updated, rootId] : []), filters.limit + Number(paginate))
+      .all(...params, ...conditionParams, filters.limit + Number(paginate))
     const page = roots.slice(0, filters.limit)
-    const members = this.db.prepare(`SELECT json FROM run_summaries WHERE root_id = ? AND ${filtered}
+    const members = this.db.prepare(`SELECT json FROM run_summaries WHERE root_id = ? AND ${scope}
       ORDER BY updated_at DESC, id DESC${paginate ? '' : ' LIMIT 1'}`)
     const sourceRun = this.db.prepare('SELECT json FROM run_summaries WHERE id = ?')
     const forkCount = this.db.prepare(`SELECT COUNT(*) AS count FROM run_summaries WHERE root_id = ?
@@ -565,7 +579,8 @@ export class Store {
       .map(row => ({ id: String(row.id), name: String(row.name) }))
     const iterations = this.db.prepare("SELECT iteration_id AS id, MAX(iteration_name) AS name, project_id FROM run_summaries WHERE iteration_id <> '' GROUP BY project_id, iteration_id").all()
       .map(row => ({ id: String(row.id), name: String(row.name), projectId: String(row.project_id) }))
-    const scopeHasRuns = !!this.db.prepare('SELECT 1 FROM run_summaries WHERE archived = ? LIMIT 1').get(Number(filters.archived))
+    const { sql: scope, params } = historyScope(filters)
+    const scopeHasRuns = !!this.db.prepare(`SELECT 1 FROM run_summaries WHERE ${scope} LIMIT 1`).get(...params)
     return { ...page, projects, iterations, scopeHasRuns }
   }
 

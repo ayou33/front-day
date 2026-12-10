@@ -97,7 +97,8 @@ export function App() {
   // 面包屑除最后一级外都可以点击回到对应层级。
   const crumbs: { label: string; href?: string }[] = [
     { label: '工作区', href: '#/projects' },
-    { label: pages[route.page].label, href: pageHash(route.page) },
+    { label: pages[route.page].label, href: route.attention ? attentionHash(route.attention)
+      : historyScope ? taskHistoryHash(historyScope) : pageHash(route.page) },
     ...(project ? [{ label: project.name, href: pageHash('projects', project.id) }] : []),
     ...(project && iteration ? [{ label: iteration.name, href: pageHash('projects', project.id, iteration.id) }] : []),
     ...(route.page === 'runs' && route.id ? [{ label: '任务详情' }] : []),

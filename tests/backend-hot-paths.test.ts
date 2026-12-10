@@ -27,6 +27,7 @@ import { workspaceDirectories } from '../server/workspace/directories.ts'
 import type { WorktreeCache } from '../server/workspace/directories.ts'
 import { createRunLog, rawLogEvents, stageLogKey, turnLogKey } from '../src/run/run-log.ts'
 import { timeline } from '../src/run/run-text.ts'
+import { attentionHash, readRoute, taskHistoryHash } from '../src/routes.ts'
 import { harness } from './support.ts'
 
 const date = '2026-12-03T06:00:00.000Z'
@@ -167,6 +168,35 @@ test('新项目的自动接入选择在首次工作区刷新前生效', async t 
   await api(deps, req, res, new URL('http://localhost/api/config/projects'), ['api', 'config', 'projects'])
   assert.equal(status, 201)
   assert.equal(refreshed, true)
+})
+
+test('历史关键字命中旧轮时仍用最新轮展示和筛选，空态依据当前范围', t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const original = run('old-round', { title: '初次提交', status: 'failed' })
+  const latest = run('fixed-round', { title: '修复完成', updatedAt: '2026-12-04T06:00:00.000Z',
+    continuation: { parentId: original.id, parentTitle: original.title, mode: 'handoff' } })
+  store.writeRun(original)
+  store.writeRun(latest)
+  const page = (filters: Partial<Parameters<Store['runPage']>[0]>) =>
+    store.runPage({ archived: false, limit: 10, ...filters })
+  assert.deepEqual(page({ query: '初次提交', status: 'succeeded' }).records[0].runs.map(item => item.id), [latest.id, original.id])
+  assert.deepEqual(page({ status: 'failed' }).records, [])
+  assert.equal(page({ status: 'failed' }).scopeHasRuns, true)
+  assert.equal(page({ projectId: 'empty-project' }).scopeHasRuns, false)
+  assert.equal(page({ projectId: project.id, iterationId: 'empty-iteration' }).scopeHasRuns, false)
+})
+
+test('待办筛选只在待办地址生效，明确的历史入口独立保留', () => {
+  const original = { projectId: 'alpha', iterationId: 'first' }
+  const global = readRoute(attentionHash({ projectId: 'beta', iterationId: 'second' }))
+  assert.equal(global.historyScope, undefined)
+  assert.equal(global.attention?.projectId, 'beta')
+  const scoped = readRoute(attentionHash({ ...global.attention, returnScope: original }, '#/runs/run-1?review=1'))
+  assert.deepEqual(scoped.historyScope, original)
+  assert.equal(scoped.attention?.iterationId, 'second')
+  assert.equal(scoped.focusReview, true)
+  assert.equal(taskHistoryHash(scoped.historyScope!), '#/runs?projectId=alpha&iterationId=first')
 })
 
 test('已有事件可补建轮次部分索引，并保留旧版原生轮次事件', t => {

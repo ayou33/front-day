@@ -18,6 +18,7 @@ type HistoryToolbar = {
 }
 
 const defaultToolbar: HistoryToolbar = { query: '', status: 'all', projectId: '', iterationId: '', mode: 'list', archived: false }
+const validFilterId = /^[a-z0-9-]{1,100}$/i
 
 function readToolbar(key: string): HistoryToolbar {
   try {
@@ -26,8 +27,8 @@ function readToolbar(key: string): HistoryToolbar {
     return {
       query: typeof saved.query === 'string' ? saved.query.slice(0, 200) : '',
       status: typeof saved.status === 'string' && Object.hasOwn(statusLabels, saved.status) ? saved.status : 'all',
-      projectId: typeof saved.projectId === 'string' && saved.projectId.length <= 100 ? saved.projectId : '',
-      iterationId: typeof saved.iterationId === 'string' && saved.iterationId.length <= 100 ? saved.iterationId : '',
+      projectId: typeof saved.projectId === 'string' && validFilterId.test(saved.projectId) ? saved.projectId : '',
+      iterationId: typeof saved.iterationId === 'string' && validFilterId.test(saved.iterationId) ? saved.iterationId : '',
       mode: typeof saved.mode === 'string' && Object.hasOwn(viewModes, saved.mode) ? saved.mode : 'list',
       archived: saved.archived === true,
     }
@@ -47,7 +48,6 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
     return initialScope ? { ...defaultToolbar, mode: saved.mode, projectId: initialScope.projectId, iterationId: initialScope.iterationId ?? '' } : saved
   })
   const { query, status, projectId, iterationId, mode, archived } = toolbar
-  const updateToolbar = (patch: Partial<HistoryToolbar>) => setToolbar(previous => ({ ...previous, ...patch }))
   useEffect(() => {
     if (initialScope) return
     try { localStorage.setItem(storageKey, JSON.stringify(toolbar)) } catch { /* private mode */ }
@@ -55,10 +55,17 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   const [busy, setBusy] = useState(false)
   const attention = !!attentionFilters
   const [error, setError] = useState('')
-  const [loadError, setLoadError] = useState('')
+  const [loadError, setLoadError] = useState<{ key: string; text: string }>()
   const [version, refreshPage] = useState(0)
   const [page, setPage] = useState<{ key: string; value: RunPage }>()
   const [pages, setPages] = useState<{ filter: string; cursors: string[] }>({ filter: '', cursors: [] })
+  function updateToolbar(patch: Partial<HistoryToolbar>) {
+    if (Object.keys(patch).some(key => key !== 'mode')) setPages({ filter: '', cursors: [] })
+    setToolbar(previous => ({ ...previous, ...patch }))
+  }
+  const initialProject = initialScope?.projectId ?? ''
+  const initialIteration = initialScope?.iterationId ?? ''
+  const filtersChanged = !!query || status !== 'all' || archived || projectId !== initialProject || iterationId !== initialIteration
   const filter = new URLSearchParams({ archived: archived ? '1' : '0', ...(projectId && { projectId }), ...(iterationId && { iterationId }),
     ...(status !== 'all' && { status }), ...(query.trim() && { query: query.trim() }) }).toString()
   const cursors = pages.filter === filter ? pages.cursors : []
@@ -71,23 +78,30 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
         const value = await read<RunPage>(`/runs/page?${key}`, signal)
         if (signal.aborted) return
         setPage({ key, value })
-        setLoadError('')
+        setLoadError(undefined)
       } catch (error) {
-        if (!signal.aborted) setLoadError(message(error))
+        if (!signal.aborted) setLoadError({ key, text: message(error) })
       }
     }, 120)
   }, [key, version, visible, attention])
   const current = page?.key === key ? page.value : undefined
+  const currentError = loadError?.key === key ? loadError.text : ''
   useEffect(() => {
     if (!current) return
     // Deleted projects and iterations can still appear in historical records.
-    const matchProject = !projectId || [...catalog.projects, ...current.projects].some(item => item.id === projectId)
+    const matchProject = !projectId || projectId === initialProject || [...catalog.projects, ...current.projects].some(item => item.id === projectId)
     const matchIteration = !iterationId || iterationId === 'unassigned' || [...catalog.iterations, ...current.iterations]
       .some(item => item.id === iterationId && (!projectId || item.projectId === projectId))
-    if (!matchProject || !matchIteration) setToolbar(previous => ({
-      ...previous, projectId: matchProject ? projectId : '', iterationId: matchProject && matchIteration ? iterationId : '',
-    }))
-  }, [current, catalog.projects, catalog.iterations, projectId, iterationId])
+    const explicitIteration = !!initialIteration && iterationId === initialIteration && projectId === initialProject
+    if (!matchProject || (!matchIteration && !explicitIteration)) {
+      setPages({ filter: '', cursors: [] })
+      setToolbar(previous => ({ ...previous, projectId: matchProject ? projectId : initialProject,
+        iterationId: matchProject && matchIteration ? iterationId : projectId === initialProject ? initialIteration : '' }))
+    }
+  }, [current, catalog.projects, catalog.iterations, projectId, iterationId, initialProject, initialIteration])
+  useEffect(() => {
+    if (current && cursor && !current.records.length) setPages({ filter, cursors: cursors.slice(0, -1) })
+  }, [current, cursor, filter, cursors])
   if (!visible) return null
   const projectNames = new Map([...(page?.value.projects ?? []), ...catalog.projects].map(item => [item.id, item.name]))
   const iterations = new Map([...(page?.value.iterations ?? []), ...catalog.iterations].map(item => [item.id, item]))
@@ -146,12 +160,12 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
         <button type="button" className="button compact" aria-pressed={!attention}
           onClick={() => { if (attention) window.location.hash = initialScope ? taskHistoryHash(initialScope) : '#/runs' }}>全部记录</button>
         <button type="button" className="button compact" aria-pressed={attention}
-          onClick={() => { if (!attention) window.location.hash = attentionHash({ projectId, iterationId }) }}>待我处理</button>
+          onClick={() => { if (!attention) window.location.hash = attentionHash({ projectId, iterationId, returnScope: initialScope }) }}>待我处理</button>
       </div>
       <button className="button" onClick={projects}>前往项目<ArrowRight size={16} /></button>
     </SectionHeading>
     {attentionFilters ? <TaskAttentionList catalog={catalog} filters={attentionFilters} attention={attentionState} /> : <>
-    <ErrorLine text={error || loadError} />
+    <ErrorLine text={error || currentError} />
     <section className="panel runs-panel">
       <div className="panel-header history-toolbar">
         <div className="history-switch" role="group" aria-label="归档范围">
@@ -165,16 +179,21 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
         <div className="action-row history-filters">
           <label className="search"><Search size={17} /><input aria-label="搜索任务" placeholder="搜索任务、项目或迭代" maxLength={200} value={query} onChange={event => updateToolbar({ query: event.target.value })} /></label>
           <select aria-label="筛选项目" value={projectId} onChange={event => updateToolbar({ projectId: event.target.value, iterationId: '' })}>
+            {projectId && !projectNames.has(projectId) && <option value={projectId}>所选项目</option>}
             <option value="">所有项目</option>{[...projectNames].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
           <select aria-label="筛选迭代" value={iterationId} onChange={event => updateToolbar({ iterationId: event.target.value })}>
             <option value="">所有迭代</option><option value="unassigned">未关联迭代</option>
+            {iterationId && iterationId !== 'unassigned' && !iterationChoices.some(([id]) => id === iterationId)
+              && <option value={iterationId}>所选迭代</option>}
             {[...iterationChoices].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
           <select aria-label="筛选状态" value={status} onChange={event => updateToolbar({ status: event.target.value as HistoryToolbar['status'] })}><option value="all">所有状态</option>
             {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+          {filtersChanged && <button type="button" className="button compact"
+            onClick={() => updateToolbar({ query: '', status: 'all', archived: false, projectId: initialProject, iterationId: initialIteration })}>重置筛选</button>}
         </div>
-        <h2 className="history-count">{matchedRecords.length} 条任务</h2>
+        {current && <h2 className="history-count">{matchedRecords.length} 条任务</h2>}
       </div>
       {matchedRecords.length ? <div className="table-scroll"><table><thead><tr><th>会话</th><th>任务类型</th><th>状态</th><th>最近活动时间</th><th>耗时</th><th aria-label="操作" /></tr></thead>
         {[...groups].map(([key, group]) => <tbody key={key}>
@@ -183,7 +202,7 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
         </tbody>)}
       </table></div> : current ? <Empty icon={archived ? Archive : Activity}
         title={current.scopeHasRuns ? '没有匹配的任务' : archived ? '还没有归档任务' : '还没有未归档任务'} />
-        : !loadError && <div className="scope-body caption">正在读取任务记录…</div>}
+        : !currentError && <div className="scope-body caption" role="status">正在读取任务记录…</div>}
       {(cursors.length > 0 || current?.next) && <div className="scope-body history-pages">
         <button className="button compact" disabled={!cursors.length} onClick={() => setPages({ filter, cursors: cursors.slice(0, -1) })}>上一页</button>
         <span className="caption">第 {cursors.length + 1} 页</span>

@@ -15,7 +15,7 @@ export const pages = {
 }
 export type Page = keyof typeof pages
 export type TaskHistoryScope = { projectId: string; iterationId?: string }
-export type AttentionFilters = { projectId?: string; iterationId?: string; kind?: TaskAttentionKind }
+export type AttentionFilters = { projectId?: string; iterationId?: string; kind?: TaskAttentionKind; returnScope?: TaskHistoryScope }
 
 export function readRoute(hash: string) {
   const [path, query] = hash.slice(1).split('?')
@@ -24,6 +24,12 @@ export function readRoute(hash: string) {
   const validId = /^[a-z0-9-]{1,100}$/i
   const historyProjectId = params.get('projectId') ?? ''
   const historyIterationId = params.get('iterationId') ?? ''
+  const inAttention = page === 'runs' && params.get('attention') === '1'
+  const scopeProjectId = inAttention ? params.get('historyProjectId') ?? '' : historyProjectId
+  const scopeIterationId = inAttention ? params.get('historyIterationId') ?? '' : historyIterationId
+  const historyScope = page === 'runs' && validId.test(scopeProjectId) ? {
+    projectId: scopeProjectId, iterationId: validId.test(scopeIterationId) ? scopeIterationId : undefined,
+  } : undefined
   const attentionKind = params.get('kind')
   const evidenceStage = params.get('stage')
   const evidenceAttempt = params.get('attempt')
@@ -31,13 +37,13 @@ export function readRoute(hash: string) {
     id: ['projects', 'runs', 'templates'].includes(page) && validId.test(id ?? '') ? id : '',
     iterationId: page === 'projects' && branch === 'iterations' && validId.test(iterationId ?? '') ? iterationId : '',
     focusElements: page === 'projects' && params.get('section') === 'elements',
-    attention: page === 'runs' && params.get('attention') === '1' ? {
+    attention: inAttention ? {
       projectId: validId.test(historyProjectId) ? historyProjectId : undefined,
       iterationId: validId.test(historyIterationId) ? historyIterationId : undefined,
       kind: attentionKind && Object.hasOwn(attentionLabels, attentionKind) ? attentionKind as TaskAttentionKind : undefined,
+      returnScope: historyScope,
     } satisfies AttentionFilters : undefined,
-    historyScope: page === 'runs' && validId.test(historyProjectId) ? { projectId: historyProjectId,
-      iterationId: validId.test(historyIterationId) ? historyIterationId : undefined } : undefined,
+    historyScope,
     turn: page === 'runs' ? params.get('turn') ?? undefined : undefined,
     interaction: page === 'runs' ? params.get('interaction') ?? undefined : undefined,
     focusOverview: page === 'runs' && (params.has('records') || params.has('review')),
@@ -59,8 +65,10 @@ export function taskHistoryHash({ projectId, iterationId }: TaskHistoryScope, ru
   return `${pageHash('runs', runId)}?${params}`
 }
 
-export function attentionHash({ projectId, iterationId, kind }: AttentionFilters = {}, destination = pageHash('runs')) {
+export function attentionHash({ projectId, iterationId, kind, returnScope }: AttentionFilters = {}, destination = pageHash('runs')) {
   const params = new URLSearchParams({ attention: '1', ...(projectId && { projectId }),
-    ...(iterationId && { iterationId }), ...(kind && { kind }) })
+    ...(iterationId && { iterationId }), ...(kind && { kind }),
+    ...(returnScope && { historyProjectId: returnScope.projectId }),
+    ...(returnScope?.iterationId && { historyIterationId: returnScope.iterationId }) })
   return `${destination}${destination.includes('?') ? '&' : '?'}${params}`
 }

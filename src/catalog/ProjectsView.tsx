@@ -230,7 +230,8 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
           </section>}
           <section className="panel"><div className="panel-header"><h2>最近任务</h2>
             <div className="action-row">
-              {!frozen && <a className="button compact" href={attentionHash({ projectId: project.id, iterationId: iteration?.id })}>待我处理</a>}
+              {!frozen && <a className="button compact" href={attentionHash({ projectId: project.id, iterationId: iteration?.id,
+                returnScope: { projectId: project.id, iterationId: iteration?.id } })}>待我处理</a>}
               <a className="button compact" href={taskHistoryHash({ projectId: project.id, iterationId: iteration?.id })}>更多<ArrowRight size={15} aria-hidden="true" /></a>
             </div>
           </div>
