@@ -27,6 +27,8 @@ import type { TextGenerator } from '../executors/api/model.ts'
 import { accountOrigin, localPath, projectDirectory, webUrl } from '../resources/index.ts'
 import { object } from '../rpc.ts'
 import type { Store } from '../storage/index.ts'
+import { createBackup, prepareRestore } from '../storage/backup.ts'
+import type { Preferences } from '../../shared/preferences.ts'
 import type { TaskNotificationDelivery } from '../task-notification-delivery.ts'
 import type { Workflow } from '../run/workflow.ts'
 import type { AutomaticWorkspaceMcp } from '../workspace/mcp-setup.ts'
@@ -39,6 +41,7 @@ export type ApiDeps = {
   root: string
   store: () => Store
   workflow: () => Workflow
+  preferences: () => Preferences
   automaticMcp: AutomaticWorkspaceMcp
   taskNotifications: TaskNotificationDelivery
   eventStreams: Set<ServerResponse>
@@ -71,6 +74,14 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
   const workflow = deps.workflow()
   const { automaticMcp, taskNotifications, eventStreams } = deps
   const [, section, id, action, requestId] = parts
+  if (section === 'storage' && req.method === 'POST' && parts.length === 3 && (id === 'backup' || id === 'restore-copy')) {
+    const path = z.string().min(1).max(4096).refine(value => isAbsolute(value) && !value.includes('\0'), '请选择本机目录')
+    const input = z.object({ dataDirectory: path, destination: path, source: path.optional() }).parse(await json(req, 32_000))
+    if (relative(store.dataDirectory, input.dataDirectory)) throw new HttpError(409, '数据目录已切换，请刷新后重试')
+    if (id === 'backup') return send(res, await createBackup(store, input.destination, deps.preferences()), 201)
+    if (!input.source) throw new HttpError(400, '请选择备份目录')
+    return send(res, await prepareRestore(input.source, input.destination), 201)
+  }
   if (section === 'storage' && parts.length === 2) {
     if (req.method === 'GET') return send(res, store.storageUsage())
     if (req.method === 'POST') {

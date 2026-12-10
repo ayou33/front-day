@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { resolve } from 'node:path'
 import { Readable } from 'node:stream'
@@ -8,6 +9,52 @@ import type { StorageCleanupResult, StorageUsage } from '../shared/storage-manag
 import { api } from '../server/http/api.ts'
 import type { ApiDeps } from '../server/http/api.ts'
 import { Store } from '../server/storage/index.ts'
+import { defaultPreferences } from '../shared/preferences.ts'
+import { loadPreferences } from '../server/preferences.ts'
+import { createBackup, prepareRestore } from '../server/storage/backup.ts'
+import { harness } from './support.ts'
+
+test('在线备份能在独立目录恢复项目、任务、模板、偏好和加密凭据，并拒绝损坏副本', async t => {
+  const h = await harness()
+  t.after(h.cleanup)
+  const active = resolve(h.dir, 'active')
+  const destination = resolve(h.dir, 'backup-output')
+  await mkdir(destination)
+  const store = new Store(resolve(active, 'workbench.sqlite'))
+  try {
+    const project = store.saveConfig('projects', { name: '备份项目', description: '', directory: h.project, testCommand: null })
+    const profile = store.saveModelApi({ provider: 'openai', model: 'fixture' }, 'fixture-key')
+    const account = store.saveAccount({ name: '资料账户', origin: 'https://example.test', type: 'bearer',
+      credentialSource: 'saved', username: '', header: '', secretEnv: '', usage: '' }, 'fixture-password')
+    const run: Run = { id: 'backup-task', title: '备份任务', brief: '', templateName: '', project,
+      status: 'running', createdAt: '2026-12-10T00:00:00Z', updatedAt: '2026-12-10T00:00:00Z',
+      stageIndex: 0, attempts: [], stages: [], pending: [], resources: [], accounts: [] }
+    store.saveRun(run)
+    store.appendOutput(run, 'agent_text', 'chunk', { text: '尚未写入批次的输出' })
+    const backup = await createBackup(store, destination, { ...defaultPreferences, dataDirectory: active, theme: 'dark' })
+    const restored = await prepareRestore(backup.directory, destination)
+    assert.equal(restored.counts.projects, 1)
+    assert.equal(restored.counts.runs, 1)
+    assert.ok(restored.counts.templates > 0)
+    assert.equal(restored.counts.credentials, 2)
+    assert.notEqual(backup.directory, restored.directory)
+    assert.deepEqual(loadPreferences(restored.preferencesFile, active), { ...defaultPreferences, dataDirectory: restored.directory, theme: 'dark' })
+    const copy = new Store(resolve(restored.directory, 'workbench.sqlite'))
+    try {
+      assert.equal(copy.getConfig('projects', project.id)?.name, project.name)
+      assert.equal(copy.getRun(run.id)?.title, run.title)
+      assert.ok(copy.history(run.id, 0).some(event => event.kind === 'agent_text'))
+      assert.equal(copy.modelApiKey(profile.id), 'fixture-key')
+      assert.equal(copy.readAccountPassword(account), 'fixture-password')
+    } finally { copy.close() }
+    assert.equal(store.getRun(run.id)?.status, 'running')
+    const contents = await readFile(backup.preferencesFile)
+    await writeFile(backup.preferencesFile, Buffer.concat([contents, Buffer.from('corrupted')]))
+    const before = await readdir(destination)
+    await assert.rejects(prepareRestore(backup.directory, destination), /备份校验失败/)
+    assert.deepEqual(await readdir(destination), before)
+  } finally { store.close() }
+})
 
 test('存储管理仅清理已结束任务选中的类别，保留轮次、用量和变更列表', async t => {
   const store = new Store(':memory:')

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { storageCleanupKinds } from '../../shared/storage-management.ts'
-import type { StorageCleanupKind, StorageCleanupResult, StorageCompactResult, StorageUsage } from '../../shared/storage-management.ts'
+import type { StorageBackupResult, StorageCleanupKind, StorageCleanupResult, StorageCompactResult, StorageUsage } from '../../shared/storage-management.ts'
 import { read, request } from '../api.ts'
 import { Check, ErrorLine, message } from '../components/ui.tsx'
+import { DirectoryPicker } from '../components/DirectoryPicker.tsx'
 
 const cleanupOptions = {
   'native-events': { label: '原始调试日志', detail: '移除「原始事件」里的调试记录，保留会话轮次和用量事件。' },
@@ -13,6 +14,54 @@ function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KiB`
   return `${(bytes / 1024 ** 2).toFixed(1)} MiB`
+}
+
+function BackupActions({ dataDirectory, disabled }: { dataDirectory: string; disabled: boolean }) {
+  const [picker, setPicker] = useState<'backup' | 'source' | 'restore-copy'>()
+  const [source, setSource] = useState('')
+  const [busy, setBusy] = useState<'backup' | 'restore-copy'>()
+  const [result, setResult] = useState<{ action: 'backup' | 'restore-copy'; value: StorageBackupResult }>()
+  const [error, setError] = useState('')
+
+  async function choose(directory: string) {
+    setPicker(undefined)
+    if (picker === 'source') {
+      setSource(directory)
+      setPicker('restore-copy')
+      return
+    }
+    if (!picker) return
+    setBusy(picker)
+    setError('')
+    setResult(undefined)
+    try {
+      const value = await request<StorageBackupResult>(`/storage/${picker}`, 'POST', {
+        dataDirectory, destination: directory, ...(picker === 'restore-copy' && { source }),
+      })
+      setResult({ action: picker, value })
+    } catch (error) { setError(message(error)) }
+    finally { setBusy(undefined) }
+  }
+
+  return <div className="preference-fields">
+    <strong>备份与恢复</strong>
+    <p className="caption">备份包含数据、偏好和本机保存的凭据密钥。恢复会校验备份并在所选位置生成独立副本。</p>
+    <div className="preference-actions">
+      <button type="button" className="button" disabled={disabled || !!busy} onClick={() => setPicker('backup')}>创建备份</button>
+      <button type="button" className="button" disabled={disabled || !!busy} onClick={() => setPicker('source')}>准备恢复副本</button>
+    </div>
+    {busy && <p className="caption" role="status">{busy === 'backup' ? '正在创建并检查备份…' : '正在校验备份并准备恢复副本…'}</p>}
+    <ErrorLine text={error} />
+    {result && <div role="status">
+      <strong>{result.action === 'backup' ? '备份已创建并通过检查' : '恢复副本已通过检查'}</strong>
+      <p className="mono path">{result.value.directory}</p>
+      <p className="caption">{result.value.counts.projects} 个项目 · {result.value.counts.runs} 条任务 · {result.value.counts.templates} 个流水线模板 · {result.value.counts.credentials} 项凭据</p>
+      {result.action === 'restore-copy' && <p className="caption">要用此副本启动工作台，请将 FRONT_DAY_PREFERENCES_FILE 指向 <code>{result.value.preferencesFile}</code>。</p>}
+    </div>}
+    {picker && <DirectoryPicker key={picker} initial={dataDirectory}
+      title={picker === 'source' ? '选择要恢复的备份目录' : picker === 'backup' ? '选择备份存放位置' : '选择恢复副本存放位置'}
+      close={() => setPicker(undefined)} select={directory => void choose(directory)} />}
+  </div>
 }
 
 export function StorageManagement({ disabled, taskRunning }: { disabled: boolean; taskRunning: boolean }) {
@@ -105,5 +154,6 @@ export function StorageManagement({ disabled, taskRunning }: { disabled: boolean
         </>}
       </div>
     </div>
+    {usage && <BackupActions key={usage.dataDirectory} dataDirectory={usage.dataDirectory} disabled={unavailable} />}
   </section>
 }

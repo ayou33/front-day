@@ -2,6 +2,8 @@ node_modules/
 dist/
 .front-day/
 .front-day.preferences.json*
+.front-day-backup-*/
+.front-day-restore-*/
 workbench.sqlite*
 *.tsbuildinfo
 .env*

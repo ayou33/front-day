@@ -78,7 +78,7 @@ async function refreshWorkspaceMcp(background = false) {
 }
 
 const apiDeps: ApiDeps = {
-  root, store: () => store, workflow: () => workflow,
+  root, store: () => store, workflow: () => workflow, preferences: () => preferences,
   automaticMcp, taskNotifications, eventStreams, refreshWorkspaceMcp, workbenchOrigin, experienceLearning,
 }
 

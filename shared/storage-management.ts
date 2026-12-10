@@ -11,3 +11,8 @@ export type StorageUsage = {
 
 export type StorageCleanupResult = { usage: StorageUsage; deleted: number }
 export type StorageCompactResult = { usage: StorageUsage; checkpointPending: boolean }
+export type StorageBackupResult = {
+  directory: string
+  preferencesFile: string
+  counts: { projects: number; runs: number; templates: number; credentials: number }
+}
