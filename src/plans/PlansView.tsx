@@ -42,7 +42,7 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
     return [...(items ?? []), ...iterations, ...tasks.map((task): CalendarPlan => ({
       id: `task:${task.rootId}`, runId: task.runId, startDate: task.dueDate, endDate: task.dueDate,
       status: task.complete ? 'done' : task.status === 'saved' || task.status === 'queued' ? 'planned' : 'in-progress',
-      name: `${projectNames.get(task.projectId) ?? '项目'} / ${task.title}`, notes: '',
+      name: `${projectNames.get(task.projectId) ?? '项目'} / ${task.title}`, notes: task.delivery ?? '',
     }))]
   }, [items, catalog.iterations, catalog.projects, taskSchedule, month])
   const [editing, setEditing] = useState<{ item: PlanItem; autoEnd?: boolean } | null>(null)

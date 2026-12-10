@@ -19,7 +19,7 @@ export function verificationBlockers(run: Pick<Run, 'id' | 'stages' | 'attempts'
 }
 
 // Runs are supplied newest first. Only a continuation linked to the same checklist item may replace its result.
-export function taskChainDelivery(root: Run, runs: Run[]): TaskDelivery {
+export function taskChainDelivery(root: Run, runs: Run[], selected?: Run): TaskDelivery {
   const continuations = new Map<string, Map<string, Run>>()
   for (const run of runs) {
     const link = run.continuation
@@ -29,6 +29,7 @@ export function taskChainDelivery(root: Run, runs: Run[]): TaskDelivery {
     continuations.set(link.parentId, children)
   }
   const evidenceRuns = new Set([root])
+  if (selected?.status === 'succeeded' && !selected.continuation?.reviewItemId) evidenceRuns.add(selected)
   const items: DeliveryItem[] = (root.reviewItems ?? []).map(item => {
     let run = root
     let current = item

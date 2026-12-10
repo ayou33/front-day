@@ -34,24 +34,24 @@ export function workspaceMcp(call: (request: WorkspaceToolCall, signal: AbortSig
     inputSchema: { workspace, id: z.string().min(1).max(150), page: z.number().int().positive().optional() }, annotations: readOnly,
   }, (args, { signal }) => call({ name: 'read_workspace_element', arguments: args }, signal))
   server.registerTool('list_workspace_tasks', {
-    description: '查找当前工作区和共享迭代内未归档的任务。query 使用任务标题的关键词，可匹配同一任务的任意轮次。每组返回最新一轮的 ID，多个候选时请用户选择。',
+    description: '查找当前工作区和共享迭代内未归档的任务。query 使用任务标题的关键词，可匹配同一任务的任意轮次。每组返回最新一轮的 ID、执行状态和交付摘要，多个候选时请用户选择。',
     inputSchema: { workspace, query: z.string().max(150).optional(), limit: z.number().int().min(1).max(20).optional() },
     annotations: readOnly,
   }, (args, { signal }) => call({ name: 'list_workspace_tasks', arguments: args }, signal))
   server.registerTool('read_workspace_task', {
-    description: '按任务查找返回的 ID 读取任务目标、阶段结果、验证记录及按状态给出的下一步。仅用于查看和续做资料。',
+    description: '按任务查找返回的 ID 读取任务目标、验证记录、当前人工待验数量和工作台处理链接。仅用于查看和续做资料。',
     inputSchema: { workspace, id: z.string().min(1).max(150) }, annotations: readOnly,
   }, (args, { signal }) => call({ name: 'read_workspace_task', arguments: args }, signal))
   return server
 }
 
-export async function serveWorkspaceMcp(req: IncomingMessage, res: ServerResponse, store: Store, projectId: string, directory: string | undefined, body: unknown, pinned = false) {
+export async function serveWorkspaceMcp(req: IncomingMessage, res: ServerResponse, store: Store, projectId: string, directory: string | undefined, body: unknown, origin: string, pinned = false) {
   const result = (value: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }], structuredContent: value as Record<string, unknown> })
   const server = workspaceMcp(async (request, signal) => {
     const context = await workspaceContext(store, projectId, pinned ? directory : request.arguments.workspace ?? directory)
     if (request.name === 'read_workspace_element') return result(await readWorkspaceElement(context, request.arguments.id, signal, request.arguments.page, store))
-    if (request.name === 'list_workspace_tasks') return result(listWorkspaceTasks(store, context, request.arguments.query, request.arguments.limit ?? 10))
-    if (request.name === 'read_workspace_task') return result(readWorkspaceTask(store, context, request.arguments.id))
+    if (request.name === 'list_workspace_tasks') return result(listWorkspaceTasks(store, context, request.arguments.query, request.arguments.limit ?? 10, origin))
+    if (request.name === 'read_workspace_task') return result(readWorkspaceTask(store, context, request.arguments.id, origin))
     const overview = workspaceOverview(context)
     if (request.name === 'get_workspace_context') return result(overview)
     const { elements, iteration, revision } = overview

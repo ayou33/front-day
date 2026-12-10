@@ -2,6 +2,7 @@ import { promptInstructions, promptTemplateDetail } from './prompts/templates.ts
 import type { z } from 'zod'
 import { isApiExecutor, statusLabels, terminalStatuses } from '../shared/contracts.ts'
 import { planStatusLabels } from '../shared/plans.ts'
+import { deliveryCounts, deliveryLabel } from '../shared/task-review.ts'
 import type { PlanReport } from '../shared/plans.ts'
 import type { planReportSchema } from '../shared/schemas.ts'
 import { generateModelText } from './executors/api/model.ts'
@@ -10,6 +11,7 @@ import { defaultReportWorkbook, fillReportWorkbook, readReportWorkbook, reportPl
 import type { ReportField, ReportTaskRow } from './plan-workbook.ts'
 import { generateLocalText } from './prompts/local.ts'
 import type { Store } from './storage/index.ts'
+import { taskChainDelivery } from './run/task-delivery.ts'
 
 type ReportInput = z.infer<typeof planReportSchema>
 const template = `# 任务总结
@@ -61,20 +63,23 @@ export async function buildPlanReport(store: Store, input: ReportInput, origin: 
     else groups.set(record.rootId, [record])
   }
   for (const group of groups.values()) {
-    const [{ title, run, status, dueDate }] = group
+    const [{ title, run, status, dueDate, rootId }] = group
     const changedInRange = group.some(record => record.changedInRange)
     const attempts = group.flatMap(record => record.run.attempts.flat())
     const checks = attempts.filter(attempt => attempt.endedAt && attempt.endedAt >= from && attempt.endedAt < until)
       .flatMap(attempt => [attempt.acceptance && acceptanceLabels[attempt.acceptance.status],
         attempt.test?.code != null && `测试退出码 ${attempt.test.code}`,
         attempt.test?.signal && `测试收到中断信号 ${attempt.test.signal}`].filter((value): value is string => !!value))
-    const latest = run.attempts[run.stageIndex]?.findLast(attempt => attempt.endedAt && attempt.endedAt < until)
-    const acceptance = latest?.acceptance?.status
-    const statusLabel = status === 'succeeded' && acceptance && acceptance !== 'passed'
-      ? `已执行 · ${acceptanceLabels[acceptance]}` : statusLabels[status]
+    const root = group.find(record => record.run.id === rootId)?.run ?? run
+    const delivery = taskChainDelivery(root, group.map(record => record.run), run)
+    const { remaining, blockedStages } = deliveryCounts(delivery)
+    const needsReview = !!(remaining || blockedStages)
+    const statusLabel = status === 'succeeded' ? `已执行 · ${deliveryLabel(delivery)}` : statusLabels[status]
     const item = { id: run.id, title, status: statusLabel, dueDate, checks: [...new Set(checks)] }
-    if (status === 'succeeded' && (!acceptance || acceptance === 'passed')) {
+    if (status === 'succeeded' && !needsReview) {
       if (changedInRange) completed.push(item)
+    } else if (status === 'succeeded') {
+      ongoing.push(item)
     } else if (status === 'saved' || terminalStatuses.has(status)) {
       if (status === 'saved' || changedInRange) next.push(item)
     } else ongoing.push(item)

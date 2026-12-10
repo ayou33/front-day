@@ -201,4 +201,4 @@ export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending
   task?: Pick<Run, 'title' | 'hasCustomTitle' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded' | 'extraResourceIds' | 'workspaceDirectory' | 'dueDate'>
 }
 
-export type ScheduledTask = { rootId: string; runId: string; title: string; projectId: string; dueDate: string; status: RunStatus; complete: boolean }
+export type ScheduledTask = { rootId: string; runId: string; title: string; projectId: string; dueDate: string; status: RunStatus; complete: boolean; delivery?: string }

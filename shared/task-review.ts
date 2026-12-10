@@ -24,11 +24,16 @@ export type TaskDelivery = {
   blockers: { runId: string; stage: number; attempt: number; name: string; message: string; kind: 'files' | 'test' | 'timeline' }[]
 }
 
+export function deliveryCounts(delivery: TaskDelivery) {
+  return { remaining: delivery.items.filter(item => item.review?.status !== 'passed').length,
+    total: delivery.items.length, blockedStages: delivery.blockers.length }
+}
+
 export function deliveryLabel(delivery: TaskDelivery) {
-  const remaining = delivery.items.filter(item => item.review?.status !== 'passed').length
+  const { remaining, total, blockedStages } = deliveryCounts(delivery)
   return [
-    remaining ? `人工验收 · ${remaining} 项待处理` : delivery.items.length ? '人工验收全部通过' : '未配置人工验收',
-    delivery.blockers.length ? `${delivery.blockers.length} 个阶段需核对` : '',
+    remaining ? `人工验收 · ${remaining} 项待处理` : total ? '人工验收全部通过' : '未配置人工验收',
+    blockedStages ? `${blockedStages} 个阶段需核对` : '',
   ].filter(Boolean).join(' · ')
 }
 
@@ -60,7 +65,7 @@ export const attentionLabels: Record<TaskAttentionKind, string> = {
   approval: '等待审批', reply: '等待回复', advance: '等待放行', review: '待验收', recovery: '待恢复', failed: '执行失败',
 }
 
-export function taskAttentionPath(item: TaskAttention) {
+export function taskAttentionPath(item: Pick<TaskAttention, 'runId' | 'kind' | 'interactionId'>) {
   const query = item.kind === 'review' ? 'review=1' : item.kind === 'recovery' ? 'recover=1'
     : item.kind === 'failed' ? 'execution=timeline' : `interaction=${encodeURIComponent(item.interactionId ?? '')}`
   return `#/runs/${encodeURIComponent(item.runId)}?${query}`

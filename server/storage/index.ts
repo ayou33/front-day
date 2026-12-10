@@ -21,7 +21,7 @@ import type { WorkspaceSettings } from '../workspace/sharing.ts'
 import { deleteOptionalStorage, storageUsage } from './maintenance.ts'
 import { conversationEventFilter, initializeStorage } from './migrations.ts'
 import { taskChainDelivery, verificationBlockers } from '../run/task-delivery.ts'
-import { deliveryLabel } from '../../shared/task-review.ts'
+import { deliveryCounts, deliveryLabel } from '../../shared/task-review.ts'
 import { ModelApiSettings } from './model-apis.ts'
 import { packRunEvents, readEventPage, sessionUsageFilter } from './event-blocks.ts'
 import type { EventSelection } from './event-blocks.ts'
@@ -425,14 +425,16 @@ export class Store {
       WHERE summary.root_id = ? ORDER BY runs.created_at DESC, runs.rowid DESC`).all(rootId).map(parse<Run>)
   }
 
-  taskDelivery(id: string) {
+  taskDelivery(id: string, scope?: { projectId: string; iterationId?: string; directory: string }) {
     const rootId = this.runRootId(id)
     if (!rootId) return
     const runs = this.db.prepare(`SELECT runs.json FROM run_summaries AS summary JOIN runs ON runs.id = summary.id
-      WHERE summary.root_id = ? AND (runs.id = ? OR json_type(summary.json, '$.continuation.reviewItemId') = 'text')
-      ORDER BY runs.created_at DESC, runs.rowid DESC`).all(rootId, rootId).map(parse<Run>)
-    const root = runs.find(run => run.id === rootId)
-    if (root) return taskChainDelivery(root, runs)
+      WHERE summary.root_id = ? AND (runs.id IN (?, ?) OR json_type(summary.json, '$.continuation.reviewItemId') = 'text')
+      ${scope ? "AND summary.archived = 0 AND summary.project_id = ? AND summary.iteration_id = ? AND same_workspace(?, json_extract(runs.json, '$.project.directory'))" : ''}
+      ORDER BY runs.created_at DESC, runs.rowid DESC`).all(rootId, rootId, id,
+      ...(scope ? [scope.projectId, scope.iterationId ?? '', scope.directory] : [])).map(parse<Run>)
+    const root = runs.find(run => run.id === rootId) ?? (scope && runs.find(run => run.id === id))
+    if (root) return taskChainDelivery(root, runs, runs.find(run => run.id === id))
   }
 
   scheduledTasks({ startDate, endDate }: PlanDates): ScheduledTask[] {
@@ -446,9 +448,12 @@ export class Store {
       ORDER BY due_date, title`).all(startDate, endDate)
     return rows.map(row => {
       const run = parse<Run>(row)
-      const acceptance = run.attempts[run.stageIndex]?.at(-1)?.acceptance?.status
-      return { rootId: String(row.root_id), runId: run.id, projectId: String(row.project_id), title: String(row.title),
-        dueDate: String(row.due_date), status: run.status, complete: run.status === 'succeeded' && (!acceptance || acceptance === 'passed') }
+      const rootId = String(row.root_id)
+      const delivery = this.taskDelivery(run.id) ?? taskChainDelivery(run, [run])
+      const { remaining, blockedStages } = deliveryCounts(delivery)
+      return { rootId, runId: run.id, projectId: String(row.project_id), title: String(row.title),
+        dueDate: String(row.due_date), status: run.status,
+        delivery: deliveryLabel(delivery), complete: run.status === 'succeeded' && !remaining && !blockedStages }
     })
   }
 
@@ -456,25 +461,43 @@ export class Store {
     const rows = this.db.prepare(`SELECT runs.json, summary.root_id,
         COALESCE(json_extract(root.json, '$.title'), json_extract(runs.json, '$.title')) AS title,
         CASE WHEN summary.iteration_id = '' THEN json_extract(root.json, '$.dueDate') END AS due_date,
-        (SELECT json_extract(json, '$.data.status') FROM run_events WHERE run_id = runs.id
+        (SELECT json FROM run_events WHERE run_id = runs.id
           AND json_extract(json, '$.kind') = 'state' AND json_extract(json, '$.at') < ?
-          ORDER BY seq DESC LIMIT 1) AS status_at_end,
-        (SELECT json_extract(json, '$.data.status') FROM run_events WHERE run_id = runs.id
+          ORDER BY seq DESC LIMIT 1) AS state_at_end,
+        (SELECT json FROM run_events WHERE run_id = runs.id
           AND json_extract(json, '$.kind') = 'state' AND json_extract(json, '$.at') < ?
-          ORDER BY seq DESC LIMIT 1) AS prior_status
+          ORDER BY seq DESC LIMIT 1) AS prior_state
       FROM run_summaries AS summary JOIN runs ON runs.id = summary.id LEFT JOIN runs AS root ON root.id = summary.root_id
-      WHERE summary.archived = 0 AND summary.created_at < ?
+      WHERE summary.created_at < ?
         AND (summary.iteration_id IN (SELECT value FROM json_each(?))
           OR (summary.iteration_id = '' AND json_extract(root.json, '$.dueDate') BETWEEN ? AND ?))
         ${scope.projectId ? 'AND summary.project_id = ?' : ''} ${scope.iterationId ? 'AND summary.iteration_id = ?' : ''}
       ORDER BY summary.created_at DESC, runs.rowid DESC`).all(until, from, until, JSON.stringify(iterationIds), scope.startDate, scope.endDate,
         ...(scope.projectId ? [scope.projectId] : []), ...(scope.iterationId ? [scope.iterationId] : []))
-    return rows.map(row => {
-      const run = parse<Run>(row)
-      const status = (row.status_at_end as RunStatus | null) ?? (run.updatedAt < until ? run.status : 'saved')
-      const changedInRange = status !== (row.prior_status ?? (run.updatedAt < from ? status : null))
+    return rows.flatMap(row => {
+      const current = parse<Run>(row)
+      const snapshot = (boundary: string, value: unknown): Run | undefined => {
+        if (current.createdAt >= boundary) return
+        if (current.updatedAt < boundary) return current
+        if (typeof value !== 'string') return
+        const { at, data } = JSON.parse(value) as { at: string; data: RunState }
+        const attempts = data.attempts ?? current.attempts.map(group => group.filter(attempt => attempt.startedAt < boundary)
+          .map(attempt => attempt.endedAt && attempt.endedAt < boundary ? attempt
+            : { number: attempt.number, startedAt: attempt.startedAt, status: 'running' as const }))
+        return { ...current, status: data.status, stageIndex: data.stageIndex ?? current.stageIndex, attempts,
+          reviewItems: data.reviewItems, archivedAt: data.archivedAt ?? undefined, continuation: data.continuation,
+          updatedAt: at, ...(data.context && { stages: data.context.stages }) }
+      }
+      const run = snapshot(until, row.state_at_end) ?? {
+        ...current, status: 'saved' as const, attempts: [], reviewItems: undefined, archivedAt: undefined,
+      }
+      if (run.archivedAt) return []
+      const before = snapshot(from, row.prior_state)
+      const changedInRange = run.status !== before?.status || run.archivedAt !== before?.archivedAt
+        || JSON.stringify(run.reviewItems) !== JSON.stringify(before?.reviewItems)
         || run.attempts.some(attempts => attempts.some(attempt => attempt.endedAt && attempt.endedAt >= from && attempt.endedAt < until))
-      return { run, rootId: String(row.root_id), title: String(row.title), dueDate: typeof row.due_date === 'string' ? row.due_date : undefined, status, changedInRange }
+      return [{ run, rootId: String(row.root_id), title: String(row.title),
+        dueDate: typeof row.due_date === 'string' ? row.due_date : undefined, status: run.status, changedInRange }]
     })
   }
 
@@ -525,7 +548,7 @@ export class Store {
       const forks = forkCount.get(root)
       if (!source || !runs.length) return []
       const delivery = paginate && (source.openReviewIds || source.stageNeedsReview || runs.some(run => run.stageNeedsReview))
-        ? this.taskDelivery(root) : undefined
+        ? this.taskDelivery(runs[0].id) : undefined
       return [{ source, runs, forkCount: Number(forks?.count ?? 0), ...(delivery && { delivery: deliveryLabel(delivery) }) }]
     })
     const last = page.at(-1)

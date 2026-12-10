@@ -141,11 +141,11 @@ server.on('request', (req, res) => {
         if (parts[1] === 'workspace') {
           const match = await automaticMcp.resolve(url.searchParams.get('workspace'), req.headers.authorization)
           const body = req.method === 'POST' ? await json(req, 64_000) : undefined
-          return await serveWorkspaceMcp(req, res, store, match.projectId, match.directory, body, true)
+          return await serveWorkspaceMcp(req, res, store, match.projectId, match.directory, body, workbenchOrigin(), true)
         }
         if (!workspaceAuthorized(store, parts[1], req.headers.authorization)) throw new HttpError(401, '需要有效的项目 MCP 连接密钥')
         const body = req.method === 'POST' ? await json(req, 64_000) : undefined
-        return await serveWorkspaceMcp(req, res, store, parts[1], url.searchParams.get('workspace') ?? undefined, body)
+        return await serveWorkspaceMcp(req, res, store, parts[1], url.searchParams.get('workspace') ?? undefined, body, workbenchOrigin())
       } finally { pendingWrites-- }
     }
     if (parts[0] === 'api') {

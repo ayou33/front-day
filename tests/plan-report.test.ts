@@ -9,11 +9,57 @@ import { dispatchSchema, planReportSchema } from '../shared/schemas.ts'
 import { buildPlanReport } from '../server/plan-report.ts'
 import { Workflow } from '../server/run/workflow.ts'
 import { Store } from '../server/storage/index.ts'
+import { workspaceContext } from '../server/workspace/context.ts'
+import { listWorkspaceTasks, readWorkspaceTask } from '../server/workspace/tasks.ts'
 
 test('总结范围支持本周截至今天、上周和所选月份', () => {
   assert.deepEqual(planReportDates('week', '2026-01-02', '2025-12'), { startDate: '2025-12-29', endDate: '2026-01-02' })
   assert.deepEqual(planReportDates('previous-week', '2026-01-02', '2025-12'), { startDate: '2025-12-22', endDate: '2025-12-28' })
   assert.deepEqual(planReportDates('month', '2026-01-02', '2024-02'), { startDate: '2024-02-01', endDate: '2024-02-29' })
+})
+
+test('报告以截止日前的复验为准，月历和 MCP 读取当前且已授权的交付结果', async t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const project = store.saveConfig('projects', { name: '样例', directory: process.cwd(), description: '', testCommand: null })
+  const context = await workspaceContext(store, project.id, project.directory)
+  const wednesday = new Date('2026-02-04T12:00:00').toISOString()
+  const thursday = new Date('2026-02-05T12:00:00').toISOString()
+  const item = { id: randomUUID(), text: '复验布局' }
+  const root: Run = { id: 'review-root', title: '本周交付', project, dueDate: '2026-02-04', stageIndex: 0, templateName: '',
+    stages: [], attempts: [], pending: [], resources: [], accounts: [], brief: '', status: 'succeeded',
+    reviewItems: [{ ...item, review: { status: 'failed' } }], createdAt: wednesday, updatedAt: wednesday }
+  const write = (run: Run, at: string) => {
+    const event = store.writeRun(run)
+    store.db.prepare("UPDATE run_events SET json = json_set(json, '$.at', ?) WHERE seq = ?").run(at, event.seq)
+  }
+  write(root, wednesday)
+  const continuation = { parentId: root.id, parentTitle: root.title, mode: 'handoff', reviewItemId: item.id } as const
+  const hidden = { ...root, id: 'other-workspace', project: { ...project, directory: `${project.directory}/other-worktree` },
+    continuation, reviewItems: [{ ...item, review: { status: 'passed' as const } }] }
+  write(hidden, wednesday)
+  const scoped = readWorkspaceTask(store, context, root.id, 'http://127.0.0.1:4317')
+  assert.equal(scoped.delivery?.remaining, 1)
+  assert.equal(scoped.nextStep.action, 'review_acceptance')
+  assert.equal(scoped.nextStep.href, `http://127.0.0.1:4317/#/runs/${root.id}?review=${item.id}`)
+  assert.doesNotMatch(JSON.stringify(scoped), /other-workspace/)
+  assert.throws(() => readWorkspaceTask(store, context, hidden.id), /没有可读取/)
+  write({ ...hidden, archivedAt: wednesday }, wednesday)
+
+  const fix = { ...root, id: 'visible-fix', continuation, reviewItems: [item] }
+  const dates = { startDate: '2026-02-04', endDate: '2026-02-04' }
+  write(fix, wednesday)
+  assert.equal(store.scheduledTasks(dates)[0].complete, false)
+  assert.equal(listWorkspaceTasks(store, context, undefined, 5).tasks[0].delivery?.remaining, 1)
+  write({ ...fix, updatedAt: thursday, reviewItems: [{ ...item, review: { status: 'passed' } }] }, thursday)
+  assert.equal(store.scheduledTasks(dates)[0].complete, true)
+  assert.equal(readWorkspaceTask(store, context, root.id).delivery?.remaining, 0)
+  const template = '{{completed}}\n\n## 阻塞\n{{ongoing}}'
+  const atWednesday = await buildPlanReport(store, planReportSchema.parse({ ...dates, template }), 'http://localhost')
+  assert.match(atWednesday.markdown, /## 阻塞[\s\S]+本周交付.*1 项待处理/)
+  assert.doesNotMatch(atWednesday.markdown, /人工验收全部通过/)
+  const atThursday = await buildPlanReport(store, planReportSchema.parse({ ...dates, endDate: '2026-02-05', template }), 'http://localhost')
+  assert.match(atThursday.markdown, /本周交付.*人工验收全部通过/)
 })
 
 test('交付快捷日期按日历周五和从明天起的五个工作日计算', () => {
