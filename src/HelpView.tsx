@@ -613,6 +613,7 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
             <div><h2>常见问题</h2><p>遇到问题时先看这里。</p></div></div></div>
           <div className="help-body help-faq">
             <details><DisclosureSummary>服务重启后，运行中的任务去哪了？</DisclosureSummary><p>执行未结束的任务会标记为「已中断」。在任务详情的「恢复中断任务」核对现场和保留的补充消息后，可以继续会话、用交接开启新会话或重试原阶段。</p></details>
+            <details><DisclosureSummary>如何复跑真实执行器的发布检查？</DisclosureSummary><p>在已启动的工作台服务上，从项目目录运行 <code>node scripts/release-smoke.ts</code> 检查 Codex 和 Cursor 连接。追加 <code>--execute</code> 可用合成资料执行完整检查。要包含厂商 API，可追加 <code>--api</code> 和配置 ID。成功的回归项目会自动归档。</p><p>运行 <code>node scripts/release-baseline.ts</code> 可用临时数据测量备份和恢复。追加 <code>--run</code> 和任务 ID 可读取真实历史的规模，追加 <code>--workspace</code> 和目录可测量实际文件核对耗时。浏览器首开使用 <code>--browser</code>，需要服务已加载待发布版本。</p></details>
             <details><DisclosureSummary>终端里已登录引擎，工作台却显示未登录？</DisclosureSummary><p>先核对 CLI 路径、启动终端的环境变量和 CODEX_HOME 是否一致；修改 PATH 后请从对应终端重启工作台。安装位置不是默认路径时，在「引擎与 API」填写可执行文件的完整路径。</p></details>
             <details><DisclosureSummary>为什么新任务没有立刻执行？</DisclosureSummary><p>同一或目录重叠的任务需要排队，避免同时修改同一工作目录；不同目录会并行执行。</p></details>
             <details><DisclosureSummary>为什么不能归档某个任务？</DisclosureSummary><p>任务需要已经发起过执行并处于结束状态才能归档，待开始和执行中的任务不行。从未开始的任务可以先开始再停止。有续改记录的任务要到「任务记录」整组归档。</p></details>
