@@ -92,9 +92,9 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   const iterationName = (run: RunSummary) => iterationNames.get(run.iterationId ?? '') ?? run.iterationName
   const iterationChoices = [...iterations.values()].filter(item => !projectId || item.projectId === projectId)
     .map(item => [item.id, projectId ? item.name : `${projectNames.get(item.projectId) ?? '项目'} · ${item.name}`] as const)
-  const matchedRecords = (current?.records ?? []).map(({ source, runs, forkCount }) => {
+  const matchedRecords = (current?.records ?? []).map(({ source, runs, forkCount, delivery }) => {
     const run = runs.find(item => item.id === source.id) ?? runs[0]
-    return { source, run, latest: runs[0], forkCount }
+    return { source, run, latest: runs[0], forkCount, delivery }
   })
   const groups = new Map<string, { label?: string; records: typeof matchedRecords }>()
   for (const record of matchedRecords) {
@@ -114,7 +114,7 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
     finally { setBusy(false) }
   }
 
-  function renderRow({ source, run, latest, forkCount }: (typeof matchedRecords)[number]) {
+  function renderRow({ source, run, latest, forkCount, delivery }: (typeof matchedRecords)[number]) {
     return <tr key={source.id} className={source.archivedAt ? undefined : 'history-task-row'}
       onClick={source.archivedAt ? undefined : event => {
         if (event.target instanceof Element && !event.target.closest('button, a')) open(latest.id)
@@ -124,7 +124,8 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
         {mode === 'project' && iterationName(run) && <small>{iterationName(run)}</small>}
         {(latest.id !== source.id || !!forkCount) && <small>{[latest.id !== source.id && `最近活动 · ${latest.title}`, forkCount ? `${forkCount} 个分支` : ''].filter(Boolean).join(' · ')}</small>}
       </td>
-      <td>{taskTypeLabel(run.taskType)}</td><td><Status status={latest.status} /></td>
+      <td>{taskTypeLabel(run.taskType)}</td><td><Status status={latest.status} />
+        {delivery && <small>{delivery}</small>}</td>
       <td className="date-cell">{dateTime(latest.updatedAt)}{source.archivedAt && <small>归档于 {dateTime(source.archivedAt)}</small>}</td>
       <td className="date-cell">{formatDuration(latest.durationMs) || '—'}</td>
       <td><div className="action-row history-actions">

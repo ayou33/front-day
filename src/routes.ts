@@ -21,6 +21,8 @@ export function readRoute(hash: string) {
   const validId = /^[a-z0-9-]{1,100}$/i
   const historyProjectId = params.get('projectId') ?? ''
   const historyIterationId = params.get('iterationId') ?? ''
+  const evidenceStage = params.get('stage')
+  const evidenceAttempt = params.get('attempt')
   return { page: (page && Object.hasOwn(pages, page) ? page : 'projects') as Page,
     id: ['projects', 'runs', 'templates'].includes(page) && validId.test(id ?? '') ? id : '',
     iterationId: page === 'projects' && branch === 'iterations' && validId.test(iterationId ?? '') ? iterationId : '',
@@ -31,7 +33,10 @@ export function readRoute(hash: string) {
     interaction: page === 'runs' ? params.get('interaction') ?? undefined : undefined,
     focusOverview: page === 'runs' && (params.has('records') || params.has('review')),
     focusReview: page === 'runs' && params.has('review'),
+    reviewItemId: page === 'runs' && validId.test(params.get('review') ?? '') ? params.get('review') ?? undefined : undefined,
     focusRecovery: page === 'runs' && params.has('recover'),
+    evidence: page === 'runs' && evidenceStage && evidenceAttempt && /^\d{1,5}$/.test(evidenceStage) && /^[1-9]\d{0,5}$/.test(evidenceAttempt)
+      ? { stage: Number(evidenceStage), attempt: Number(evidenceAttempt), path: params.get('path') ?? undefined } : undefined,
     executionFocus: page === 'runs' ? params.get('execution') ?? undefined : undefined }
 }
 

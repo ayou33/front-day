@@ -474,6 +474,10 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     if (id && req.method === 'GET' && action === 'related') {
       return send(res, store.relatedRuns(id))
     }
+    if (id && req.method === 'GET' && action === 'delivery') {
+      workflow.requireUnarchivedRun(id)
+      return send(res, store.taskDelivery(id) ?? null)
+    }
     if (id && req.method === 'GET' && action === 'context-difference') return send(res, workflow.contextDifference(id))
     if (id && req.method === 'GET' && action === 'session-context-usage' && parts.length === 4) {
       return send(res, sessionContextUsage(store, workflow.requireUnarchivedRun(id)))

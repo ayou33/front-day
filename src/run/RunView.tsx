@@ -23,8 +23,8 @@ import { RunContext } from './RunContext.tsx'
 import type { PromptTemplateTrial } from '../../shared/prompt-templates.ts'
 import { ExtractExperience } from './RunExperiences.tsx'
 import { RunOverview } from './RunOverview.tsx'
-import { RunReview } from './RunReview.tsx'
-import type { ReviewEvidence, ReviewItem } from '../../shared/task-review.ts'
+import { DeliverySummary, RunReview } from './RunReview.tsx'
+import type { ReviewEvidence, ReviewItem, TaskDelivery } from '../../shared/task-review.ts'
 import { RunRecovery } from './RunRecovery.tsx'
 import { LaunchCheck } from '../tasks/LaunchCheck.tsx'
 import { ToolLogs } from './ToolLogs.tsx'
@@ -73,7 +73,7 @@ function SessionWaitControl({ deadlineAt, disabled, reset }: { deadlineAt: numbe
   </button>
 }
 
-export function RunView({ id, back, followOutput, setArchived, onContinue, onEdit, optimizer, catalog, focusTurn, executionFocus, focusOverview, focusInteraction, focusReview, focusRecovery }: {
+export function RunView({ id, back, followOutput, setArchived, onContinue, onEdit, optimizer, catalog, focusTurn, executionFocus, focusOverview, focusInteraction, focusReview, reviewItemId, evidence, focusRecovery }: {
   id: string; back: (projectId?: string, iterationId?: string) => void; followOutput: boolean
   setArchived: (id: string, archived: boolean) => Promise<RunRecord>
   onContinue: (run: Run, reviewItem?: ReviewItem, handoffOnly?: boolean) => void
@@ -81,6 +81,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   optimizer?: PromptOptimizerSettings
   catalog: Catalog
   focusTurn?: string; executionFocus?: string; focusOverview?: boolean; focusInteraction?: string; focusReview?: boolean; focusRecovery?: boolean
+  reviewItemId?: string; evidence?: { stage: number; attempt: number; path?: string }
 }) {
   const { run, archived, turnRevision, connected, error: loadError, accept } = useRun(id)
   const [stageOverride, setStageOverride] = useState<number | null>(null)
@@ -102,6 +103,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const stageGate = useRef<HTMLElement>(null)
   const [difference, setDifference] = useState<ContextDifference>()
   const [conversation, setConversation] = useState<Conversation>()
+  const [delivery, setDelivery] = useState<TaskDelivery | null>()
   const [conversationLoaded, setConversationLoaded] = useState(false)
   const [wholeAttempt, setWholeAttempt] = useState('')
   const unarchived = !!run
@@ -114,6 +116,17 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
       .finally(() => { if (active) setConversationLoaded(true) })
     return () => { active = false }
   }, [id, unarchived, run?.status, run?.title, savedRevision, turnRevision, renaming])
+  const deliveryRevision = run?.reviewItems?.length ? run.revision : undefined
+  const showDelivery = !!run && (tab === 'overview' || !tab && terminalStatuses.has(run.status))
+  useEffect(() => {
+    if (!showDelivery) return
+    return pollVisible(async signal => {
+      try {
+        const result = await request<TaskDelivery | null>(`/runs/${encodeURIComponent(id)}/delivery`, 'GET', undefined, signal)
+        if (!signal.aborted) setDelivery(result)
+      } catch { /* A later refresh can recover the summary. */ }
+    })
+  }, [id, showDelivery, deliveryRevision])
   const branch = conversation?.branches.find(item => item.id === conversation.activeBranchId)
   const turns = conversation && branch ? branchPath(conversation, branch) : undefined
   const selectedTurn = branch?.turns.find(turn => turn.runId === id && turn.id === focusTurn)
@@ -121,10 +134,13 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const overviewTurn = selectedTurn ?? latestRunTurn
   const focusStage = selectedTurn?.stage
   const focusAttempt = selectedTurn?.attempt
+  const evidenceAttempt = evidence && run?.attempts[evidence.stage]?.some(item => item.number === evidence.attempt) ? evidence.attempt : undefined
+  const evidenceStage = evidenceAttempt ? evidence?.stage : undefined
   useEffect(() => {
-    setStageOverride(focusStage ?? null)
-    setAttemptOverride(focusAttempt || null)
-  }, [focusStage, focusAttempt, focusTurn])
+    setStageOverride(evidenceStage ?? focusStage ?? null)
+    setAttemptOverride(evidenceAttempt ?? (focusAttempt || null))
+    setEvidencePath(evidence?.path)
+  }, [focusStage, focusAttempt, focusTurn, evidenceStage, evidenceAttempt, evidence?.path])
   useEffect(() => {
     if (executionFocus) {
       setTab(executionFocus === 'files' || executionFocus === 'test' || executionFocus === 'tools' || executionFocus === 'native' ? executionFocus : 'timeline')
@@ -246,7 +262,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     inspect(evidence.stage, evidence.kind, evidence.attempt, evidence.kind === 'files' ? evidence.path : undefined)
   }
   const visibleTabs = ([['overview', '任务概览'], ['timeline', '执行过程'], ['context', '任务上下文'], ['files', '文件变更'], ['test', '测试结果'], ['tools', '工具与日志'], ['native', '原始事件']] as const)
-    .filter(([key]) => (key !== 'test' || stage.kind === 'test' || stage.acceptance === 'test') && (key !== 'files' || current))
+    .filter(([key]) => (key !== 'test' || current?.test || stage.kind === 'test' || stage.acceptance === 'test') && (key !== 'files' || current))
   const activeTab = visibleTabs.some(([key]) => key === preferredTab) ? preferredTab : 'timeline'
   const liveStage = run.stages[run.stageIndex]
   const liveAttempt = status === 'queued' ? undefined : run.attempts[run.stageIndex]?.at(-1)
@@ -441,7 +457,8 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
               {navigation}
             </div>}>
             {activeTab === 'overview' && <section className="run-overview-page" aria-label="任务概览">
-              <RunReview run={run} focus={focusReview} followups={conversation?.reviewFollowups} editable={status === 'succeeded' && !projectArchived && !iterationArchived} onSaved={accept}
+              {delivery && <DeliverySummary delivery={delivery} runId={id} />}
+              <RunReview run={run} focus={focusReview} reviewItemId={reviewItemId} followups={conversation?.reviewFollowups} editable={status === 'succeeded' && !projectArchived && !iterationArchived} onSaved={accept}
                 onInspect={inspectReview} onContinue={status === 'succeeded' && !projectArchived && !iterationArchived ? continueRun : undefined} />
               <RunOverview run={run} onInspect={inspect} focus={focusReview && !run.reviewItems?.length} />
               {conversation && branch && turns && <ExecutionRecords conversation={conversation} branch={branch} turns={turns}

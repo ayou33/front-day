@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, ClipboardCheck, Pencil } from 'lucide-react'
 import type { Run } from '../../shared/contracts.ts'
 import { goalImageTypes, goalImageUrl, maxGoalImageBytes } from '../../shared/goal-images.ts'
-import { maxReviewNote, reviewImageId, reviewLabels, reviewStatuses } from '../../shared/task-review.ts'
-import type { ReviewEvidence, ReviewItem, ReviewStatus } from '../../shared/task-review.ts'
+import { deliveryLabel, deliveryPath, maxReviewNote, reviewImageId, reviewLabels, reviewStatuses } from '../../shared/task-review.ts'
+import type { ReviewEvidence, ReviewItem, ReviewStatus, TaskDelivery } from '../../shared/task-review.ts'
 import { request } from '../api.ts'
 import { Dialog, EditForm, Field } from '../components/ui.tsx'
 import { readImageContent } from '../tasks/task-goal.ts'
@@ -72,8 +72,41 @@ function ReviewEditor({ run, item, close, onSaved }: { run: Run; item: ReviewIte
   </Dialog>
 }
 
-export function RunReview({ run, focus, editable, followups, onSaved, onInspect, onContinue }: {
-  run: Run; focus?: boolean; editable: boolean; followups?: Record<string, string>; onSaved: (run: Run) => void
+export function DeliverySummary({ delivery, runId }: { delivery: TaskDelivery; runId: string }) {
+  return <section className="run-evidence-card task-review" aria-label="任务链交付">
+    <header><h4><ClipboardCheck size={15} />任务链交付</h4><span className="run-evidence-value">{deliveryLabel(delivery)}</span></header>
+    {!!delivery.items.length && <ul className="run-evidence-list delivery-acceptance-list">
+      {delivery.items.map(item => {
+        const status = item.review?.status ?? 'pending'
+        const label = item.runStatus === 'failed' ? '续改失败' : item.runStatus === 'interrupted' ? '续改中断'
+          : item.runStatus !== 'succeeded' && item.runId !== delivery.rootId ? '等待续改结束' : reviewLabels[status]
+        return <li key={item.id}>
+          <div className="delivery-acceptance-heading">
+            <strong>{item.text}</strong><span className={`review-status review-status--${status}`}>{label}</span>
+          </div>
+          <div className="action-row">
+            {item.runId !== runId && <a className="run-evidence-action" href={deliveryPath(item.runId, item.id)}>查看复验轮次<ArrowRight size={13} /></a>}
+            {item.review?.evidence && <a className="run-evidence-action" href={deliveryPath(item.runId, item.id, item.review.evidence)}>
+              {item.review.evidence.kind === 'test' ? '查看关联测试' : item.review.evidence.path}<ArrowRight size={13} />
+            </a>}
+            {item.review?.screenshot && <a className="run-evidence-action" href={goalImageUrl(item.runId, reviewImageId(item.id))}
+              target="_blank" rel="noreferrer">查看验收截图<ArrowRight size={13} /></a>}
+          </div>
+        </li>
+      })}
+    </ul>}
+    {!!delivery.blockers.length && <ul className="run-evidence-list delivery-acceptance-list">
+      {delivery.blockers.map(blocker => <li key={`${blocker.runId}:${blocker.stage}`}>
+        <strong>{blocker.name} · 阶段验证需核对</strong>
+        <p className="run-evidence-detail">{blocker.message}</p>
+        <a className="run-evidence-action" href={deliveryPath(blocker.runId, undefined, blocker)}>查看阶段记录<ArrowRight size={13} /></a>
+      </li>)}
+    </ul>}
+  </section>
+}
+
+export function RunReview({ run, focus, reviewItemId, editable, followups, onSaved, onInspect, onContinue }: {
+  run: Run; focus?: boolean; reviewItemId?: string; editable: boolean; followups?: Record<string, string>; onSaved: (run: Run) => void
   onInspect: (evidence: ReviewEvidence) => void; onContinue?: (item: ReviewItem) => void
 }) {
   const [editing, setEditing] = useState<string>()
@@ -82,19 +115,20 @@ export function RunReview({ run, focus, editable, followups, onSaved, onInspect,
   const item = items.find(item => item.id === editing)
   useEffect(() => {
     if (!focus || !region.current) return
-    const card = region.current
+    const card = Array.from(region.current.querySelectorAll<HTMLElement>('[data-review-item]'))
+      .find(element => element.dataset.reviewItem === reviewItemId) ?? region.current
     card.scrollIntoView({ block: 'nearest' })
     card.focus({ preventScroll: true })
-  }, [focus])
+  }, [focus, reviewItemId])
   if (!items.length) return null
   const passed = items.filter(item => item.review?.status === 'passed').length
   return <section ref={region} tabIndex={-1} className="run-evidence-card task-review" aria-label="逐项验收">
-    <header><h4><ClipboardCheck size={15} />逐项验收</h4><span className="run-evidence-value">{passed} / {items.length} 项通过</span></header>
+    <header><h4><ClipboardCheck size={15} />本轮逐项验收</h4><span className="run-evidence-value">{passed} / {items.length} 项通过</span></header>
     <ul className="run-evidence-list delivery-acceptance-list">
       {items.map(item => {
         const status = item.review?.status ?? 'pending'
         const evidence = item.review?.evidence
-        return <li key={item.id}>
+        return <li key={item.id} tabIndex={-1} data-review-item={item.id}>
           <div className="delivery-acceptance-heading">
             <strong>{item.text}</strong><span className={`review-status review-status--${status}`}>{reviewLabels[status]}</span>
           </div>
@@ -105,7 +139,7 @@ export function RunReview({ run, focus, editable, followups, onSaved, onInspect,
             </button>}
             {item.review?.screenshot && <a className="run-evidence-action" href={screenshotUrl(run, item)}
               target="_blank" rel="noreferrer">查看截图<ArrowRight size={13} /></a>}
-            {editable && <button type="button" className="run-evidence-action" onClick={() => setEditing(item.id)}><Pencil size={13} />记录验收</button>}
+            {editable && !followups?.[item.id] && <button type="button" className="run-evidence-action" onClick={() => setEditing(item.id)}><Pencil size={13} />记录验收</button>}
             {followups?.[item.id]
               ? <a className="run-evidence-action" href={`#/runs/${encodeURIComponent(followups[item.id])}`}>查看续改<ArrowRight size={13} /></a>
               : status === 'failed' && onContinue && <button type="button" className="button compact" onClick={() => onContinue(item)}>续改此项</button>}

@@ -14,6 +14,32 @@ export type ReviewItem = {
 
 export function reviewImageId(itemId: string) { return `review-${itemId}` }
 
+export type DeliveryItem = ReviewItem & {
+  runId: string
+  runStatus: import('./contracts.ts').RunStatus
+}
+export type TaskDelivery = {
+  rootId: string
+  items: DeliveryItem[]
+  blockers: { runId: string; stage: number; attempt: number; name: string; message: string; kind: 'files' | 'test' | 'timeline' }[]
+}
+
+export function deliveryLabel(delivery: TaskDelivery) {
+  const remaining = delivery.items.filter(item => item.review?.status !== 'passed').length
+  return [
+    remaining ? `人工验收 · ${remaining} 项待处理` : delivery.items.length ? '人工验收全部通过' : '未配置人工验收',
+    delivery.blockers.length ? `${delivery.blockers.length} 个阶段需核对` : '',
+  ].filter(Boolean).join(' · ')
+}
+
+export function deliveryPath(runId: string, itemId?: string, evidence?: ReviewEvidence | TaskDelivery['blockers'][number]) {
+  const params = new URLSearchParams(evidence ? {
+    execution: evidence.kind, stage: String(evidence.stage), attempt: String(evidence.attempt),
+    ...('path' in evidence && { path: evidence.path }),
+  } : { review: itemId ?? '1' })
+  return `#/runs/${encodeURIComponent(runId)}?${params}`
+}
+
 export type TaskAttentionKind = 'approval' | 'reply' | 'advance' | 'review' | 'recovery' | 'failed'
 export type TaskAttention = {
   id: string

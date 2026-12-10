@@ -148,7 +148,7 @@ export type RunSummary = Pick<Run, 'id' | 'title' | 'taskType' | 'status' | 'sta
   continuation?: Run['continuation']; contextMode?: Attempt['contextMode']
   openReviewIds?: string[]; stageNeedsReview?: true
 }
-export type RunGroup = { source: RunSummary; runs: RunSummary[]; forkCount?: number }
+export type RunGroup = { source: RunSummary; runs: RunSummary[]; forkCount?: number; delivery?: string }
 export type RunPage = { records: RunGroup[]; next?: string; scopeHasRuns: boolean;
   projects: { id: string; name: string }[]; iterations: { id: string; name: string; projectId: string }[] }
 

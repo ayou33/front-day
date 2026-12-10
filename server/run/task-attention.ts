@@ -2,7 +2,7 @@ import type { RunSummary } from '../../shared/contracts.ts'
 import type { TaskAttention, TaskAttentionKind } from '../../shared/task-review.ts'
 import type { Store } from '../storage/index.ts'
 import { parse } from '../storage/parse.ts'
-import { stageNeedsReview } from './notice-state.ts'
+import type { TaskDelivery } from '../../shared/task-review.ts'
 
 export function attentionContinuations(store: Store, parentId: string) {
   return store.db.prepare(`SELECT json FROM run_summaries
@@ -20,6 +20,7 @@ export function taskAttention(store: Store, scope: { projectId?: string; iterati
     ORDER BY s.updated_at DESC, s.id DESC`)
     .all(scope.projectId ?? null, scope.projectId ?? null, scope.iterationId ?? null, scope.iterationId ?? null).map(parse<RunSummary>)
   const result: TaskAttention[] = []
+  const deliveries = new Map<string, TaskDelivery | undefined>()
   for (const summary of runs) {
     const base = { runId: summary.id, title: summary.title, project: summary.projectName, iteration: summary.iterationName,
       stage: summary.stageName || undefined, updatedAt: summary.updatedAt }
@@ -37,12 +38,14 @@ export function taskAttention(store: Store, scope: { projectId?: string; iterati
         summary.status === 'interrupted' ? '核对中断现场并继续任务' : '查看失败原因或重试')
       continue
     }
-    const handled = new Set(children.map(child => child.continuation?.reviewItemId))
-    const remaining = summary.openReviewIds?.filter(id => !handled.has(id)).length ?? 0
-    const needsStageReview = !children.length && (summary.stageNeedsReview || (() => {
-      const run = store.getRun(summary.id)
-      return !!run && stageNeedsReview(run)
-    })())
+    const rootId = store.runRootId(summary.id) ?? summary.id
+    if (!deliveries.has(rootId)) deliveries.set(rootId, store.taskDelivery(rootId))
+    const delivery = deliveries.get(rootId)
+    const remaining = summary.id !== rootId && !summary.continuation?.reviewItemId
+      ? summary.openReviewIds?.filter(id => !children.some(child => child.continuation?.reviewItemId === id)).length ?? 0
+      : delivery?.items.filter(item => item.runId === summary.id && item.review?.status !== 'passed').length ?? 0
+    const needsStageReview = delivery?.blockers.some(blocker => blocker.runId === summary.id)
+      || !!summary.stageNeedsReview && !summary.continuation?.reviewItemId && !children.length
     if (remaining || needsStageReview) add('review', remaining ? `${remaining} 项待确认或未通过` : '需要核对阶段验收结果')
   }
   const priority: Record<TaskAttentionKind, number> = { approval: 0, reply: 0, advance: 0, recovery: 1, failed: 1, review: 2 }

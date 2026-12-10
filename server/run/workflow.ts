@@ -248,6 +248,9 @@ export class Workflow {
     }
     const item = run.reviewItems?.find(item => item.id === itemId)
     if (!item) throw new HttpError(404, '找不到验收项')
+    if (attentionContinuations(this.store, run.id).some(child => child.continuation?.reviewItemId === itemId)) {
+      throw new HttpError(409, '请在当前续改任务中复验此项')
+    }
     const evidence = input.evidence
     if (evidence) {
       const attempt = run.attempts[evidence.stage]?.find(attempt => attempt.number === evidence.attempt)

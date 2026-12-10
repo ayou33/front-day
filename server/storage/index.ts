@@ -16,10 +16,12 @@ import type { StorageCleanupKind } from '../../shared/storage-management.ts'
 import type { ModelApiConfig, ModelApiPurpose, PromptOptimizerSelection, PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { HttpError } from '../errors.ts'
 import { AccountSecrets } from '../secrets.ts'
-import { stageNeedsReview, taskNotices } from '../run/notice-state.ts'
+import { taskNotices } from '../run/notice-state.ts'
 import type { WorkspaceSettings } from '../workspace/sharing.ts'
 import { deleteOptionalStorage, storageUsage } from './maintenance.ts'
 import { conversationEventFilter, initializeStorage } from './migrations.ts'
+import { taskChainDelivery, verificationBlockers } from '../run/task-delivery.ts'
+import { deliveryLabel } from '../../shared/task-review.ts'
 import { ModelApiSettings } from './model-apis.ts'
 import { packRunEvents, readEventPage, sessionUsageFilter } from './event-blocks.ts'
 import type { EventSelection } from './event-blocks.ts'
@@ -358,7 +360,7 @@ export class Store {
       stageName: stages[stageIndex]?.name ?? '', stageCount: stages.length,
       continuation, contextMode: continuation && attempts.flat().findLast(attempt => attempt.contextMode)?.contextMode,
       openReviewIds: status === 'succeeded' ? reviewItems?.filter(item => item.review?.status !== 'passed').map(item => item.id) : undefined,
-      stageNeedsReview: status === 'succeeded' && stageNeedsReview({ stages, stageIndex, attempts }) ? true : undefined,
+      stageNeedsReview: status === 'succeeded' && verificationBlockers({ id, stages, attempts }).length ? true : undefined,
     }
     const search = [title, project.name, iteration?.name, taskTypeLabel(taskType)].filter(Boolean).join(' ').toLowerCase()
     this.db.prepare(`INSERT INTO run_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -421,6 +423,16 @@ export class Store {
   conversationRuns(rootId: string): Run[] {
     return this.db.prepare(`SELECT runs.json FROM run_summaries AS summary JOIN runs ON runs.id = summary.id
       WHERE summary.root_id = ? ORDER BY runs.created_at DESC, runs.rowid DESC`).all(rootId).map(parse<Run>)
+  }
+
+  taskDelivery(id: string) {
+    const rootId = this.runRootId(id)
+    if (!rootId) return
+    const runs = this.db.prepare(`SELECT runs.json FROM run_summaries AS summary JOIN runs ON runs.id = summary.id
+      WHERE summary.root_id = ? AND (runs.id = ? OR json_type(summary.json, '$.continuation.reviewItemId') = 'text')
+      ORDER BY runs.created_at DESC, runs.rowid DESC`).all(rootId, rootId).map(parse<Run>)
+    const root = runs.find(run => run.id === rootId)
+    if (root) return taskChainDelivery(root, runs)
   }
 
   scheduledTasks({ startDate, endDate }: PlanDates): ScheduledTask[] {
@@ -511,7 +523,10 @@ export class Store {
       const row = sourceRun.get(root)
       const source = row ? parse<RunSummary>(row) : runs[0]
       const forks = forkCount.get(root)
-      return source && runs.length ? [{ source, runs, forkCount: Number(forks?.count ?? 0) }] : []
+      if (!source || !runs.length) return []
+      const delivery = paginate && (source.openReviewIds || source.stageNeedsReview || runs.some(run => run.stageNeedsReview))
+        ? this.taskDelivery(root) : undefined
+      return [{ source, runs, forkCount: Number(forks?.count ?? 0), ...(delivery && { delivery: deliveryLabel(delivery) }) }]
     })
     const last = page.at(-1)
     return { records, next: last && roots.length > filters.limit ? `${last.priority}|${last.latest}|${last.root_id}` : undefined }
