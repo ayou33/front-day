@@ -1,16 +1,17 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import { ChevronRight, Layers3, LoaderCircle } from 'lucide-react'
+import { ChevronRight, Inbox, Layers3, LoaderCircle } from 'lucide-react'
 import type { Iteration, Project, Run } from '../shared/contracts.ts'
 import type { ReviewItem } from '../shared/task-review.ts'
 import type { WorkspaceOption } from '../shared/workspaces.ts'
 import { request, runAction } from './api.ts'
 import { PlanBrief } from './plans/PlanBrief.tsx'
 import { TaskNotifications } from './tasks/TaskNotifications.tsx'
+import { useTaskAttention } from './tasks/TaskAttentionList.tsx'
 import { useRecentRuns } from './tasks/useRecentRuns.ts'
 import { useWorkspaceData } from './useWorkspaceData.ts'
 import { PageBoundary } from './components/PageBoundary.tsx'
 import { ErrorLine, message } from './components/ui.tsx'
-import { pageHash, pages, readRoute, taskHistoryHash } from './routes.ts'
+import { attentionHash, pageHash, pages, readRoute, taskHistoryHash } from './routes.ts'
 import type { Page } from './routes.ts'
 
 const AccountsView = lazy(() => import('./catalog/AccountsView.tsx').then(module => ({ default: module.AccountsView })))
@@ -32,6 +33,7 @@ export function App() {
   const { historyScope } = route
   const { catalog, preferences, running, service, serviceError, briefing,
     refresh, refreshPlans, acceptPreferences, markRunning } = useWorkspaceData()
+  const attention = useTaskAttention(preferences.dataDirectory, service === 'ready')
   const runs = useRecentRuns(route.page === 'projects' ? route.id : '', route.iterationId, preferences.recentTaskLimit, preferences.dataDirectory)
   const [error, setError] = useState('')
   const [runVersion, setRunVersion] = useState(0)
@@ -88,7 +90,8 @@ export function App() {
     if (taskTarget?.edit) setRunVersion(value => value + 1)
     setTaskTarget(null)
     if (run.status !== 'saved') markRunning()
-    openRun(run.id)
+    if (route.attention) window.location.hash = attentionHash(route.attention, pageHash('runs', run.id))
+    else openRun(run.id)
   }
 
   // 面包屑除最后一级外都可以点击回到对应层级。
@@ -117,6 +120,9 @@ export function App() {
         {crumb.href && index < crumbs.length - 1 ? <a href={crumb.href}>{crumb.label}</a> : <strong>{crumb.label}</strong>}
       </Fragment>)}</div>
       <div className="topbar-actions"><PlanBrief briefing={briefing} />
+        <a className="button compact" aria-current={route.attention && !route.id ? 'page' : undefined} href={attentionHash()}>
+          <Inbox size={16} aria-hidden="true" />待我处理{attention?.items && <span className="chip">{attention.items.length}</span>}
+        </a>
         {preferences.dataDirectory && <TaskNotifications key={preferences.dataDirectory} dataDirectory={preferences.dataDirectory} />}
       </div></header>
       <main className={`main-content${route.page === 'runs' && route.id ? ' run-main' : ''}${route.page === 'preferences' ? ' preferences-main' : ''}`}>
@@ -127,6 +133,7 @@ export function App() {
           {route.page === 'plans' && <PlansView key={preferences.dataDirectory} catalog={catalog} openRun={openRun} onChange={() => void refreshPlans().catch(() => {})} />}
           {route.page === 'experiences' && <ExperiencesView key={preferences.dataDirectory} catalog={catalog} taskRunning={running} />}
           {route.page === 'runs' && <>
+            {route.id && route.attention && <a className="button compact attention-return" href={attentionHash(route.attention)}>返回待我处理</a>}
             {route.id && <RunView key={`${route.id}-${runVersion}`} id={route.id} followOutput={preferences.followOutput} setArchived={setArchived} onContinue={continueTask} onEdit={editTask} optimizer={catalog.promptOptimizer} catalog={catalog}
               focusTurn={route.turn} executionFocus={route.executionFocus} focusOverview={route.focusOverview} focusInteraction={route.interaction}
               focusReview={route.focusReview} reviewItemId={route.reviewItemId} evidence={route.evidence} focusRecovery={route.focusRecovery}
@@ -134,6 +141,7 @@ export function App() {
               catalog.iterations.some(item => item.id === iterationId && item.projectId === projectId) ? iterationId : undefined)} />}
             <TaskHistory key={`${preferences.dataDirectory}:${historyScope?.projectId ?? ''}:${historyScope?.iterationId ?? ''}`}
               dataDirectory={preferences.dataDirectory} visible={!route.id} catalog={catalog} initialScope={historyScope}
+              attentionFilters={route.attention} attentionState={attention}
               projects={() => go('projects')} open={historyScope ? id => { window.location.hash = taskHistoryHash(historyScope, id) } : openRun}
               setArchived={setArchived} />
           </>}

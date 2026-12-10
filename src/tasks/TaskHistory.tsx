@@ -5,9 +5,11 @@ import type { Catalog, RunPage, RunStatus, RunSummary } from '../../shared/contr
 import { taskTypeLabel } from '../../shared/context.ts'
 import { read } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
-import type { TaskHistoryScope } from '../routes.ts'
+import { attentionHash, taskHistoryHash } from '../routes.ts'
+import type { AttentionFilters, TaskHistoryScope } from '../routes.ts'
 import { dateTime, Empty, ErrorLine, formatDuration, message, SectionHeading, Status } from '../components/ui.tsx'
 import { TaskAttentionList } from './TaskAttentionList.tsx'
+import type { useTaskAttention } from './TaskAttentionList.tsx'
 
 const viewModes = { list: '列表', project: '按项目', iteration: '按迭代' } as const
 type ViewMode = keyof typeof viewModes
@@ -32,10 +34,12 @@ function readToolbar(key: string): HistoryToolbar {
   } catch { return defaultToolbar }
 }
 
-export function TaskHistory({ visible, dataDirectory, catalog, projects, open, setArchived, initialScope }: {
+export function TaskHistory({ visible, dataDirectory, catalog, projects, open, setArchived, initialScope, attentionFilters, attentionState }: {
   visible: boolean; dataDirectory: string; catalog: Catalog; projects: () => void; open: (id: string) => void
   setArchived: (id: string, archived: boolean) => Promise<unknown>
   initialScope?: TaskHistoryScope
+  attentionFilters?: AttentionFilters
+  attentionState?: ReturnType<typeof useTaskAttention>
 }) {
   const storageKey = `front-day-history-toolbar:${dataDirectory}`
   const [toolbar, setToolbar] = useState(() => {
@@ -49,7 +53,7 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
     try { localStorage.setItem(storageKey, JSON.stringify(toolbar)) } catch { /* private mode */ }
   }, [initialScope, storageKey, toolbar])
   const [busy, setBusy] = useState(false)
-  const [attention, setAttention] = useState(false)
+  const attention = !!attentionFilters
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [version, refreshPage] = useState(0)
@@ -139,12 +143,14 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   return <>
     <SectionHeading title="任务记录" description="回看各项目的任务目标、上下文和执行结果。">
       <div className="history-switch" role="group" aria-label="任务视图">
-        <button type="button" className="button compact" aria-pressed={!attention} onClick={() => setAttention(false)}>全部记录</button>
-        <button type="button" className="button compact" aria-pressed={attention} onClick={() => setAttention(true)}>待我处理</button>
+        <button type="button" className="button compact" aria-pressed={!attention}
+          onClick={() => { if (attention) window.location.hash = initialScope ? taskHistoryHash(initialScope) : '#/runs' }}>全部记录</button>
+        <button type="button" className="button compact" aria-pressed={attention}
+          onClick={() => { if (!attention) window.location.hash = attentionHash({ projectId, iterationId }) }}>待我处理</button>
       </div>
       <button className="button" onClick={projects}>前往项目<ArrowRight size={16} /></button>
     </SectionHeading>
-    {attention ? <TaskAttentionList scope={initialScope} /> : <>
+    {attentionFilters ? <TaskAttentionList catalog={catalog} filters={attentionFilters} attention={attentionState} /> : <>
     <ErrorLine text={error || loadError} />
     <section className="panel runs-panel">
       <div className="panel-header history-toolbar">

@@ -1,4 +1,5 @@
 .topbar-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.attention-return { align-self: flex-start; margin-bottom: 10px; }
 .task-notifications { position: relative; }
 .task-notifications summary {
   display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 36px; height: 36px;

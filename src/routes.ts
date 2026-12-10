@@ -1,4 +1,6 @@
 import { Activity, BookOpen, Cable, CalendarRange, Folder, GitFork, KeyRound, LifeBuoy, Settings } from 'lucide-react'
+import { attentionLabels } from '../shared/task-review.ts'
+import type { TaskAttentionKind } from '../shared/task-review.ts'
 
 export const pages = {
   projects: { label: '项目与迭代', icon: Folder },
@@ -13,6 +15,7 @@ export const pages = {
 }
 export type Page = keyof typeof pages
 export type TaskHistoryScope = { projectId: string; iterationId?: string }
+export type AttentionFilters = { projectId?: string; iterationId?: string; kind?: TaskAttentionKind }
 
 export function readRoute(hash: string) {
   const [path, query] = hash.slice(1).split('?')
@@ -21,12 +24,18 @@ export function readRoute(hash: string) {
   const validId = /^[a-z0-9-]{1,100}$/i
   const historyProjectId = params.get('projectId') ?? ''
   const historyIterationId = params.get('iterationId') ?? ''
+  const attentionKind = params.get('kind')
   const evidenceStage = params.get('stage')
   const evidenceAttempt = params.get('attempt')
   return { page: (page && Object.hasOwn(pages, page) ? page : 'projects') as Page,
     id: ['projects', 'runs', 'templates'].includes(page) && validId.test(id ?? '') ? id : '',
     iterationId: page === 'projects' && branch === 'iterations' && validId.test(iterationId ?? '') ? iterationId : '',
     focusElements: page === 'projects' && params.get('section') === 'elements',
+    attention: page === 'runs' && params.get('attention') === '1' ? {
+      projectId: validId.test(historyProjectId) ? historyProjectId : undefined,
+      iterationId: validId.test(historyIterationId) ? historyIterationId : undefined,
+      kind: attentionKind && Object.hasOwn(attentionLabels, attentionKind) ? attentionKind as TaskAttentionKind : undefined,
+    } satisfies AttentionFilters : undefined,
     historyScope: page === 'runs' && validId.test(historyProjectId) ? { projectId: historyProjectId,
       iterationId: validId.test(historyIterationId) ? historyIterationId : undefined } : undefined,
     turn: page === 'runs' ? params.get('turn') ?? undefined : undefined,
@@ -48,4 +57,10 @@ export function pageHash(page: Page, id = '', iterationId?: string) {
 export function taskHistoryHash({ projectId, iterationId }: TaskHistoryScope, runId?: string) {
   const params = new URLSearchParams({ projectId, ...(iterationId && { iterationId }) })
   return `${pageHash('runs', runId)}?${params}`
+}
+
+export function attentionHash({ projectId, iterationId, kind }: AttentionFilters = {}, destination = pageHash('runs')) {
+  const params = new URLSearchParams({ attention: '1', ...(projectId && { projectId }),
+    ...(iterationId && { iterationId }), ...(kind && { kind }) })
+  return `${destination}${destination.includes('?') ? '&' : '?'}${params}`
 }

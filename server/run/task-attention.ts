@@ -22,7 +22,8 @@ export function taskAttention(store: Store, scope: { projectId?: string; iterati
   const result: TaskAttention[] = []
   const deliveries = new Map<string, TaskDelivery | undefined>()
   for (const summary of runs) {
-    const base = { runId: summary.id, title: summary.title, project: summary.projectName, iteration: summary.iterationName,
+    const base = { runId: summary.id, title: summary.title, project: summary.projectName, projectId: summary.projectId,
+      iteration: summary.iterationName, iterationId: summary.iterationId,
       stage: summary.stageName || undefined, updatedAt: summary.updatedAt }
     const add = (kind: TaskAttentionKind, detail?: string, interactionId?: string) =>
       result.push({ ...base, id: `${summary.id}:${kind}:${interactionId ?? ''}`, kind, detail, interactionId })

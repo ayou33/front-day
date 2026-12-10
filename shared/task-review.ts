@@ -46,7 +46,9 @@ export type TaskAttention = {
   runId: string
   title: string
   project: string
+  projectId: string
   iteration?: string
+  iterationId?: string
   stage?: string
   updatedAt: string
   kind: TaskAttentionKind
