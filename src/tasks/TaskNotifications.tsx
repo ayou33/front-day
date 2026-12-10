@@ -102,12 +102,16 @@ export function TaskNotifications({ dataDirectory }: { dataDirectory: string }) 
   const actionNotices = notices.filter(item => item.kind === 'action')
   const recentNotices = notices.filter(item => item.kind !== 'action')
   const count = actionNotices.length + recentNotices.filter(item => item.id > readThrough).length
+  const countOverflow = count > 99
   return <div className="task-notifications">
     <details ref={details} onToggle={event => { if (event.currentTarget.open) markRead() }} onKeyDown={event => {
       if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() }
     }}>
       <summary aria-label={count ? `任务通知，${count} 条待处理或未读` : '任务通知'} title="任务通知">
-        <Bell size={18} aria-hidden="true" />{count > 0 && <span aria-hidden="true">{count > 99 ? '99+' : count}</span>}
+        <Bell size={18} aria-hidden="true" />
+        {count > 0 && <span className={`task-notice-badge${countOverflow ? ' task-notice-badge--overflow' : ''}`} aria-hidden="true">
+          {countOverflow ? '99+' : count}
+        </span>}
       </summary>
       <div className="task-notice-list">
         <h2>任务通知</h2>
