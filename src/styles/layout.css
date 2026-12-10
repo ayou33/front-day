@@ -520,8 +520,7 @@ select {
 .optional-body { display: grid; gap: 10px; margin-top: 10px; }
 .optional-fields summary, .resource-detail summary, .engine-guide summary, .missing-engines > summary {
   width: fit-content;
-  color: var(--brand-ink);
-  font-weight: 650;
+  color: var(--muted-2);
   cursor: pointer;
 }
 .optional-fields summary { width: auto; }

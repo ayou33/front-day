@@ -113,14 +113,14 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
     setProjectEdit(blankProject)
   }
   const firstTask = !iteration && runs.length === 0
-  const taskActions = project && !frozen && <div className="action-row">
+  const taskActions = project && !frozen && <>
     <button type="button" className={`button compact${firstTask ? ' primary' : ''}`} onClick={() => startTask(project, iteration, true)}>
       {firstTask ? '运行首个只读任务' : '运行只读任务'}
     </button>
     <button type="button" className={`button compact${firstTask ? '' : ' primary'}`} onClick={() => startTask(project, iteration)}>
       <Plus size={16} />新建任务
     </button>
-  </div>
+  </>
   return <>
     <SectionHeading title={iteration ? '迭代' : project ? '项目' : '项目与迭代'} description={iteration ? undefined : '集中维护项目背景、要素和迭代。'}>
       <button type="button" className={`button${!catalog.projects.length ? ' primary' : ''}`} onClick={registerProject}><Plus size={17} />登记项目</button>
@@ -159,29 +159,31 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
             {iteration.description.trim() && <p className="iteration-description">{iteration.description}</p>}
           </div>
             <div className="project-summary-actions">
-              {taskActions}
               <div className="action-row">
                 <button type="button" className="button compact" onClick={() => select(iteration.projectId)}><ArrowLeft size={15} />返回项目</button>
-                {archived ? !projectArchived && <button className="button compact" type="button" disabled={iterationBusy}
-                  onClick={() => void changeIteration(iteration, 'restore')}><ArchiveRestore size={15} />恢复迭代</button> : !projectArchived && <>
-                  {!iteration.active && <button className="button compact" type="button" disabled={iterationBusy}
-                    onClick={() => void changeIteration(iteration, 'activate')}><CheckCircle2 size={15} />激活迭代</button>}
-                  <ItemActions name={iteration.name} onEdit={() => setIterationEdit(iteration)} deletePrompt={`删除迭代「${iteration.name}」及其要素？`}
-                    onDelete={async () => { await remove('iterations', iteration.id, refresh); select(project.id) }}>
-                    <button className="icon-button" type="button" aria-label="归档迭代" title="归档迭代" disabled={iterationBusy}
-                      onClick={() => void changeIteration(iteration, 'archive')}><Archive size={15} aria-hidden="true" /></button>
-                  </ItemActions>
-                </>}
+                {archived && !projectArchived && <button className="button compact" type="button" disabled={iterationBusy}
+                  onClick={() => void changeIteration(iteration, 'restore')}><ArchiveRestore size={15} />恢复迭代</button>}
+                {!frozen && !iteration.active && <button className="button compact" type="button" disabled={iterationBusy}
+                  onClick={() => void changeIteration(iteration, 'activate')}><CheckCircle2 size={15} />激活迭代</button>}
+                {taskActions}
               </div>
+              {!frozen && <ItemActions name={iteration.name} onEdit={() => setIterationEdit(iteration)} deletePrompt={`删除迭代「${iteration.name}」及其要素？`}
+                onDelete={async () => { await remove('iterations', iteration.id, refresh); select(project.id) }}>
+                <button className="icon-button" type="button" aria-label="归档迭代" title="归档迭代" disabled={iterationBusy}
+                  onClick={() => void changeIteration(iteration, 'archive')}><Archive size={15} aria-hidden="true" /></button>
+              </ItemActions>}
             </div></section> :
           <section className="panel project-summary"><div className="section-icon"><Folder size={21} /></div><div className="project-info">
             <div className="action-row"><h2>{project.name}</h2>{projectArchived && <span className="chip">已归档</span>}</div><p className="mono path">{project.directory}</p>
             {project.testCommand && <div className="command-chip mono"><Terminal size={14} />{[project.testCommand.program, ...project.testCommand.args].join(' ')}</div>}
           </div>
             <div className="project-summary-actions">
-              {taskActions}
-              {projectArchived ? <button className="button compact" type="button" disabled={projectBusy}
-                onClick={() => void changeProject(project, 'restore')}><ArchiveRestore size={15} />恢复项目</button> :
+              <div className="action-row">
+                {taskActions}
+                {projectArchived && <button className="button compact" type="button" disabled={projectBusy}
+                  onClick={() => void changeProject(project, 'restore')}><ArchiveRestore size={15} />恢复项目</button>}
+              </div>
+              {!projectArchived &&
                 <ItemActions name={project.name} onEdit={() => setProjectEdit(project)} deletePrompt={`删除项目「${project.name}」及其迭代和要素？`}
                   onDelete={() => remove('projects', project.id, refresh)}>
                   <button className="icon-button" type="button" aria-label="归档项目" title="归档项目" disabled={projectBusy}
