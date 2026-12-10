@@ -98,6 +98,7 @@ export type RunRecovery = {
 }
 export type LaunchCheckResult = {
   directory: string
+  firstReadOnlyHealth?: EngineHealth
   stages: {
     name: string; executor?: string; mode?: Executor['mode']; approval?: ApprovalMode; acceptance: string; test?: string
     apiScope?: { automatic: number; onDemand: number; excluded: number }
@@ -109,6 +110,7 @@ export type LaunchCheckResult = {
 export type Run = {
   goalImages?: InlineImage[]
   reviewItems?: ReviewItem[]
+  firstReadOnly?: true
   id: string; title: string; brief: string; goal?: string; taskType?: string; details?: Dispatch['details']; project: Project; templateName: string; templateId?: string
   hasCustomTitle?: boolean
   dueDate?: string

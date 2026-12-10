@@ -110,6 +110,7 @@ const dispatchFields = z.object({
   templateId: id.optional(), engineId: z.string().optional(), approvalMode: z.enum(approvalModes).optional(),
   apiFiles: z.boolean().optional(), apiExcluded: z.array(id).max(1000).optional(), extraResourceIds: z.array(id).max(1000).optional(),
   acceptance: z.enum(['changes', 'test']).optional(),
+  firstReadOnly: z.literal(true).optional(),
   continuation: z.object({ parentId: id, mode: z.enum(continuationModes).default('auto'), turn: z.number().int().positive().safe().optional(),
     write: z.literal(true).optional(), reviewItemId: z.uuid().optional(), includeReviewScreenshot: z.literal(true).optional() })
     .refine(value => value.mode === 'fork' ? !!value.turn : !value.turn, { message: '请选择有效的分叉轮次' })
@@ -119,4 +120,4 @@ const dispatchFields = z.object({
 })
 export const dispatchSchema = dispatchFields.refine(input => input.goal || input.title || input.goalImages?.length, { message: '请输入任务目标' })
 export const launchCheckSchema = dispatchFields.pick({ requestId: true, projectId: true, iterationId: true, workspaceDirectory: true,
-  taskType: true, templateId: true, engineId: true, approvalMode: true, apiFiles: true, apiExcluded: true, extraResourceIds: true, acceptance: true })
+  taskType: true, templateId: true, engineId: true, approvalMode: true, apiFiles: true, apiExcluded: true, extraResourceIds: true, acceptance: true, firstReadOnly: true })

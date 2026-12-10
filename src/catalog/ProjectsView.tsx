@@ -22,9 +22,10 @@ const combinedCategories = new Set(['模板（参考）', '模板(参考)'])
 
 export function ProjectsView({ catalog, refresh, projectId, iterationId, focusElements, select, startTask, runs, openRun }: Props & {
   projectId: string; iterationId: string; focusElements: boolean; select: (id: string, iterationId?: string) => void
-  startTask: (project: Project, iteration?: Iteration) => void; runs: RunGroup[]; openRun: (id: string) => void
+  startTask: (project: Project, iteration?: Iteration, firstReadOnly?: boolean) => void; runs: RunGroup[]; openRun: (id: string) => void
 }) {
   const [projectEdit, setProjectEdit] = useState<Project | null>(null)
+  const [newProjectAutoMcp, setNewProjectAutoMcp] = useState(false)
   const [pickingDirectory, setPickingDirectory] = useState(false)
   const [contextEdit, setContextEdit] = useState<Project | null>(null)
   const [iterationEdit, setIterationEdit] = useState<Iteration | null>(null)
@@ -109,13 +110,22 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
   }
   if (project && iterationId && !iteration) return <section className="panel"><Empty icon={Milestone} title="找不到此迭代"
     action={<button className="button" onClick={() => select(project.id)}>返回项目</button>} /></section>
+  function registerProject() {
+    setNewProjectAutoMcp(false)
+    setProjectEdit(blankProject)
+  }
+  const firstTask = !iteration && runs.length === 0
   return <>
     <SectionHeading title={iteration ? '迭代' : project ? '项目' : '项目与迭代'} description={iteration ? undefined : '集中维护项目背景、要素和迭代。'}>
-      {project && !frozen && <button className="button primary" onClick={() => startTask(project, iteration)}><Plus size={17} />新建任务</button>}
+      {project && !frozen && <>
+        <button className={`button${firstTask ? ' primary' : ''}`} onClick={() => startTask(project, iteration, true)}>
+          {firstTask ? '运行首个只读任务' : '运行只读任务'}</button>
+        <button className={`button${firstTask ? '' : ' primary'}`} onClick={() => startTask(project, iteration)}><Plus size={17} />新建任务</button>
+      </>}
       {iteration ? <button className="button" onClick={() => select(iteration.projectId)}><ArrowLeft size={16} />返回项目</button> :
-        <button className={`button${!catalog.projects.length ? ' primary' : ''}`} onClick={() => setProjectEdit(blankProject)}><Plus size={17} />登记项目</button>}
+        <button className={`button${!catalog.projects.length ? ' primary' : ''}`} onClick={registerProject}><Plus size={17} />登记项目</button>}
     </SectionHeading>
-    {!catalog.projects.length ? <section className="panel project-welcome"><Empty icon={Folder} title="从一个本地项目开始" action={<button className="button" onClick={() => setProjectEdit(blankProject)}><Plus size={16} />登记第一个项目</button>}>登记工作目录后，可以直接开始任务，也可以先补充项目背景。</Empty></section> :
+    {!catalog.projects.length ? <section className="panel project-welcome"><Empty icon={Folder} title="从一个本地项目开始" action={<button className="button" onClick={registerProject}><Plus size={16} />登记第一个项目</button>}>登记目录后，可以先用 Codex 运行一个只读任务。项目背景、迭代和要素都可以稍后补充。</Empty></section> :
       <div className="projects-layout">
         <div className="stack">
           <section className="panel projects-menu" aria-labelledby="projects-menu-title">
@@ -238,14 +248,20 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
       onSaved={project => select(project.id)}
       prepare={() => {
         if (!projectEdit.directory) throw new Error('请选择本地项目目录')
-        return { ...projectEdit, agentGuide: undefined, testCommand: commandOrNull(projectEdit.testCommand) }
+        return { ...projectEdit, agentGuide: undefined, testCommand: commandOrNull(projectEdit.testCommand),
+          ...(!projectEdit.id && { autoMcp: newProjectAutoMcp }) }
       }}>
       <div className="field"><label className="directory-label" htmlFor="project-directory">本地项目目录</label>
         <div className="directory-address"><input id="project-directory" className="mono" readOnly placeholder="请选择文件夹" value={projectEdit.directory} />
           <button type="button" className="button" onClick={() => setPickingDirectory(true)}><FolderOpen size={16} />选择目录</button></div>
       </div>
       <Field label="项目名称"><input required maxLength={150} value={projectEdit.name} onChange={event => setProjectEdit({ ...projectEdit, name: event.target.value })} /></Field>
-      <Check checked={projectEdit.apiFiles !== false} onChange={apiFiles => setProjectEdit({ ...projectEdit, apiFiles })}>
+      {!projectEdit.id && <Check checked={newProjectAutoMcp} onChange={setNewProjectAutoMcp}
+        detail="启用后，Front Day 会尝试合并符合条件的 Cursor、Claude Code 工作区配置。以后也可在跨 GUI 共享中开启。">
+        自动接入 Cursor 和 Claude Code
+      </Check>}
+      <Check checked={projectEdit.apiFiles !== false} onChange={apiFiles => setProjectEdit({ ...projectEdit, apiFiles })}
+        detail="只控制厂商 API 任务的工作区文件工具。提示词和关联要素由该任务的资料发送范围决定。">
         允许厂商 API 访问项目工作区
       </Check>
       <details className="optional-fields"><DisclosureSummary>配置测试命令（可选）</DisclosureSummary><div className="optional-body"><CommandFields value={projectEdit.testCommand} onChange={testCommand => setProjectEdit({ ...projectEdit, testCommand })} /></div></details>

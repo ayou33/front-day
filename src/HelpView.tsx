@@ -32,6 +32,7 @@ export function HelpView() {
           <div className="help-body">
             <p className="help-text">主菜单先显示「项目」「任务记录」「计划」。接下来依次是「引擎与 API」「流水线模板」「资源账户」「设置」，末尾是「帮助」。</p>
             <p className="help-text">首次打开页面时会按需加载。切到后台时，项目资料和任务记录暂停定时刷新，回到工作台后会继续更新。任务详情中的实时输出会继续接收。</p>
+            <p className="help-text">第一次使用可先登记项目，点击「运行首个只读任务」。核对工作目录和任务归属，等本机 Codex 的只读会话检查通过后，编辑示例目标并点击「开始只读任务」。缺少 CLI 或登录时，按原窗口中的提示修复并重新检查，目标和附件会保留。任务使用只读沙箱并拒绝提升权限，不运行项目测试命令。执行输出与文件依据可在「执行过程」查看。</p>
             <section className="help-subsection">
               <h3>开始之前</h3>
               <ul className="help-list">
@@ -154,7 +155,7 @@ export function HelpView() {
             <section className="help-subsection">
               <h3>接入外部 GUI</h3>
               <ol className="help-steps">
-                <li><div><strong>登记项目并保持 Front Day 服务运行</strong><p>Cursor 和 Claude Code 的自动接入默认开启。Front Day 会为已登记项目和发现的 Git worktree 检查配置，只合并自己的连接和钩子。连接密钥保存在本机。</p></div></li>
+                <li><div><strong>登记项目并保持 Front Day 服务运行</strong><p>新项目登记时可选择「自动接入 Cursor 和 Claude Code」，默认关闭，也可在「共享上下文」开启。启用后，Front Day 会为项目和符合条件的 Git worktree 检查配置，只合并自己的连接和钩子。连接密钥保存在本机。已有项目沿用当前设置。</p></div></li>
                 <li><div><strong>查看项目级配置状态</strong><p>在「项目 → 共享上下文」选择对应的工作区。Cursor 使用 <code>.cursor/mcp.json</code> 和 <code>.cursor/hooks.json</code>。Claude Code 使用 <code>.mcp.json</code> 和 <code>.claude/settings.local.json</code>。</p></div></li>
                 <li><div><strong>打开对应工作区并启用连接</strong><p>在 GUI 中打开相同目录，首次按客户端提示信任工作区或启用 Front Day 连接。会话钩子会读取背景简报和要素索引。</p></div></li>
               </ol>

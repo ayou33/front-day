@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, utimes, writeFile } from
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 import type { Account, Engine, EngineHealth, Resource, Run, RunEvent, RunGroup, RunState } from '../shared/contracts.ts'
@@ -146,6 +147,26 @@ test('最近任务接口返回同范围内最新一轮，保留历史归并、�
   assert.equal(store.runPage({ projectId: project.id, limit: 2, archived: false }).records[1].runs.length, 2)
   await assert.rejects(api(deps, req, res, new URL('http://localhost/api/runs/recent-groups?limit=2'),
     ['api', 'runs', 'recent-groups']), /projectId/)
+})
+
+test('新项目的自动接入选择在首次工作区刷新前生效', async t => {
+  const store = new Store(':memory:')
+  const workflow = new Workflow(store, () => defaultPreferences, () => '')
+  t.after(async () => { await workflow.close(); store.close() })
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ name: '首跑', directory: process.cwd(), autoMcp: false }))]),
+    { method: 'POST', headers: { 'content-type': 'application/json' } }) as unknown as IncomingMessage
+  let status: number | undefined
+  let refreshed = false
+  const res = { writeHead(code: number) { status = code }, end() {} } as unknown as ServerResponse
+  const deps = { store: () => store, workflow: () => workflow, refreshWorkspaceMcp: async () => {
+    const project = store.listConfig('projects').find(project => project.name === '首跑')
+    assert.ok(project)
+    assert.equal(store.workspaceSettings(project.id).autoMcp, false)
+    refreshed = true
+  } } as ApiDeps
+  await api(deps, req, res, new URL('http://localhost/api/config/projects'), ['api', 'config', 'projects'])
+  assert.equal(status, 201)
+  assert.equal(refreshed, true)
 })
 
 test('已有事件可补建轮次部分索引，并保留旧版原生轮次事件', t => {

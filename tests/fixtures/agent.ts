@@ -101,7 +101,7 @@ if (!terminalCommand()) createInterface({ input: process.stdin }).on('line', lin
   if (method === 'initialize') result(id, acp ? { protocolVersion: 1, authMethods: [], agentCapabilities: { loadSession: true, promptCapabilities: { image: true } } } : { userAgent: 'fixture' })
   if (method === 'account/read') {
     const profile = process.env.FRONT_DAY_FIXTURE_CODEX_PROFILE
-    const account = profile && profile !== process.env.CODEX_HOME ? null : { type: 'chatgpt' }
+    const account = existsSync('codex-signed-out.flag') || (profile && profile !== process.env.CODEX_HOME) ? null : { type: 'chatgpt' }
     result(id, process.env.FRONT_DAY_FIXTURE_CODEX_AUTH === 'unknown' ? { account: null } : { requiresOpenaiAuth: true, account })
   }
   if (method === 'session/new' || method === 'session/load') {
@@ -150,6 +150,10 @@ if (!terminalCommand()) createInterface({ input: process.stdin }).on('line', lin
     result(id, {})
   }
   if (method === 'thread/start') {
+    if (existsSync('codex-read-only.flag') && (params.sandbox !== 'read-only' || params.approvalPolicy !== 'never')) {
+      send({ id, error: { code: -32602, message: 'Expected a read-only sandbox with no escalation' } })
+      return
+    }
     if (process.env.FRONT_DAY_FIXTURE_PROBE_ONLY && params.ephemeral !== true) {
       send({ id, error: { code: -32602, message: 'Expected an ephemeral probe' } })
       return

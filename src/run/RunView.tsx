@@ -280,7 +280,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const pending = run.pending.find(item => item.id === pendingId) ?? run.pending[0]
   const hasInteractions = status === 'waiting_stage' || !!pending
   const needsReply = pending?.type === 'question' || pending?.type === 'form'
-  const canChangeApproval = actionable && run.stages.slice(run.stageIndex).some(item => item.engine)
+  const canChangeApproval = actionable && !run.firstReadOnly && run.stages.slice(run.stageIndex).some(item => item.engine)
   const historical = stageIndex < run.stageIndex || (attempt > 0 && (status === 'queued' || attempt !== run.attempts[stageIndex]?.length))
   const sentPrompt = textOf(details(stageLog?.firstInput?.data).text)
   const logMessage = history?.failed ? '执行记录连接中断，正在重连…' : '正在加载此范围的执行记录…'

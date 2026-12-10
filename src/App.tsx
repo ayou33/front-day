@@ -24,6 +24,7 @@ const TaskHistory = lazy(() => import('./tasks/TaskHistory.tsx').then(module => 
 const ExperiencesView = lazy(() => import('./catalog/ExperiencesView.tsx').then(module => ({ default: module.ExperiencesView })))
 const HelpView = lazy(() => import('./HelpView.tsx').then(module => ({ default: module.HelpView })))
 const TaskDialog = lazy(() => import('./tasks/TaskDialog.tsx').then(module => ({ default: module.TaskDialog })))
+const FirstReadOnlyTask = lazy(() => import('./tasks/FirstReadOnlyTask.tsx').then(module => ({ default: module.FirstReadOnlyTask })))
 const ContinueTaskDialog = lazy(() => import('./tasks/TaskDialog.tsx').then(module => ({ default: module.ContinueTaskDialog })))
 
 export function App() {
@@ -35,7 +36,7 @@ export function App() {
   const [error, setError] = useState('')
   const [runVersion, setRunVersion] = useState(0)
   const [taskTarget, setTaskTarget] = useState<{ projectId: string; iterationId?: string; workspaceDirectory?: string; chooseProjectScope?: boolean
-    parent?: Run; edit?: Run; reviewItem?: ReviewItem; handoffOnly?: boolean } | null>(null)
+    parent?: Run; edit?: Run; reviewItem?: ReviewItem; handoffOnly?: boolean; firstReadOnly?: boolean } | null>(null)
   const setArchived = useCallback((id: string, archived: boolean) => runAction(id, archived ? 'archive' : 'unarchive'), [])
 
   useEffect(() => {
@@ -69,14 +70,15 @@ export function App() {
     setTaskTarget({ projectId: run.project.id, iterationId: run.iteration?.id, workspaceDirectory: run.workspaceDirectory, edit: run })
   }
 
-  async function newTask(project: Project, iteration?: Iteration) {
+  async function newTask(project: Project, iteration?: Iteration, firstReadOnly = false) {
     const from = window.location.hash
     setError('')
     if (project.archivedAt) { setError('请先恢复归档项目'); return }
     try {
       const selected = await request<Partial<WorkspaceOption>>(`/workspaces/${encodeURIComponent(project.id)}/default`)
       if (window.location.hash !== from) return
-      setTaskTarget({ projectId: project.id, iterationId: iteration?.id ?? selected.iterationId, workspaceDirectory: selected.directory, chooseProjectScope: !iteration })
+      setTaskTarget({ projectId: project.id, iterationId: iteration?.id ?? selected.iterationId, workspaceDirectory: selected.directory,
+        chooseProjectScope: !iteration, firstReadOnly })
     } catch (error) {
       if (window.location.hash === from) setError(message(error))
     }
@@ -121,7 +123,7 @@ export function App() {
         <ErrorLine text={error || serviceError} />
         {service === 'loading' ? <div className="loading" role="status">正在连接工作台…</div> : <PageBoundary key={route.page} label={pages[route.page].label}>
           {route.page === 'projects' && <ProjectsView catalog={catalog} refresh={refresh} projectId={route.id} iterationId={route.iterationId} focusElements={route.focusElements} select={(id, iterationId) => go('projects', id, iterationId)}
-            startTask={(project, iteration) => void newTask(project, iteration)} runs={runs} openRun={openRun} />}
+            startTask={(project, iteration, firstReadOnly) => void newTask(project, iteration, firstReadOnly)} runs={runs} openRun={openRun} />}
           {route.page === 'plans' && <PlansView key={preferences.dataDirectory} catalog={catalog} openRun={openRun} onChange={() => void refreshPlans().catch(() => {})} />}
           {route.page === 'experiences' && <ExperiencesView key={preferences.dataDirectory} catalog={catalog} taskRunning={running} />}
           {route.page === 'runs' && <>
@@ -146,6 +148,8 @@ export function App() {
     </div>
     {taskProject && (!taskTarget?.iterationId || taskIteration) && <Suspense fallback={null}>{taskTarget?.parent
       ? <ContinueTaskDialog parent={taskTarget.parent} reviewItem={taskTarget.reviewItem} handoffOnly={taskTarget.handoffOnly} close={() => setTaskTarget(null)} onStart={taskReady} />
+      : taskTarget?.firstReadOnly ? <FirstReadOnlyTask project={taskProject} iteration={taskIteration} directory={taskTarget.workspaceDirectory}
+        engines={catalog.engines} close={() => setTaskTarget(null)} onStart={taskReady} />
       : <TaskDialog project={taskProject} iteration={taskIteration} workspaceDirectory={taskTarget?.workspaceDirectory} chooseProjectScope={taskTarget?.chooseProjectScope} run={taskTarget?.edit} catalog={catalog}
         preferences={preferences} close={() => setTaskTarget(null)} onStart={taskReady} />}</Suspense>}
   </div>

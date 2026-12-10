@@ -26,7 +26,7 @@ function engineStatus(check: EngineCheck | undefined): keyof typeof engineStatus
   return engineHealthStatus(check)
 }
 
-function EngineCommand({ label, command, executable, codexHome }: {
+export function EngineCommand({ label, command, executable, codexHome }: {
   label: string; command: string; executable?: string | null; codexHome?: string
 }) {
   const [copyError, setCopyError] = useState('')

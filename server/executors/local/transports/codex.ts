@@ -16,7 +16,8 @@ async function openCodexThread(rpc: EngineRpc, engine: Engine, cwd: string, opti
   const request = options.request ?? ((method, params) => rpc.call(method, params, sessionSetupTimeout))
   const session = await request(options.forkTurnId ? 'thread/fork' : options.resumeId ? 'thread/resume' : 'thread/start', {
     cwd, ...(engine.model && { model: engine.model }),
-    sandbox: engine.mode === 'agent' ? 'workspace-write' : 'read-only', approvalPolicy: 'on-request',
+    sandbox: engine.mode === 'agent' ? 'workspace-write' : 'read-only',
+    approvalPolicy: engine.mode !== 'agent' && engine.approvalMode === 'auto-deny' ? 'never' : 'on-request',
     ...(options.resumeId && { threadId: options.resumeId, excludeTurns: true }),
     ...(options.forkTurnId && { lastTurnId: options.forkTurnId }),
     ...(options.probe && { ephemeral: true }),

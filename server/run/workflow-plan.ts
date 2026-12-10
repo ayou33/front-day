@@ -63,13 +63,17 @@ export async function planRun(store: Store, preferences: Preferences, input: Dis
   const previousExecutor = parent && (continuationSession(parent)?.engine ?? parent.stages[parent.stageIndex]?.engine)
   const reuseMode = input.continuation?.mode === 'resume' || input.continuation?.mode === 'fork'
   const configured = store.getExecutor(input.engineId || previousExecutor?.id || preferences.defaultEngineId)
+  if (input.firstReadOnly && (!input.engineId || configured?.provider !== 'codex' || configured.id !== input.engineId
+    || template || input.continuation || input.acceptance || input.start === false || input.extraResourceIds?.length)) {
+    throw new HttpError(400, '首个只读任务需要选择本机 Codex，并直接启动只读检查')
+  }
   const defaultMode = taskType === 'requirements' || taskType === 'feasibility' ? 'ask' : ''
   const resumeMode = parent?.status === 'interrupted' && parent.stages[parent.stageIndex]?.kind === 'test'
     ? 'ask' : (reuseMode || parent?.status === 'interrupted') ? previousExecutor?.mode : undefined
   const directStage: Stage = {
     name: taskType ? taskTypeLabel(taskType) : '任务执行', kind: 'agent', prompt: '', engineId: '',
-    mode: input.continuation?.write ? 'agent' : resumeMode ?? defaultMode,
-    resourceIds: [], allResources: true,
+    mode: input.firstReadOnly ? 'ask' : input.continuation?.write ? 'agent' : resumeMode ?? defaultMode,
+    resourceIds: [], allResources: !input.firstReadOnly,
     advance: 'auto', testCommand: null, analyzeTest: false, acceptance: input.acceptance,
   }
   const planned = template?.stages ?? [directStage]
@@ -83,7 +87,8 @@ export async function planRun(store: Store, preferences: Preferences, input: Dis
     if ((stage.kind === 'test' || stage.acceptance === 'test') && !testCommand) throw new HttpError(400, `请配置阶段「${stage.name}」或项目的测试命令`)
     const resourceIds = stage.allResources ? resources.map(resource => resource.id)
       : stage.resourceIds.filter(resourceId => resources.some(resource => resource.id === resourceId))
-    return { ...stage, engine: engine ? { ...engine, mode: stage.mode || engine.mode } : null, resourceIds, testCommand,
+    return { ...stage, engine: engine ? { ...engine, mode: stage.mode || engine.mode,
+      ...(input.firstReadOnly && { approvalMode: 'auto-deny' as const }) } : null, resourceIds, testCommand,
       projectTest: testCommand && !stage.testCommand ? true : undefined }
   })
   return { catalog, resources, taskType, stages }

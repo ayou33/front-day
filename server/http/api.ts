@@ -362,7 +362,12 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
         }
       }
       const previous = kind === 'projects' && action ? store.getConfig('projects', action) : undefined
-      const saved = store.saveConfig(kind, config, action)
+      const autoMcp = kind === 'projects' && !action ? z.object({ autoMcp: z.boolean().optional() }).parse(body).autoMcp : undefined
+      const saved = autoMcp === undefined ? store.saveConfig(kind, config, action) : store.transaction(() => {
+        const value = store.saveConfig(kind, config, action)
+        store.saveWorkspaceSettings(value.id, { ...store.workspaceSettings(value.id), autoMcp })
+        return value
+      })
       if (kind === 'projects' && previous?.directory !== (saved as Config<'projects'>).directory) await deps.refreshWorkspaceMcp()
       return send(res, saved, action ? 200 : 201)
     }

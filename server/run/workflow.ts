@@ -25,6 +25,7 @@ import { changedWorkspaceFiles, workspaceContents } from './file-acceptance.ts'
 import { fileChangePreview } from './file-preview.ts'
 import { buildHandoffExport } from './handoff-export.ts'
 import { checkLaunch } from './launch-check.ts'
+import { checkEngine } from '../executors/local/connections.ts'
 import { attentionContinuations } from './task-attention.ts'
 import { ModelApiSession } from '../executors/api/session.ts'
 import type { ReadLocalContext } from '../executors/api/session.ts'
@@ -127,6 +128,13 @@ export class Workflow {
   async checkNewLaunch(input: Dispatch) {
     const { project, template, iteration, iterationId } = await this.dispatchTarget(input)
     const { catalog, resources, stages } = await planRun(this.store, this.preferences(), { ...input, iterationId }, project, template)
+    if (input.firstReadOnly) {
+      const engine = stages[0].engine
+      if (!engine || isApiExecutor(engine)) throw new HttpError(400, '请选择本机 Codex')
+      const firstReadOnlyHealth = await checkEngine(engine, project.directory, catalog.accounts.map(account => account.secretEnv), false, project.id)
+      return { directory: project.directory, firstReadOnlyHealth, checked: [], skipped: 0, warnings: [],
+        stages: [{ name: stages[0].name, executor: engine.name, mode: engine.mode, approval: engine.approvalMode, acceptance: '查看输出' }] }
+    }
     return checkLaunch(this.store, { ...input, project, iteration, stages, resources, accounts: catalog.accounts })
   }
 
@@ -146,7 +154,7 @@ export class Workflow {
     const parent = input.continuation && this.requireUnarchivedRun(input.continuation.parentId)
     const { project, template, selectedWorkspace, iteration, iterationId } = await this.dispatchTarget(input, parent)
     if (input.continuation?.write && template) throw new HttpError(400, '切换为写入模式需要直接执行')
-    input = { ...input, iterationId }
+    input = { ...input, iterationId, ...(input.firstReadOnly && { approvalMode: 'auto-deny' as const }) }
     if (parent && (!['succeeded', 'interrupted'].includes(parent.status) || parent.project.id !== project.id || parent.iteration?.id !== iteration?.id)) {
       throw new HttpError(400, '请选择同项目和迭代中已完成或已中断的来源任务')
     }
@@ -179,7 +187,7 @@ export class Workflow {
       id: input.requestId, title: input.title || defaultTaskTitle(input.goal), hasCustomTitle: !!input.title, brief: input.brief,
       dueDate: parent || iterationId ? undefined : input.dueDate ?? undefined,
       goalImages: goalImages?.map(({ id, offset }) => ({ id, offset })), reviewItems,
-      goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode, project,
+      goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode, project, firstReadOnly: input.firstReadOnly,
       iteration: this.taskIteration(project.id, iterationId), templateName: template?.name ?? '', templateId: template?.id, stages, resources,
       workspaceDirectory: selectedWorkspace ? project.directory : undefined,
       apiFiles: input.apiFiles ?? parent?.apiFiles, apiExcluded: input.apiExcluded ?? parent?.apiExcluded,
@@ -930,6 +938,7 @@ export class Workflow {
   updateApproval(id: string, mode: ApprovalMode | undefined) {
     const control = this.active.get(id)
     const run = control?.run ?? this.requireRun(id)
+    if (run.firstReadOnly) throw new HttpError(409, '首个只读任务禁止提升权限')
     if (this.closing || terminalStatuses.has(run.status) || run.status === 'stopping') throw new HttpError(409, '当前任务无法更新授权模式')
     run.approvalMode = mode
     const applied = mode ?? run.stages[run.stageIndex]?.engine?.approvalMode ?? 'manual'
