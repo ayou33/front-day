@@ -21,6 +21,7 @@ import { HttpError, errorMessage } from '../errors.ts'
 import { changedWorkspaceFiles, workspaceContents } from './file-acceptance.ts'
 import { fileChangePreview } from './file-preview.ts'
 import { buildHandoffExport } from './handoff-export.ts'
+import { checkLaunch } from './launch-check.ts'
 import { ModelApiSession } from '../executors/api/session.ts'
 import type { ReadLocalContext } from '../executors/api/session.ts'
 import { CommandProcess } from '../processes.ts'
@@ -90,34 +91,51 @@ export class Workflow {
   }
 
   recover() {
-    for (const run of this.store.listRuns()) {
-      if (terminalStatuses.has(run.status) || run.status === 'saved') continue
+    for (const run of this.store.unfinishedRuns()) {
       this.endRun(run, 'interrupted', '服务已重启，可手动重试当前阶段')
     }
+  }
+
+  private async dispatchTarget(input: Dispatch, parent?: Run) {
+    const project = this.store.getConfig('projects', input.projectId)
+    const template = input.templateId ? this.store.getConfig('templates', input.templateId) : undefined
+    if (!project) throw new HttpError(404, '所选项目已删除')
+    if (project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
+    if (input.templateId && !template) throw new HttpError(404, '所选流水线模板已删除')
+    const selectedWorkspace = input.workspaceDirectory ?? parent?.workspaceDirectory
+    project.directory = selectedWorkspace ? await resolveWorkspace(project, selectedWorkspace) : await projectDirectory(project.directory)
+    const iterationId = input.iterationId === undefined && selectedWorkspace && !parent
+      ? workspaceIteration(this.store, project.id, project.directory) : input.iterationId ?? undefined
+    return { project, template, selectedWorkspace, iteration: this.taskIteration(project.id, iterationId), iterationId }
+  }
+
+  async checkNewLaunch(input: Dispatch) {
+    const { project, template, iteration, iterationId } = await this.dispatchTarget(input)
+    const { catalog, resources, stages } = await planRun(this.store, this.preferences(), { ...input, iterationId }, project, template)
+    return checkLaunch(this.store, { ...input, project, iteration, stages, resources, accounts: catalog.accounts })
+  }
+
+  async checkSavedLaunch(id: string) {
+    const run = this.requireEditableRun(id)
+    const latest = latestContext(this.store, run)
+    if (latest.project.archivedAt || latest.iteration?.archivedAt) throw new HttpError(409, '请先恢复归档项目或迭代')
+    const directory = run.workspaceDirectory ? await resolveWorkspace(this.store.getConfig('projects', run.project.id)!, run.workspaceDirectory)
+      : await projectDirectory(latest.project.directory)
+    return checkLaunch(this.store, { ...run, ...latest, project: { ...latest.project, directory } })
   }
 
   async dispatch(input: Dispatch) {
     if (this.closing) throw new HttpError(503, '服务正在退出')
     const existing = this.store.getRun(input.requestId)
     if (existing) return existing
-    const project = this.store.getConfig('projects', input.projectId)
-    const template = input.templateId ? this.store.getConfig('templates', input.templateId) : undefined
-    if (!project) throw new HttpError(404, '所选项目已删除')
-    if (project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
-    if (input.templateId && !template) throw new HttpError(404, '所选流水线模板已删除')
     const parent = input.continuation && this.requireUnarchivedRun(input.continuation.parentId)
+    const { project, template, selectedWorkspace, iteration, iterationId } = await this.dispatchTarget(input, parent)
     if (input.continuation?.write && template) throw new HttpError(400, '切换为写入模式需要直接执行')
-    const selectedWorkspace = input.workspaceDirectory ?? parent?.workspaceDirectory
-    project.directory = selectedWorkspace ? await resolveWorkspace(project, selectedWorkspace) : await projectDirectory(project.directory)
-    const iterationId = input.iterationId === undefined && selectedWorkspace && !parent
-      ? workspaceIteration(this.store, project.id, project.directory) : input.iterationId ?? undefined
-    const iteration = this.taskIteration(project.id, iterationId)
     input = { ...input, iterationId }
     if (parent && (!['succeeded', 'interrupted'].includes(parent.status) || parent.project.id !== project.id || parent.iteration?.id !== iteration?.id)) {
       throw new HttpError(400, '请选择同项目和迭代中已完成或已中断的来源任务')
     }
-    const catalog = this.store.catalog()
-    const { resources, taskType, stages } = await planRun(this.store, this.preferences(), input, project, template, parent)
+    const { catalog, resources, taskType, stages } = await planRun(this.store, this.preferences(), input, project, template, parent)
     if (parent && input.continuation?.mode === 'resume' && (template || !compatibleSession(parent, project.directory, stages[0]))) {
       throw new HttpError(400, '续接原会话需要沿用工作目录、引擎、模型和运行模式，并直接执行。也可选择用交接摘要开启新会话。')
     }
@@ -334,10 +352,18 @@ export class Workflow {
   }
 
   private endRun(run: Run, status: 'failed' | 'stopped' | 'interrupted', error?: string) {
+    if (status === 'interrupted') {
+      const followups = [...run.recovery?.followups ?? [], ...run.queuedFollowups ?? []]
+      const unconfirmed = [...run.recovery?.unconfirmed ?? []]
+      if (run.sendingFollowup) unconfirmed.push(run.sendingFollowup)
+      run.recovery = { status: run.status === 'stopping' ? run.recovery?.status ?? run.status : run.status,
+        followups, unconfirmed }
+    }
     run.durationMs = this.runDuration(run)
     run.error = error
     run.pending = []
     run.queuedFollowups = undefined
+    run.sendingFollowup = undefined
     if (run.sessionWait) run.sessionWait = null
     const attempt = run.attempts[run.stageIndex]?.at(-1)
     if (attempt?.status === 'running') Object.assign(attempt, { status, endedAt: time(), error })
@@ -424,8 +450,8 @@ export class Workflow {
     }
   }
 
-  private async collectFileChanges(attempt: Attempt, directory: string, before: Awaited<ReturnType<typeof workspaceContents>>, agent: Control['agent'], signal: AbortSignal) {
-    const after = before ? await workspaceContents(directory, signal) : undefined
+  private async collectFileChanges(attempt: Attempt, directory: string, before: Awaited<ReturnType<typeof workspaceContents>> | undefined, agent: Control['agent'], signal: AbortSignal) {
+    const after = before?.files ? await workspaceContents(directory, signal, before) : undefined
     const previews = new Map<string, FileChangePreview>()
     let remaining = maxAttemptPreviewBytes
     const record = (file: FileChange, oldText?: string, newText?: string) => {
@@ -440,16 +466,17 @@ export class Workflow {
       }
       return file
     }
-    if (before && after) {
-      const files = changedWorkspaceFiles(before, after)
+    if (before?.files && after?.files) {
+      const files = changedWorkspaceFiles(before.files, after.files)
       attempt.fileChanges = { coverage: 'workspace', total: files.length, files: files.slice(0, maxRecordedFiles).map(file =>
-        record(file, file.kind === 'added' ? '' : before.get(file.path)?.text, file.kind === 'deleted' ? '' : after.get(file.path)?.text)) }
+        record(file, file.kind === 'added' ? '' : before.files.get(file.path)?.text, file.kind === 'deleted' ? '' : after.files.get(file.path)?.text)) }
     } else if (agent instanceof ModelApiSession) {
       const changes = await agent.verifiedChanges(signal)
       attempt.fileChanges = { coverage: 'api', total: changes.length, files: changes.slice(0, maxRecordedFiles)
         .map(({ file, before, after }) => record(file, before, after)) }
     } else {
-      attempt.fileChanges = { coverage: 'unavailable', files: [], total: 0 }
+      attempt.fileChanges = { coverage: 'unavailable', files: [], total: 0, issue: before?.reason
+        ? { phase: 'before', reason: before.reason } : after?.reason ? { phase: 'after', reason: after.reason } : undefined }
     }
     this.store.recordFilePreviews(attempt, previews)
   }
@@ -621,12 +648,14 @@ export class Workflow {
     }
   }
 
-  private saveFollowups(control: Control, followups: Followup[]) {
+  private saveFollowups(control: Control, followups: Followup[], sending = control.run.sendingFollowup) {
     const previous = control.run.queuedFollowups
+    const previousSending = control.run.sendingFollowup
     const queued = followups.filter((item): item is QueuedRunFollowup => 'id' in item)
     control.run.queuedFollowups = queued.length ? queued : undefined
+    control.run.sendingFollowup = sending
     try { this.save(control.run) }
-    catch (error) { control.run.queuedFollowups = previous; throw error }
+    catch (error) { control.run.queuedFollowups = previous; control.run.sendingFollowup = previousSending; throw error }
     control.followups = followups
   }
 
@@ -645,7 +674,7 @@ export class Workflow {
       let seq: number
       if ('id' in followup) {
         // The queued entry is claimed and sent without yielding to a revoke request.
-        this.saveFollowups(control, control.followups.slice(1))
+        this.saveFollowups(control, control.followups.slice(1), followup)
         seq = this.recordFollowupInput(run, attempt, followup.text)
       } else {
         control.followups.shift()
@@ -655,6 +684,10 @@ export class Workflow {
       }
       this.store.append(run, 'system', '已发送补充消息', { text: '同一会话的新轮次' })
       const result = await this.promptTurn(control, attempt, followup.text, followup.text, seq)
+      if ('id' in followup) {
+        run.sendingFollowup = undefined
+        this.save(run)
+      }
       if (result) output = result
     }
     return output
@@ -778,7 +811,10 @@ export class Workflow {
   private stopControl(control: Control) {
     if (control.abort.signal.aborted || terminalStatuses.has(control.run.status)) return
     if (control.run.sessionWait) control.run.sessionWait = null
-    control.run.queuedFollowups = undefined
+    if (this.closing) {
+      control.run.recovery = { status: control.run.status, followups: control.run.recovery?.followups ?? [],
+        unconfirmed: control.run.recovery?.unconfirmed ?? [] }
+    } else control.run.queuedFollowups = undefined
     this.save(control.run, 'stopping')
     control.abort.abort()
     control.command?.stop()

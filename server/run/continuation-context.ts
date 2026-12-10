@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { isApiExecutor } from '../../shared/contracts.ts'
 import type { Attempt, Executor, Run, RunEvent, StageSnapshot } from '../../shared/contracts.ts'
-import { sessionFrom, splitHandoff } from '../../shared/continuations.ts'
+import { continuationSession, sessionFrom, splitHandoff } from '../../shared/continuations.ts'
 import type { ContextStamp, Handoff } from '../../shared/continuations.ts'
 import { legacyIterationElements, projectFields } from '../../shared/context.ts'
 
@@ -25,7 +25,7 @@ function compactHandoff({ changes, constraints, files, verification }: Handoff):
 }
 
 export function compatibleSession(parent: Run, directory: string, stage?: StageSnapshot) {
-  const source = sessionFrom(parent)
+  const source = continuationSession(parent)
   const engine = stage?.engine
   if (parent.project.directory !== directory || !source || !engine || stage.kind !== 'agent') return undefined
   return sameSessionEngine(source.engine, engine) ? source : undefined
@@ -37,6 +37,23 @@ export function sameSessionEngine(previous: Executor, engine: Executor) {
 }
 
 export function handoffText(parent: Run) {
+  if (parent.status === 'interrupted') {
+    const stage = parent.stages[parent.stageIndex]
+    const attempt = parent.attempts[parent.stageIndex]?.at(-1)
+    const latestOutput = attempt?.handoff?.changes || splitHandoff(attempt?.output ?? '').text
+    const files = attempt?.fileChanges
+    const test = attempt?.test
+    return [
+      `原任务：${excerpt(parent.title, 150)}`,
+      `原目标：${excerpt(parent.goal || parent.title, 600)}`,
+      `中断阶段：${stage?.name ?? '任务执行'}。请先检查当前工作区，再继续未完成的工作。`,
+      latestOutput && `已保存的输出：${excerpt(latestOutput, 650)}`,
+      files && files.coverage !== 'unavailable'
+        ? `已记录文件改动：${files.total} 项。${excerpt(files.files.slice(0, 8).map(file => file.path).join('、'), 380)}`
+        : '该阶段的文件改动尚未核对。',
+      test ? `已记录测试退出码：${test.code ?? '未知'}` : '该阶段没有测试结果。',
+    ].filter(Boolean).join('\n')
+  }
   const previous = sessionFrom(parent)?.attempt ?? parent.attempts.flat().findLast(item => item.status === 'succeeded' && item.output)
   const output = splitHandoff(previous?.output ?? '')
   const summary: Handoff = previous?.handoff ?? (output.handoff && compactHandoff(output.handoff)) ?? {

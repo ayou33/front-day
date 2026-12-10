@@ -7,7 +7,7 @@ import { isAbsolute, relative } from 'node:path'
 import { z } from 'zod'
 import { isApiExecutor, statusLabels } from '../../shared/contracts.ts'
 import type { Config, ConfigKind } from '../../shared/contracts.ts'
-import { accountWriteSchema, agentGuideWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, planDatePatchSchema, planDateSchema, planDatesSchema, planReportSchema, projectActionSchema, runFollowupSchema, runTitleSchema } from '../../shared/schemas.ts'
+import { accountWriteSchema, agentGuideWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, launchCheckSchema, planDatePatchSchema, planDateSchema, planDatesSchema, planReportSchema, projectActionSchema, runFollowupSchema, runTitleSchema } from '../../shared/schemas.ts'
 import { localPlanDate, pastPlanDateError } from '../../shared/plans.ts'
 import { approvalModes } from '../../shared/engines.ts'
 import { modelApiId } from '../../shared/prompt-optimizer.ts'
@@ -428,6 +428,10 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       }
     }
     if (req.method === 'GET' && !id) return send(res, workflow.store.summaries())
+    if (req.method === 'POST' && id === 'launch-check' && !action) {
+      return send(res, await workflow.checkNewLaunch({ ...launchCheckSchema.parse(await json(req)), brief: '' }))
+    }
+    if (req.method === 'POST' && id && action === 'launch-check' && !requestId) return send(res, await workflow.checkSavedLaunch(id))
     if (req.method === 'POST' && !id) return send(res, publicRun(await workflow.dispatch(dispatchSchema.parse(await json(req, taskRequestLimit)))), 201)
     if (id && action === 'images' && requestId && parts.length === 5 && req.method === 'GET') {
       workflow.requireUnarchivedRun(id)

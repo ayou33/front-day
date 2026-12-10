@@ -1,6 +1,7 @@
-import { ArrowRight, FileDiff, FlaskConical } from 'lucide-react'
-import type { Run, TestResult } from '../../shared/contracts.ts'
-import { fileBreakdown, runEvidence } from './run-summary.ts'
+import { ArrowRight, CircleCheck, FileDiff, FlaskConical } from 'lucide-react'
+import type { Acceptance, Run, TestResult } from '../../shared/contracts.ts'
+import { splitHandoff } from '../../shared/continuations.ts'
+import { fileBreakdown, fileCheckIssue, runEvidence } from './run-summary.ts'
 import type { StageAttempt, StageEvidence } from './run-summary.ts'
 
 const coverageLabels = {
@@ -37,13 +38,13 @@ function FileSummaryCard({ run, rows, onInspect }: { run: Run; rows: StageEviden
             </button>
           </li>
         })}</ul>
-        {!!unavailable.length && <p className="run-evidence-meta">{unavailable.map(row => row.stage.name).join('、')}超出核对范围</p>}
+        {unavailable.map(row => <p key={row.index} className="run-evidence-meta">{row.stage.name} · {fileCheckIssue(row.attempt.fileChanges?.issue) ?? '未能核对'}</p>)}
       </article>
     }
     if (unavailable.length) {
       return <article className="run-evidence-card">
         <header><h4><FileDiff size={15} />文件变更</h4><span className="run-evidence-value is-warn">未核对</span></header>
-        <p className="run-evidence-detail">{unavailable.length === rows.length ? '工作目录超出核对范围，或部分文件无法读取。' : '部分阶段的工作目录超出核对范围，无法确认全部改动。'}</p>
+        {unavailable.map(row => <p key={row.index} className="run-evidence-detail">{row.stage.name} · {fileCheckIssue(row.attempt.fileChanges?.issue) ?? '工作目录未能核对'}</p>)}
       </article>
     }
     if (rows.some(row => row.files.state === 'empty')) {
@@ -98,7 +99,7 @@ function FileSummaryCard({ run, rows, onInspect }: { run: Run; rows: StageEviden
 
   return <article className="run-evidence-card">
     <header><h4><FileDiff size={15} />文件变更</h4><span className="run-evidence-value is-warn">未核对</span></header>
-    <p className="run-evidence-detail">工作目录超出核对范围，或部分文件无法读取。</p>
+    <p className="run-evidence-detail">{fileCheckIssue(row.attempt.fileChanges?.issue) ?? '工作目录超出核对范围，或部分文件无法读取。'}</p>
     {run.templateName && <p className="run-evidence-meta">{row.stage.name}</p>}
   </article>
 }
@@ -142,14 +143,51 @@ function TestSummaryCard({ run, rows, onInspect }: { run: Run; rows: StageEviden
   </article>
 }
 
-export function RunOverview({ run, onInspect }: {
-  run: Run; onInspect: (stage: number, tab: 'files' | 'test') => void
-}) {
+type Inspect = (stage: number, tab: 'files' | 'test' | 'timeline') => void
+const acceptanceLabels: Record<Acceptance['status'], { label: string; tone: string }> = {
+  passed: { label: '通过', tone: 'is-ok' },
+  failed: { label: '未通过', tone: 'is-fail' },
+  blocked: { label: '受阻', tone: 'is-fail' },
+  unchecked: { label: '需人工核对', tone: 'is-warn' },
+}
+
+function DeliverySummary({ run, rows, onInspect }: { run: Run; rows: StageEvidence[]; onInspect: Inspect }) {
+  const latestOutput = rows.findLast(row => row.attempt.output?.trim())
+  const output = latestOutput?.attempt.handoff?.changes || splitHandoff(latestOutput?.attempt.output ?? '').text
+  return <article className="run-evidence-card">
+    <header><h4><CircleCheck size={15} />交付与验收</h4></header>
+    {latestOutput && output && <div>
+      <p className="run-evidence-detail delivery-summary-output">{output.length > 480 ? `${output.slice(0, 480).trimEnd()}…` : output}</p>
+      <button type="button" className="run-evidence-action" onClick={() => onInspect(latestOutput.index, 'timeline')}>查看执行输出<ArrowRight size={13} /></button>
+    </div>}
+    <ul className="run-evidence-list delivery-acceptance-list">
+      {run.stages.map((stage, index) => {
+        const attempt = run.attempts[index]?.at(-1)
+        const acceptance = attempt?.acceptance
+        const configured = stage.kind === 'test' || stage.acceptance === 'test' ? '测试命令' : stage.acceptance === 'changes' ? '文件改动' : '人工验收'
+        const label = acceptance ? acceptanceLabels[acceptance.status] : undefined
+        return <li key={index}>
+          <div className="delivery-acceptance-heading">
+            <strong>{run.templateName ? `${stage.name} · ${configured}` : configured}</strong>
+            <span className={label?.tone}>{label?.label ?? (!attempt ? '尚未执行' : attempt.status === 'running' ? '执行中' : '待核对')}</span>
+          </div>
+          <p className="run-evidence-meta">{fileCheckIssue(attempt?.fileChanges?.issue) && stage.acceptance === 'changes' && acceptance?.status === 'unchecked'
+            ? fileCheckIssue(attempt?.fileChanges?.issue) : acceptance?.message ?? attempt?.error ?? (attempt && attempt.status !== 'running' ? '没有记录验收结论。' : '')}</p>
+          {(attempt?.test || attempt?.fileChanges || acceptance?.files?.length) ? <button type="button" className="run-evidence-action"
+            onClick={() => onInspect(index, attempt?.test && configured === '测试命令' ? 'test' : 'files')}>查看验收证据<ArrowRight size={13} /></button> : null}
+        </li>
+      })}
+    </ul>
+  </article>
+}
+
+export function RunOverview({ run, onInspect }: { run: Run; onInspect: Inspect }) {
   const rows = runEvidence(run)
   return <section className="run-overview" aria-label="变更与验证">
     <div className="run-overview-section-head">
       <h3>变更与验证</h3>
     </div>
+    <DeliverySummary run={run} rows={rows} onInspect={onInspect} />
     <div className="run-evidence-summary">
       <FileSummaryCard run={run} rows={rows} onInspect={onInspect} />
       <TestSummaryCard run={run} rows={rows} onInspect={onInspect} />

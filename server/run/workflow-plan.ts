@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { canEditTask } from '../../shared/contracts.ts'
 import type { ContextDifference, ContextSnapshot, Dispatch, Engine, Project, Run, Stage, StageSnapshot, Template } from '../../shared/contracts.ts'
 import { taskElements, taskTypeLabel } from '../../shared/context.ts'
-import { sessionFrom } from '../../shared/continuations.ts'
+import { continuationSession } from '../../shared/continuations.ts'
 import type { Preferences } from '../../shared/preferences.ts'
 import { checkEngine } from '../executors/local/connections.ts'
 import { HttpError } from '../errors.ts'
@@ -60,13 +60,15 @@ export async function planRun(store: Store, preferences: Preferences, input: Dis
   const catalog = store.catalog()
   const resources = taskElements(catalog.resources, project.id, input.iterationId ?? undefined)
   const taskType = input.taskType ?? preferences.defaultTaskType
-  const previousExecutor = parent && (sessionFrom(parent)?.engine ?? parent.stages[parent.stageIndex]?.engine)
+  const previousExecutor = parent && (continuationSession(parent)?.engine ?? parent.stages[parent.stageIndex]?.engine)
   const reuseMode = input.continuation?.mode === 'resume' || input.continuation?.mode === 'fork'
   const configured = store.getExecutor(input.engineId || previousExecutor?.id || preferences.defaultEngineId)
   const defaultMode = taskType === 'requirements' || taskType === 'feasibility' ? 'ask' : ''
+  const resumeMode = parent?.status === 'interrupted' && parent.stages[parent.stageIndex]?.kind === 'test'
+    ? 'ask' : (reuseMode || parent?.status === 'interrupted') ? previousExecutor?.mode : undefined
   const directStage: Stage = {
     name: taskType ? taskTypeLabel(taskType) : '任务执行', kind: 'agent', prompt: '', engineId: '',
-    mode: input.continuation?.write ? 'agent' : reuseMode && previousExecutor ? previousExecutor.mode : defaultMode,
+    mode: input.continuation?.write ? 'agent' : resumeMode ?? defaultMode,
     resourceIds: [], allResources: true,
     advance: 'auto', testCommand: null, analyzeTest: false, acceptance: input.acceptance,
   }

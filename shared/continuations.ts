@@ -25,6 +25,19 @@ export function sessionFrom(run: Run) {
   }
 }
 
+export function interruptedSession(run: Run) {
+  if (run.status !== 'interrupted') return
+  const index = run.stageIndex
+  const stage = run.stages[index]
+  const attempt = run.attempts[index]?.at(-1)
+  if (stage?.kind === 'agent' && stage.engine && attempt?.sessionId
+    && (attempt.status === 'interrupted' || attempt.status === 'succeeded')) return { index, stage, engine: stage.engine, attempt }
+}
+
+export function continuationSession(run: Run) {
+  return run.status === 'interrupted' ? interruptedSession(run) : sessionFrom(run)
+}
+
 export type Handoff = { changes: string; constraints: string; files: string; verification: string }
 export type ContextStamp = { id: string; label: string; digest: string }
 

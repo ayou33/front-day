@@ -56,7 +56,11 @@ export type FileChangePreview = {
   truncated: boolean
   comparisonLimited?: boolean
 }
-export type AttemptFileChanges = { files: FileChange[]; total: number; coverage: 'workspace' | 'api' | 'unavailable' }
+export type FileCheckReason = 'file-limit' | 'size-limit' | 'depth-limit' | 'timeout' | 'read-failed'
+export type AttemptFileChanges = {
+  files: FileChange[]; total: number; coverage: 'workspace' | 'api' | 'unavailable'
+  issue?: { phase: 'before' | 'after'; reason: FileCheckReason }
+}
 export type ApiMetrics = { rounds: number; elapsedMs: number; inputTokens?: number; outputTokens?: number; totalTokens?: number; measuredRounds: number }
 export type TestResult = { code: number | null; signal: string | null; ms: number; error?: string }
 export type Attempt = {
@@ -86,6 +90,21 @@ export type ContextDifference = {
   unavailable?: string
 }
 export type SessionWait = { requestId: string; deadlineAt: number }
+export type RunRecovery = {
+  status: RunStatus
+  followups: QueuedRunFollowup[]
+  unconfirmed: QueuedRunFollowup[]
+}
+export type LaunchCheckResult = {
+  directory: string
+  stages: {
+    name: string; executor?: string; mode?: Executor['mode']; approval?: ApprovalMode; acceptance: string; test?: string
+    apiScope?: { automatic: number; onDemand: number; excluded: number }
+  }[]
+  checked: string[]
+  skipped: number
+  warnings: string[]
+}
 export type Run = {
   goalImages?: InlineImage[]
   id: string; title: string; brief: string; goal?: string; taskType?: string; details?: Dispatch['details']; project: Project; templateName: string; templateId?: string
@@ -97,6 +116,8 @@ export type Run = {
   continuation?: NonNullable<Dispatch['continuation']> & { parentTitle: string }
   status: RunStatus; stageIndex: number; attempts: Attempt[][]; pending: Interaction[]
   queuedFollowups?: QueuedRunFollowup[]
+  sendingFollowup?: QueuedRunFollowup
+  recovery?: RunRecovery
   started?: boolean
   promptTemplates?: PromptTemplateSnapshot
   nextPromptTrial?: PromptTemplateSnapshot
@@ -169,7 +190,7 @@ export const statusLabels: Record<RunStatus, string> = {
   stopped: '已停止', interrupted: '已中断',
 }
 
-export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs' | 'continuation' | 'sessionWait' | 'queuedFollowups'> & {
+export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs' | 'continuation' | 'sessionWait' | 'queuedFollowups' | 'recovery'> & {
   error?: string | null; archivedAt?: string | null; context?: ContextSnapshot & Pick<Run, 'savedContext'>
   task?: Pick<Run, 'title' | 'hasCustomTitle' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded' | 'extraResourceIds' | 'workspaceDirectory' | 'dueDate'>
 }

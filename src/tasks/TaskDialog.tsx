@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Folder, Sparkles, TriangleAlert } from 'lucide-react'
 import { explicitTaskTitle, projectFields, taskElements, taskFields, taskTypeDefinition } from '../../shared/context.ts'
-import { continuationLabels, sessionFrom } from '../../shared/continuations.ts'
+import { continuationLabels, continuationSession } from '../../shared/continuations.ts'
 import type { SessionContextUsage } from '../../shared/continuations.ts'
 import { isApiExecutor } from '../../shared/contracts.ts'
 import type { Catalog, Dispatch, Iteration, Project, Run } from '../../shared/contracts.ts'
@@ -11,6 +11,7 @@ import { maxOptimizationInput } from '../../shared/prompt-optimizer.ts'
 import { read, request } from '../api.ts'
 import { DeliveryShortcuts } from '../plans/DeliveryShortcuts.tsx'
 import { ContextScope } from './ContextScope.tsx'
+import { LaunchCheck } from './LaunchCheck.tsx'
 import { RichTextInput } from '../rich-text/RichTextInput.tsx'
 import { taskGoalPayload, taskGoalValue } from './task-goal.ts'
 import { ApprovalOptions, Check, Dialog, DisclosureSummary, EditForm, ErrorLine, ExecutorOptions, Field, hasExecutor, message, TaskTypeOptions } from '../components/ui.tsx'
@@ -19,16 +20,17 @@ export function ContinueTaskDialog({ parent, close, onStart }: { parent: Run; cl
   const [goal, setGoal] = useState(() => taskGoalValue())
   const [write, setWrite] = useState(false)
   const [requestIds] = useState(() => ({ resume: crypto.randomUUID(), handoff: crypto.randomUUID(), write: crypto.randomUUID() }))
-  const source = sessionFrom(parent)
+  const recovering = parent.status === 'interrupted'
+  const source = continuationSession(parent)
   const sourceEngine = source?.engine ?? parent.stages[parent.stageIndex]?.engine
-  const readOnly = !!sourceEngine && sourceEngine.mode !== 'agent'
-  const canResume = !write && parent.status === 'succeeded' && !!source && !isApiExecutor(source.engine)
+  const readOnly = (recovering && parent.stages[parent.stageIndex]?.kind === 'test') || (!!sourceEngine && sourceEngine.mode !== 'agent')
+  const canResume = !write && !!source && !isApiExecutor(source.engine)
   const empty = !goal.text.trim() && !goal.images.length
 
   async function start(mode: 'resume' | 'handoff') {
     onStart(await request<Run>('/runs', 'POST', {
       requestId: requestIds[write ? 'write' : mode], projectId: parent.project.id, iterationId: parent.iteration?.id, ...await taskGoalPayload(goal), brief: '',
-      taskType: parent.taskType ?? '', approvalMode: parent.approvalMode, continuation: { parentId: parent.id, mode, write: write || undefined },
+      taskType: parent.taskType ?? '', approvalMode: recovering ? 'manual' : parent.approvalMode, continuation: { parentId: parent.id, mode, write: write || undefined },
     } satisfies Dispatch))
   }
 
@@ -36,14 +38,24 @@ export function ContinueTaskDialog({ parent, close, onStart }: { parent: Run; cl
     ? 'Ctrl+Enter 继续当前会话 · Ctrl+Shift+Enter 使用交接开启新会话 · Esc 取消'
     : 'Ctrl+Shift+Enter 使用交接开启新会话 · Esc 取消'
 
-  return <Dialog title="继续修改" note={shortcutHint} onClose={close}>
+  return <Dialog title={recovering ? '恢复中断任务' : '继续修改'} note={shortcutHint} onClose={close}>
     <EditForm onClose={close} submitLabel={write ? '开启写入会话' : continuationLabels[canResume ? 'resume' : 'handoff']} submitDisabled={empty}
       shortcuts={write ? {} : canResume ? { submit: 'Control+Enter', save: 'Control+Shift+Enter' } : { submit: 'Control+Shift+Enter' }}
       onSubmit={() => start(canResume ? 'resume' : 'handoff')}
       onSave={canResume ? () => start('handoff') : undefined} saveLabel={continuationLabels.handoff} saveDisabled={empty}>
       <RichTextInput autoFocus label="任务目标" value={goal} placeholder="说明这次要修改什么" onChange={setGoal} />
+      {recovering && <p className="caption">先核对工作区已有改动，再填写接下来要做什么。本次恢复使用手动授权。</p>}
+      {recovering && !!parent.recovery?.followups.length && <details className="optional-fields">
+        <DisclosureSummary>未发送的补充消息</DisclosureSummary>
+        <div className="optional-body">{parent.recovery.followups.map(item => <div key={item.id} className="recovery-draft">
+          <p>{item.text}</p>
+          <button type="button" className="button compact" onClick={() => setGoal(value => ({
+            ...value, text: [value.text, item.text].filter(Boolean).join('\n\n'),
+          }))}>加入任务目标</button>
+        </div>)}</div>
+      </details>}
       {readOnly && <Check checked={write} onChange={setWrite} detail="使用已保存的只读产出，在新会话中按本次目标写入工作区。">允许写入工作区</Check>}
-      {canResume && <SessionContext key={parent.id} runId={parent.id} />}
+      {canResume && !recovering && <SessionContext key={parent.id} runId={parent.id} />}
       {!write && !canResume && <p className="caption">将使用交接摘要和最新项目资料开启新会话。</p>}
     </EditForm>
   </Dialog>
@@ -122,6 +134,10 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
   const contextNote = hasProjectNotes || iteration?.description || hasGuide || elements
     ? `自动使用${scope}上下文。${form.templateId ? '要素由模板各阶段选择。' : `已关联 ${elements} 个要素。`}`
     : 'Agent 会从工作目录探索相关背景。'
+  const launchInput = { requestId: form.requestId, projectId: form.projectId, iterationId: form.iterationId, workspaceDirectory,
+    engineId: form.engineId, templateId: form.templateId, taskType: type === 'custom' ? customType : type,
+    approvalMode: form.approvalMode, acceptance: form.acceptance, apiFiles: form.apiFiles, apiExcluded: form.apiExcluded,
+    extraResourceIds: form.extraResourceIds }
 
   async function optimize() {
     const original = goal.text
@@ -213,6 +229,7 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
         <ContextScope project={project} iteration={iteration} resources={resources} stages={stages} task={form}
         edit={value => setForm(current => ({ ...current, ...value }))} />}
       <p className="caption">{contextNote}</p>
+      {!run && <LaunchCheck key={JSON.stringify(launchInput)} path="/runs/launch-check" input={launchInput} />}
     </EditForm>
   </Dialog>
 }

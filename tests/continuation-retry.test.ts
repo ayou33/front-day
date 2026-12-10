@@ -86,6 +86,43 @@ test('显式续接失败后可在同一任务中用交接摘要开启新会话',
   assert.match(String(recovered?.text), /^session\/load · [\d.]+ 秒 · 历史回放 1 条更新 · 最后一条在第 [\d.]+ 秒$/)
 })
 
+test('运行中退出后保留排队消息，可在新工作流中显式续接中断会话', { timeout: 15_000 }, async t => {
+  const h = await harness()
+  const store = new Store(':memory:')
+  const workflow = new Workflow(store, () => defaultPreferences, () => '')
+  const recoveredWorkflow = new Workflow(store, () => defaultPreferences, () => '')
+  t.after(async () => {
+    await workflow.close()
+    await recoveredWorkflow.close()
+    store.close()
+    await h.cleanup()
+  })
+  const project = store.saveConfig('projects', { name: '恢复任务', directory: h.project, description: '', testCommand: null })
+  const engine = store.saveConfig('engines', { name: 'Cursor', provider: 'cursor', executable: h.wrappers.cursor, model: '', mode: 'agent' })
+  const source = await workflow.dispatch({ requestId: randomUUID(), projectId: project.id, engineId: engine.id, brief: '', goal: 'HOLD_FOR_CANCEL' })
+  const deadline = Date.now() + 5000
+  while (!store.history(source.id, 0).some(event => event.kind === 'turn' && event.name === 'started') && Date.now() < deadline) await delay(20)
+  await workflow.followup(source.id, '待发送的补充', undefined, 'next')
+  await workflow.close()
+
+  recoveredWorkflow.recover()
+  const interrupted = recoveredWorkflow.requireRun(source.id)
+  assert.equal(interrupted.status, 'interrupted')
+  assert.equal(interrupted.recovery?.status, 'running')
+  assert.deepEqual(interrupted.recovery?.followups.map(item => item.text), ['待发送的补充'])
+  const priorSession = interrupted.attempts[0][0].sessionId
+  assert.ok(priorSession)
+
+  const next = await recoveredWorkflow.dispatch({ requestId: randomUUID(), projectId: project.id, brief: '', goal: '核对现场后接着做',
+    approvalMode: 'manual', continuation: { parentId: interrupted.id, mode: 'resume' } })
+  await recoveredWorkflow.waitForCleanup()
+  const resumed = recoveredWorkflow.requireRun(next.id)
+  assert.equal(resumed.status, 'succeeded', resumed.error)
+  assert.equal(resumed.attempts[0][0].sessionId, priorSession)
+  assert.equal(resumed.attempts[0][0].contextMode, 'resume')
+  assert.doesNotMatch(JSON.stringify(store.history(next.id, 0)), /待发送的补充/)
+})
+
 test('本机会话重置后按新截止时间超时，并记录回放进度', { timeout: 15_000 }, async t => {
   const h = await harness()
   const store = new Store(':memory:')

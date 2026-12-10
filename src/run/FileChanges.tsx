@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react'
 import type { Attempt, FileChangePreview } from '../../shared/contracts.ts'
 import { read } from '../api.ts'
 import { Empty, ErrorLine } from '../components/ui.tsx'
-import { fileBreakdown } from './run-summary.ts'
+import { fileBreakdown, fileCheckIssue } from './run-summary.ts'
 
 const labels = { added: '新增', modified: '修改', deleted: '删除', unknown: '有变更' }
 const knownKinds = ['added', 'modified', 'deleted'] as const
@@ -51,7 +51,7 @@ export function FileChanges({ attempt, runId, stage }: { attempt: Attempt; runId
       return <Empty icon={FileDiff} title="本次尝试暂无文件变更" />
     }
     if (changes?.coverage === 'unavailable') {
-      return <Empty icon={FileDiff} title="未能核对工作区">工作目录可能超出扫描范围，或部分文件无法读取。</Empty>
+      return <Empty icon={FileDiff} title="未能核对工作区">{fileCheckIssue(changes.issue) ?? '工作目录可能超出扫描范围，或部分文件无法读取。'}</Empty>
     }
     return <Empty icon={FileDiff} title={attempt.status === 'running' ? '执行结束后记录文件变更' : '本次尝试暂无文件变更记录'} />
   }

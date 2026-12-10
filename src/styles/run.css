@@ -319,6 +319,90 @@
 .run-overview-section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .run-overview h3 { margin: 0; font-size: 14px; letter-spacing: -.005em; }
 .run-evidence-summary { display: grid; gap: var(--run-content-gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.run-recovery-card {
+  flex: none;
+  min-width: 0;
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.run-recovery-header { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: start; gap: 4px 10px; }
+.run-recovery-icon {
+  display: grid;
+  place-items: center;
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  height: 30px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-radius: var(--radius-sm);
+}
+.run-recovery-heading, .run-recovery-context, .run-recovery-evidence { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
+.run-recovery-heading { grid-column: 2; grid-row: 1; align-self: center; min-width: 0; }
+.run-recovery-context { grid-column: 2; grid-row: 2; min-width: 0; }
+.run-recovery-heading h3 { margin: 0; font-size: 14px; line-height: 1.5; }
+.run-recovery-heading p, .run-recovery-context p { margin: 0; color: var(--ink-3); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.run-recovery-evidence { color: var(--muted); font-size: 12px; }
+.run-recovery-evidence button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 0 4px;
+  color: var(--brand-ink);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+.run-recovery-evidence button:hover { background: var(--surface-2); }
+.run-recovery-resume { grid-column: 3; grid-row: 1 / span 2; align-self: center; white-space: nowrap; }
+.run-recovery-messages { margin-top: 7px; padding: 4px 0 0 40px; border-top: 1px solid var(--line-soft); }
+.run-recovery-messages summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  min-height: 24px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.run-recovery-messages .disclosure-chevron { flex: none; margin: 0; }
+.run-recovery-messages summary:hover { color: var(--brand-ink); }
+.run-recovery-message-body {
+  display: grid;
+  gap: 6px;
+  max-height: min(220px, 30vh);
+  margin-top: 4px;
+  padding: 6px 10px;
+  overflow: auto;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+.recovery-draft p, .delivery-summary-output { white-space: pre-wrap; overflow-wrap: anywhere; }
+.recovery-draft + .recovery-draft { margin-top: 8px; }
+.run-recovery-message-body .recovery-draft { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; }
+.run-recovery-message-body p { margin: 0; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.run-recovery-message-body .recovery-draft p { flex: 1 1 220px; min-width: 0; padding-block: 4px; }
+.run-recovery-message-body textarea { width: 100%; }
+.run-recovery-message-body .recovery-draft + .recovery-draft { margin-top: 0; padding-top: 6px; border-top: 1px solid var(--line-soft); }
+@media (max-width: 560px) {
+  .run-recovery-header { grid-template-columns: 28px minmax(0, 1fr) auto; }
+  .run-recovery-icon, .run-recovery-resume { grid-row: 1; align-self: center; }
+  .run-recovery-heading { display: contents; }
+  .run-recovery-heading h3 { grid-column: 2; grid-row: 1; align-self: center; }
+  .run-recovery-heading p { grid-column: 2 / -1; grid-row: 2; }
+  .run-recovery-context { grid-column: 2 / -1; grid-row: 3; }
+  .run-recovery-messages { padding-left: 0; }
+}
+.delivery-acceptance-list li { padding-block: 6px; }
+.delivery-acceptance-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.launch-check-result ul { padding-inline-start: 20px; }
+.launch-check-result p { margin-block: 4px; }
 .run-evidence-card {
   display: grid;
   align-content: start;

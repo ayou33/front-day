@@ -336,6 +336,12 @@ export class Store {
       ORDER BY runs.created_at ASC, runs.rowid ASC`).all().map(parse<Run>)
   }
 
+  unfinishedRuns(): Run[] {
+    return this.db.prepare(`SELECT runs.json FROM run_summaries AS summary JOIN runs ON runs.id = summary.id
+      WHERE summary.archived = 0 AND summary.status IN ('queued', 'running', 'waiting_input', 'waiting_approval', 'waiting_stage', 'stopping')
+      ORDER BY runs.created_at DESC, runs.rowid DESC`).all().map(parse<Run>)
+  }
+
   summaries(): RunSummary[] {
     return this.db.prepare('SELECT json FROM run_summaries ORDER BY created_at DESC, rowid DESC').all().map(parse<RunSummary>)
   }
@@ -635,6 +641,7 @@ export class Store {
     run.revision = (run.revision ?? 0) + 1
     const { status, stageIndex, attempts, pending, queuedFollowups, started, updatedAt, archivedAt, error, approvalMode, revision, durationMs, continuation, sessionWait } = run
     const state: RunState = { status, stageIndex, attempts, pending, queuedFollowups: queuedFollowups ?? [], started, updatedAt, archivedAt: archivedAt ?? null, error: error ?? null, approvalMode, revision, durationMs, continuation, sessionWait }
+    if (run.recovery) state.recovery = run.recovery
     if (contextChanged) {
       const { project, iteration, resources, stages, accounts, savedContext } = run
       state.context = { project, iteration, resources, stages, accounts, savedContext }

@@ -84,7 +84,7 @@ export const configSchemas = {
 
 export const accountWriteSchema = configSchemas.accounts.extend({ password: z.string().min(1).max(4000).optional() })
 
-export const dispatchSchema = z.object({
+const dispatchFields = z.object({
   requestId: z.uuid(), projectId: id, iterationId: id.nullish(), goal: notes.trim().min(1).optional(), title: name.optional(),
   workspaceDirectory: path.optional(),
   dueDate: planDateSchema.nullish(),
@@ -99,4 +99,7 @@ export const dispatchSchema = z.object({
     .refine(value => value.mode === 'fork' ? !!value.turn : !value.turn, { message: '请选择有效的分叉轮次' })
     .refine(value => !value.write || value.mode === 'handoff', { message: '切换为写入模式需要开启新会话' }).optional(),
   start: z.boolean().optional(),
-}).refine(input => input.goal || input.title || input.goalImages?.length, { message: '请输入任务目标' })
+})
+export const dispatchSchema = dispatchFields.refine(input => input.goal || input.title || input.goalImages?.length, { message: '请输入任务目标' })
+export const launchCheckSchema = dispatchFields.pick({ requestId: true, projectId: true, iterationId: true, workspaceDirectory: true,
+  taskType: true, templateId: true, engineId: true, approvalMode: true, apiFiles: true, apiExcluded: true, extraResourceIds: true, acceptance: true })

@@ -23,6 +23,8 @@ import { RunContext } from './RunContext.tsx'
 import type { PromptTemplateTrial } from '../../shared/prompt-templates.ts'
 import { ExtractExperience } from './RunExperiences.tsx'
 import { RunOverview } from './RunOverview.tsx'
+import { RunRecovery } from './RunRecovery.tsx'
+import { LaunchCheck } from '../tasks/LaunchCheck.tsx'
 import { ToolLogs } from './ToolLogs.tsx'
 import { Transcript } from './Transcript.tsx'
 import { continuationLabels, handoffRetrySource, splitHandoff } from '../../shared/continuations.ts'
@@ -225,7 +227,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const atBranchTip = !branch || branch.latestRunId === id
   const canContinue = !iterationArchived && !projectArchived && atBranchTip && (status === 'succeeded' || status === 'interrupted')
   const savedOutput = current?.output?.trim()
-  function inspect(index: number, selected: 'files' | 'test', attemptNumber: number | null = null) {
+  function inspect(index: number, selected: 'files' | 'test' | 'timeline', attemptNumber: number | null = null) {
     setStageOverride(index)
     setAttemptOverride(attemptNumber)
     setTab(selected)
@@ -292,10 +294,16 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   }
 
   function retryRun(mode?: 'handoff') {
+    if (status === 'interrupted' && !window.confirm('重试会重新执行当前阶段。请先核对工作区已有改动。确定重试？')) return
     setStageOverride(null)
     setAttemptOverride(null)
     setTab('timeline')
     void action('retry', { refreshResources, refreshPromptTemplates, mode })
+  }
+
+  function continueRun() {
+    setActionError('')
+    try { onContinue(run!) } catch (error) { setActionError(message(error)) }
   }
 
   return <div className={`run-detail${hasInteractions && !needsReply ? ' has-docked-interactions' : ''}`}>
@@ -319,10 +327,8 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
       </div>
       <div className="action-row">
         {saved && !iterationArchived && !projectArchived && <button className="button compact primary" disabled={busy} onClick={() => { setStageOverride(null); setAttemptOverride(null); setTab('timeline'); void action('start', { revision }) }}><Play size={15} />开始任务</button>}
-        {canContinue && <button className="button compact primary" type="button" disabled={busy} onClick={() => {
-          setActionError('')
-          try { onContinue(run) } catch (error) { setActionError(message(error)) }
-        }}><RotateCcw size={15} />继续修改</button>}
+        {canContinue && status !== 'interrupted' && <button className="button compact primary" type="button" disabled={busy}
+          onClick={() => continueRun()}><RotateCcw size={15} />继续修改</button>}
         {!atBranchTip && <a className="button compact" href={`#/runs/${encodeURIComponent(branch!.latestRunId)}`}>查看本分支最新任务</a>}
         {(run.started || run.attempts.some(attempts => attempts.length > 0)) && canArchiveTask(run)
           && catalog.projects.some(project => project.id === run.project.id && !project.archivedAt)
@@ -337,6 +343,9 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
       </div>
     </div>
     <ErrorLine text={titleError} />
+    {saved && !iterationArchived && !projectArchived && <LaunchCheck key={revision} path={`/runs/${id}/launch-check`} />}
+    {(status === 'interrupted' || !!run.recovery?.followups.length || !!run.recovery?.unconfirmed.length) &&
+      <RunRecovery run={run} busy={busy} onResume={canContinue && status === 'interrupted' ? () => continueRun() : undefined} onInspect={inspect} />}
     {projectArchived && !actionable && <section className="acceptance-note"><strong>项目已归档</strong><span>恢复项目后可继续执行任务。</span></section>}
     {iterationArchived && !projectArchived && !actionable && <section className="acceptance-note"><strong>迭代已归档</strong><span>恢复迭代后可继续执行任务。</span></section>}
     {stage.engine && isApiExecutor(stage.engine) && <details className="event-item api-usage"><summary>API 用量与执行限制</summary>

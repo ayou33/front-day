@@ -1,18 +1,21 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, utimes, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import type { Account, Engine, EngineHealth, Resource, Run, RunEvent, RunGroup } from '../shared/contracts.ts'
+import type { Account, Engine, EngineHealth, Resource, Run, RunEvent, RunGroup, RunState } from '../shared/contracts.ts'
+import { interruptedSession } from '../shared/continuations.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
 import { api } from '../server/http/api.ts'
 import type { ApiDeps } from '../server/http/api.ts'
 import { inspectEngine, localEngines } from '../server/executors/local/connections.ts'
 import { Workflow } from '../server/run/workflow.ts'
 import { sessionContextUsage } from '../server/run/session-context-usage.ts'
+import { compatibleSession, handoffText } from '../server/run/continuation-context.ts'
 import { defaultEngine } from '../server/run/workflow-plan.ts'
 import { changedWorkspaceFiles, workspaceContents } from '../server/run/file-acceptance.ts'
 import { resolveResourcePage } from '../server/resources/index.ts'
@@ -45,6 +48,73 @@ test('调度查询只加载未归档的排队任务，同时间戳保留入库�
   assert.equal(store.hasQueuedRuns(), true)
   for (const queued of store.queuedRuns()) store.saveRun({ ...queued, status: 'succeeded' })
   assert.equal(store.hasQueuedRuns(), false)
+})
+
+test('中断恢复保留排队补充与待确认发送，且只续接中断阶段的会话', t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const engine: Engine = { id: 'codex', name: 'Codex', provider: 'codex', model: '', mode: 'agent', executable: '' }
+  const stage = { name: '开发', kind: 'agent', engine, engineId: engine.id, mode: 'agent', prompt: '',
+    resourceIds: [], allResources: true, testCommand: null, analyzeTest: false, advance: 'auto' } as const
+  const drafts = [{ id: 'later', text: '下轮待发送' }]
+  const sending = { id: 'claimed', text: '已领取，送达情况未知' }
+  store.saveRun(run('in-progress', { status: 'waiting_approval', stageIndex: 1, goal: '实现任务目标',
+    stages: [{ ...stage, resourceIds: [] }, { ...stage, resourceIds: [] }],
+    attempts: [[{ number: 1, status: 'succeeded', startedAt: date, sessionId: 'older-session' }],
+      [{ number: 1, status: 'running', startedAt: date, sessionId: 'current-session',
+        fileChanges: { coverage: 'workspace', total: 1, files: [{ path: 'src/changed.ts', kind: 'modified' }] } }]],
+    queuedFollowups: drafts, sendingFollowup: sending, pending: [{ id: 'approval', type: 'approval', title: '授权', detail: '等待确认' }] }))
+  store.saveRun(run('already-saved', { status: 'saved', started: false }))
+
+  const workflow = new Workflow(store, () => defaultPreferences, () => '')
+  workflow.recover()
+  workflow.recover()
+  const recovered = workflow.requireRun('in-progress')
+  assert.equal(recovered.status, 'interrupted')
+  assert.equal(recovered.attempts[1][0].status, 'interrupted')
+  assert.deepEqual(recovered.recovery, { status: 'waiting_approval', followups: drafts, unconfirmed: [sending] })
+  assert.deepEqual(recovered.pending, [])
+  assert.equal(recovered.queuedFollowups, undefined)
+  assert.equal(recovered.sendingFollowup, undefined)
+  assert.equal(interruptedSession(recovered)?.attempt.sessionId, 'current-session')
+  assert.equal(compatibleSession(recovered, project.directory, recovered.stages[1])?.attempt.sessionId, 'current-session')
+  assert.equal(interruptedSession({ ...recovered, attempts: [recovered.attempts[0], []] }), undefined)
+  assert.match(handoffText(recovered), /src\/changed\.ts/)
+  assert.doesNotMatch(handoffText(recovered), /下轮待发送/)
+  const state = store.history(recovered.id, 0).findLast(event => event.kind === 'state')?.data as RunState
+  assert.deepEqual(state.recovery, recovered.recovery)
+  assert.equal(workflow.requireRun('already-saved').status, 'saved')
+})
+
+test('启动检查使用实际阶段配置和最新资料，且不会派发任务', async t => {
+  const h = await harness()
+  t.after(h.cleanup)
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  await writeFile(join(h.project, 'guide.md'), '# Agent 指引')
+  const configured = store.saveConfig('projects', { name: '启动检查', directory: h.project, description: '',
+    testCommand: { program: 'node', args: ['--test'] },
+    agentGuide: { path: 'guide.md', mode: 'with-elements', share: 'local' } })
+  const engine = store.saveConfig('engines', { name: 'Codex', provider: 'codex', executable: h.wrappers.codex, model: '', mode: 'agent' })
+  store.saveConfig('resources', { projectId: configured.id, name: '遗失的设计', category: '设计', kind: 'file',
+    value: 'missing.md', prompt: '', fetch: false, accountId: '' })
+  const workflow = new Workflow(store, () => defaultPreferences, () => '')
+  const input = { requestId: randomUUID(), projectId: configured.id, engineId: engine.id, brief: '', goal: '测试启动配置',
+    acceptance: 'test', approvalMode: 'auto-deny', start: false } as const
+  const report = await workflow.checkNewLaunch(input)
+  assert.equal(report.directory, h.project)
+  assert.equal(report.stages[0].executor, 'Codex')
+  assert.equal(report.stages[0].approval, 'auto-deny')
+  assert.match(report.stages[0].test ?? '', /--test/)
+  assert.deepEqual(report.checked, ['项目 Agent 指引'])
+  assert.match(report.warnings.join(), /遗失的设计/)
+  assert.deepEqual(store.listRuns(), [])
+
+  const saved = await workflow.dispatch(input)
+  await rm(join(h.project, 'guide.md'))
+  assert.match((await workflow.checkSavedLaunch(saved.id)).warnings.join(), /项目 Agent 指引/)
+  assert.equal(workflow.requireRun(saved.id).revision, saved.revision)
+  assert.equal(workflow.requireRun(saved.id).status, 'saved')
 })
 
 test('最近任务接口返回同范围内最新一轮，保留历史归并、排序与分支数', async t => {
@@ -288,13 +358,55 @@ test('并发文件核对保留内容摘要和新建、修改、删除证据', as
   for (let i = 0; i < 12; i++) await writeFile(join(h.project, `file-${i}.txt`), `line ${i}`)
   const signal = new AbortController().signal
   const before = await workspaceContents(h.project, signal)
-  assert.equal(before?.size, 12)
+  assert.equal(before.files?.size, 12)
   await writeFile(join(h.project, 'file-0.txt'), 'updated')
   await rm(join(h.project, 'file-1.txt'))
   await writeFile(join(h.project, 'new.txt'), 'new')
   const after = await workspaceContents(h.project, signal)
-  assert.deepEqual(changedWorkspaceFiles(before!, after!), [
+  assert.ok(before.files && after.files)
+  assert.deepEqual(changedWorkspaceFiles(before.files, after.files), [
     { path: 'file-0.txt', kind: 'modified' }, { path: 'file-1.txt', kind: 'deleted' }, { path: 'new.txt', kind: 'added' },
+  ])
+  assert.deepEqual(await workspaceContents(join(h.project, 'missing'), signal), { reason: 'read-failed' })
+})
+
+test('Git 核对跳过忽略产物，保留已有改动并发现时间戳恢复后的同长度改写', async t => {
+  const h = await harness()
+  t.after(h.cleanup)
+  const git = (...args: string[]) => promisify(execFile)('git', args, { cwd: h.project, windowsHide: true })
+  await git('init', '-q')
+  await writeFile(join(h.project, '.gitignore'), 'generated/\n')
+  await mkdir(join(h.project, 'generated'))
+  await writeFile(join(h.project, 'generated', 'ignored.txt'), 'ignored')
+  await writeFile(join(h.project, 'tracked.txt'), 'index')
+  await git('add', '.gitignore', 'tracked.txt')
+  await writeFile(join(h.project, 'tracked.txt'), 'dirty')
+  await writeFile(join(h.project, 'untracked.txt'), 'untracked')
+  const child = join(h.project, 'nested')
+  await mkdir(child)
+  await promisify(execFile)('git', ['init', '-q'], { cwd: child, windowsHide: true })
+  await writeFile(join(child, 'nested.txt'), 'before')
+  const stamp = new Date('2026-01-01T00:00:00Z')
+  await utimes(join(h.project, 'tracked.txt'), stamp, stamp)
+  const signal = new AbortController().signal
+  const before = await workspaceContents(h.project, signal)
+  assert.ok(before.files)
+  assert.equal(before.scope, 'git')
+  assert.equal(before.files.get('tracked.txt')?.text, 'dirty')
+  assert.equal(before.files.has('generated/ignored.txt'), false)
+  assert.equal(before.files.get('nested/nested.txt')?.text, 'before')
+  await writeFile(join(h.project, 'tracked.txt'), 'other')
+  await utimes(join(h.project, 'tracked.txt'), stamp, stamp)
+  await rm(join(h.project, 'untracked.txt'))
+  await writeFile(join(h.project, 'new.txt'), 'new')
+  await writeFile(join(child, 'nested.txt'), 'after')
+  const after = await workspaceContents(h.project, signal, before)
+  assert.ok(after.files)
+  assert.deepEqual(changedWorkspaceFiles(before.files, after.files), [
+    { path: 'nested/nested.txt', kind: 'modified' },
+    { path: 'new.txt', kind: 'added' },
+    { path: 'tracked.txt', kind: 'modified' },
+    { path: 'untracked.txt', kind: 'deleted' },
   ])
 })
 

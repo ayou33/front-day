@@ -20,7 +20,7 @@ import { agentGuideEntries, buildPrompts, originalContext } from './prompt.ts'
 import type { ContextSource } from './prompt.ts'
 import { latestContext, requireRun } from './workflow-plan.ts'
 
-export function effectiveApiRun(store: Store, run: Run): Run {
+export function effectiveApiRun<T extends Pick<Run, 'project' | 'iteration' | 'resources' | 'apiExcluded' | 'apiFiles'>>(store: Store, run: T): T {
   const project = store.getConfig('projects', run.project.id)
   const iteration = run.iteration && store.getConfig('iterations', run.iteration.id)
   const resources = taskElements(store.listConfig('resources'), run.project.id, run.iteration?.id)

@@ -1,7 +1,7 @@
 import { isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import { engineCapabilities } from '../../shared/engines.ts'
 import type { Conversation, ConversationBranch, ConversationTurn, Run, StageSnapshot } from '../../shared/contracts.ts'
-import { sessionFrom, splitHandoff } from '../../shared/continuations.ts'
+import { continuationSession, splitHandoff } from '../../shared/continuations.ts'
 import { sameSessionEngine } from './continuation-context.ts'
 import { object, string } from '../rpc.ts'
 import type { Store } from '../storage/index.ts'
@@ -86,7 +86,7 @@ export function conversation(store: Store, id: string): Conversation | undefined
     if (existing) return branches.get(existing)!
     const parent = run.continuation && runs.get(run.continuation.parentId)
     const prior = parent && place(parent)
-    const sourceAttempt = parent && sessionFrom(parent)?.attempt
+    const sourceAttempt = parent && continuationSession(parent)?.attempt
     const attempt = run.attempts.flat().findLast(item => item.contextMode)
     const match = attempt?.contextMode === 'resume' && !!attempt.sessionId && attempt.sessionId === sourceAttempt?.sessionId
     const pending = !attempt && !terminalStatuses.has(run.status) && prior && ['resume', 'auto'].includes(run.continuation!.mode)
