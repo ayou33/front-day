@@ -7,13 +7,19 @@ import type { ModelApiConfig, ModelApiHealth } from '../../../shared/prompt-opti
 import { HttpError } from '../../errors.ts'
 import { readModelStream } from './stream.ts'
 import { apiTransports } from './transports/index.ts'
+import { anthropicHeaders } from './transports/messages.ts'
 import type { ModelTelemetry } from './types.ts'
 
+const optionalExecutionLimit = z.int().positive().optional()
 export const modelApiSettingsSchema = z.object({
   name: z.string().trim().min(1).max(150).optional(),
   purpose: z.enum(modelApiPurposes).optional(),
   model: z.string().trim().min(1, '请输入模型').max(150),
   apiKey: z.string().trim().min(1).max(1024).regex(/^[\x21-\x7e]+$/, 'API Key 格式无效').nullable().optional(),
+  executionLimits: z.strictObject({
+    rounds: optionalExecutionLimit, totalTokens: optionalExecutionLimit,
+    inputChars: optionalExecutionLimit, outputTokens: optionalExecutionLimit,
+  }).optional(),
 })
 export const modelApiProviderSchema = z.enum(promptOptimizerProviders)
 export const optimizerSettingsSchema = z.object({ enabled: z.boolean(), executorId: z.string().max(150) })
@@ -52,7 +58,25 @@ async function apiFailure(response: Response, label: string) {
   return new ModelApiError('service', `${label} 请求失败（HTTP ${status}），请检查模型配置或稍后重试`)
 }
 
-type ModelTextOptions = { signal?: AbortSignal; tokens?: number; send?: typeof fetch; probe?: boolean;
+export async function anthropicModelOutputLimit(config: ModelApiConfig, apiKey: string, signal: AbortSignal) {
+  const timeout = AbortSignal.timeout(15_000)
+  let response: Response
+  try {
+    response = await fetch(`https://api.anthropic.com/v1/models/${encodeURIComponent(config.model)}`, {
+      headers: anthropicHeaders(apiKey), redirect: 'error', signal: AbortSignal.any([signal, timeout]),
+    })
+  } catch {
+    signal.throwIfAborted()
+    throw new ModelApiError('network', timeout.aborted ? '查询 Anthropic 模型输出上限超时' : '无法查询 Anthropic 模型输出上限，请检查网络')
+  }
+  if (!response.ok) throw await apiFailure(response, 'Anthropic Claude')
+  const model = z.object({ max_tokens: z.int().positive() }).safeParse(await response.json().catch(() => null))
+  signal.throwIfAborted()
+  if (!model.success) throw new ModelApiError('model', 'Anthropic 未返回模型输出上限，请在「引擎与 API」中设置单轮输出上限')
+  return model.data.max_tokens
+}
+
+type ModelTextOptions = { signal?: AbortSignal; tokens?: number | null; send?: typeof fetch; probe?: boolean;
   images?: GoalImageContent[]
   onText?: (delta: string) => void; onUsage?: (usage: ModelTelemetry) => void }
 export type TextGenerator = (input: string, instructions: string) => Promise<string>
@@ -63,7 +87,7 @@ export async function generateModelText(config: ModelApiConfig, apiKey: string, 
   const { signal, tokens = 6000, send = fetch } = options
   const started = performance.now()
   const { onText, onUsage } = options
-  const request = transport.request({ config, apiKey, input, instructions, maxOutputTokens: tokens, images: options.images ?? [], stream: !!onText })
+  const request = transport.request({ config, apiKey, input, instructions, maxOutputTokens: tokens ?? undefined, images: options.images ?? [], stream: !!onText })
   const timeout = AbortSignal.timeout(options.probe ? 15_000 : signal ? 90_000 : 45_000)
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   let response: Response

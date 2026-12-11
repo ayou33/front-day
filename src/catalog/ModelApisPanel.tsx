@@ -1,11 +1,17 @@
 import { useState } from 'react'
 import { Activity, Braces, Pencil, Plus, Trash2 } from 'lucide-react'
 import { optimizerProviderOptions, promptOptimizerProviders } from '../../shared/prompt-optimizer.ts'
-import type { ModelApiHealth, ModelApiProfile, ModelApiPurpose, PromptOptimizerProvider } from '../../shared/prompt-optimizer.ts'
+import type { ModelApiExecutionLimits, ModelApiHealth, ModelApiProfile, ModelApiPurpose, PromptOptimizerProvider } from '../../shared/prompt-optimizer.ts'
 import { request } from '../api.ts'
 import { Check, Dialog, EditForm, Empty, Field, message } from '../components/ui.tsx'
 
 const purposes: Record<ModelApiPurpose, string> = { both: '执行与优化', execution: '仅任务执行', optimization: '仅提示词优化' }
+const executionLimitFields = [
+  ['rounds', '每次尝试的轮次上限'],
+  ['totalTokens', '每次尝试的累计 token 预算'],
+  ['inputChars', '单轮输入上限（字符）'],
+  ['outputTokens', '单轮输出上限（tokens）'],
+] as const
 const healthLabels: Record<ModelApiHealth['status'], string> = {
   ready: '模型已响应', key: '认证失败', model: '模型或权限异常', quota: '配额受限', network: '网络异常', service: '服务异常',
 }
@@ -75,12 +81,13 @@ function ModelApiEditor({ provider, profile, onProvider, close, refresh }: {
   const [model, setModel] = useState(profile?.model ?? options.models[0])
   const [name, setName] = useState(profile?.name ?? '')
   const [purpose, setPurpose] = useState<ModelApiPurpose>(profile?.purpose ?? 'both')
+  const [executionLimits, setExecutionLimits] = useState<ModelApiExecutionLimits>(profile?.executionLimits ?? {})
   const [custom, setCustom] = useState(!options.models.includes(model))
   const [key, setKey] = useState('')
   const [remove, setRemove] = useState(false)
   async function save() {
     await request(profile ? `/model-apis/${encodeURIComponent(profile.id)}` : '/model-apis', profile ? 'PUT' : 'POST',
-      { provider, model, name: name.trim() || undefined, purpose, apiKey: remove ? null : key.trim() || undefined })
+      { provider, model, name: name.trim() || undefined, purpose, executionLimits, apiKey: remove ? null : key.trim() || undefined })
     await refresh()
     close()
   }
@@ -107,5 +114,17 @@ function ModelApiEditor({ provider, profile, onProvider, close, refresh }: {
       <input type="password" autoComplete="new-password" maxLength={1024} value={key} disabled={remove} onChange={event => setKey(event.target.value)} />
     </Field>
     {profile?.hasApiKey && <Check checked={remove} onChange={setRemove}>移除已保存的 API Key</Check>}
+    <div role="group" aria-label="任务执行限制">
+      <p className="caption">任务执行限制 · 留空表示不限。</p>
+      <div className="form-columns">
+        {executionLimitFields.map(([field, label]) => <Field key={field} label={label}>
+          <input type="number" min={1} step={1} max={Number.MAX_SAFE_INTEGER} placeholder="不限" value={executionLimits[field] ?? ''}
+            onChange={event => {
+              const { value, valueAsNumber } = event.currentTarget
+              setExecutionLimits(previous => ({ ...previous, [field]: value === '' ? undefined : valueAsNumber }))
+            }} />
+        </Field>)}
+      </div>
+    </div>
   </EditForm>
 }

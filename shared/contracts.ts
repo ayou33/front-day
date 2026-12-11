@@ -5,7 +5,7 @@ import type { ApprovalMode } from './engines.ts'
 import type { InlineImage } from './goal-images.ts'
 import type { ReviewItem } from './task-review.ts'
 import type { ContextStamp, Handoff } from './continuations.ts'
-import type { ModelApiProfile, PromptOptimizerSettings } from './prompt-optimizer.ts'
+import type { ModelApiExecutionLimits, ModelApiProfile, PromptOptimizerSettings } from './prompt-optimizer.ts'
 
 export type ConfigKind = keyof typeof configSchemas
 export type Config<K extends ConfigKind> = z.infer<(typeof configSchemas)[K]>
@@ -75,7 +75,8 @@ export type AttemptFileChanges = {
   files: FileChange[]; total: number; coverage: 'workspace' | 'api' | 'unavailable'
   issue?: { phase: 'before' | 'after'; reason: FileCheckReason }
 }
-export type ApiMetrics = { rounds: number; elapsedMs: number; inputTokens?: number; outputTokens?: number; totalTokens?: number; measuredRounds: number }
+export type ApiMetrics = { rounds: number; elapsedMs: number; inputTokens?: number; outputTokens?: number; totalTokens?: number; measuredRounds: number
+  executionLimits?: ModelApiExecutionLimits }
 export type TestResult = { code: number | null; signal: string | null; ms: number; error?: string }
 export type Attempt = {
   promptContext?: import('./prompt-context.ts').PromptContextComparison

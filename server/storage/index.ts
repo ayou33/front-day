@@ -14,7 +14,7 @@ import type { PlanDates, PlanStatus } from '../../shared/plans.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { TaskNotification } from '../../shared/task-notifications.ts'
 import type { StorageCleanupKind } from '../../shared/storage-management.ts'
-import type { ModelApiConfig, ModelApiPurpose, PromptOptimizerSelection, PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
+import type { ModelApiProfileDraft, PromptOptimizerSelection, PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { HttpError } from '../errors.ts'
 import { AccountSecrets } from '../secrets.ts'
 import { taskNotices } from '../run/notice-state.ts'
@@ -314,7 +314,7 @@ export class Store {
 
   savePromptOptimizer(optimizer: PromptOptimizerSelection) { return this.modelApiSettings.savePromptOptimizer(optimizer) }
 
-  saveModelApi(config: ModelApiConfig & { name?: string; purpose?: ModelApiPurpose }, apiKey: string | null | undefined, id?: string) {
+  saveModelApi(config: ModelApiProfileDraft, apiKey: string | null | undefined, id?: string) {
     return this.modelApiSettings.saveModelApi(config, apiKey, id)
   }
 

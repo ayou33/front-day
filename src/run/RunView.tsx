@@ -3,7 +3,6 @@ import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, CircleCheck, 
 import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { Catalog, ContextDifference, Conversation, Run, RunRecord } from '../../shared/contracts.ts'
-import { apiTaskLimits } from '../../shared/prompt-optimizer.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { read, request, runAction } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
@@ -244,6 +243,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const status = run.status
   const stage = run.stages[stageIndex]
   const current = run.attempts[stageIndex]?.[attempt - 1]
+  const apiLimits = current?.apiMetrics?.executionLimits
   const saved = status === 'saved'
   const actionable = !terminalStatuses.has(status) && status !== 'stopping' && !saved
   const sessionWait = actionable ? run.sessionWait : null
@@ -407,12 +407,14 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     {iterationArchived && !projectArchived && !actionable && <section className="acceptance-note"><strong>迭代已归档</strong><span>恢复迭代后可继续执行任务。</span></section>}
     {stage.engine && isApiExecutor(stage.engine) && <details className="event-item api-usage"><summary>API 用量与执行限制</summary>
       <div className="scope-body">
-        {current?.apiMetrics && <p>已调用 {current.apiMetrics.rounds} / {apiTaskLimits.rounds} 轮 · 厂商请求累计 {current.apiMetrics.elapsedMs.toLocaleString()} ms
+        {current?.apiMetrics && <p>已调用 {current.apiMetrics.rounds}{apiLimits?.rounds !== undefined ? ` / ${apiLimits.rounds}` : ''} 轮 · 厂商请求累计 {current.apiMetrics.elapsedMs.toLocaleString()} ms
           {current.apiMetrics.inputTokens !== undefined && ` · 输入 ${current.apiMetrics.inputTokens.toLocaleString()} tokens`}
           {current.apiMetrics.outputTokens !== undefined && ` · 输出 ${current.apiMetrics.outputTokens.toLocaleString()} tokens`}
           {current.apiMetrics.totalTokens !== undefined && ` · 总计 ${current.apiMetrics.totalTokens.toLocaleString()} tokens`}</p>}
         {current?.apiMetrics && current.apiMetrics.measuredRounds < current.apiMetrics.rounds && <p className="caption">部分调用未收到厂商 token 统计。</p>}
-        <p className="caption">每阶段 {apiTaskLimits.rounds} 轮，上报用量预算 {apiTaskLimits.tokens.toLocaleString()} tokens，输入上限 {apiTaskLimits.inputChars.toLocaleString()} 字符。文件上限 2 MB，每次读取 16 KB，单次补丁 8 KB。</p>
+        {apiLimits ? <p className="caption">轮次上限 {apiLimits.rounds?.toLocaleString() ?? '不限'} · 累计 token 预算 {apiLimits.totalTokens?.toLocaleString() ?? '不限'} · 单轮输入上限 {apiLimits.inputChars === undefined ? '不限' : `${apiLimits.inputChars.toLocaleString()} 字符`} · 单轮输出上限 {apiLimits.outputTokens === undefined ? '由厂商和模型决定' : `${apiLimits.outputTokens.toLocaleString()} tokens`}</p>
+          : current?.apiMetrics && <p className="caption">这次尝试未记录 API 限制配置。</p>}
+        <p className="caption">文件上限 2 MB，每次读取 16 KB，整文件写入 40 KB，单次补丁 8 KB。</p>
       </div>
     </details>}
     {hasInteractions && <div className={`run-interactions${needsReply ? ' run-interactions--reply' : ''}`} aria-label="待处理的交互">

@@ -1,14 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ApiExecutor, Engine, Executor } from '../../shared/contracts.ts'
 import { defaultPromptOptimizer, modelApiId, modelApiName, optimizerProviderOptions, promptOptimizerProviders, supportsApiPurpose } from '../../shared/prompt-optimizer.ts'
-import type { ModelApiConfig, ModelApiProfile, ModelApiPurpose, PromptOptimizerProvider, PromptOptimizerSelection, PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
+import type { ModelApiProfile, ModelApiProfileDraft, PromptOptimizerProvider, PromptOptimizerSelection, PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { HttpError } from '../errors.ts'
 import type { AccountSecrets } from '../secrets.ts'
 
 const optimizerKey = 'prompt-optimizer'
 const executorSettingsKey = 'executor-settings-v1'
-type StoredProfiles = Partial<Record<PromptOptimizerProvider, { model: string; sealed?: string }>>
-type StoredApi = ModelApiConfig & { name?: string; purpose?: ModelApiPurpose; sealed?: string }
+type StoredApi = ModelApiProfileDraft & { sealed?: string }
+type StoredProfiles = Partial<Record<PromptOptimizerProvider, Omit<StoredApi, 'provider'>>>
 type StoredExecutors = { optimizer: PromptOptimizerSelection; profiles: StoredProfiles; custom?: Record<string, StoredApi> }
 type LegacyOptimizer = { enabled: boolean; provider: PromptOptimizerProvider } & ({ profiles: StoredProfiles } | { model: string; sealed?: string })
 
@@ -71,8 +71,8 @@ export class ModelApiSettings {
     if (!id.startsWith('api:')) return this.getEngine(id)
     const profile = this.modelApis().find(api => api.id === id && api.hasApiKey && supportsApiPurpose(api, purpose))
     if (!profile) return undefined
-    const { provider, model, name } = profile
-    return { id, provider, model, name, kind: 'api', mode: 'agent' } satisfies ApiExecutor
+    const { provider, model, name, executionLimits } = profile
+    return { id, provider, model, name, kind: 'api', mode: 'agent', ...(executionLimits && { executionLimits }) } satisfies ApiExecutor
   }
 
   promptOptimizer(): PromptOptimizerSettings {
@@ -89,7 +89,7 @@ export class ModelApiSettings {
     })
   }
 
-  saveModelApi(config: ModelApiConfig & { name?: string; purpose?: ModelApiPurpose }, apiKey: string | null | undefined, id = modelApiId(config.provider)) {
+  saveModelApi(config: ModelApiProfileDraft, apiKey: string | null | undefined, id = modelApiId(config.provider)) {
     return this.transaction(() => {
       const settings = this.storedExecutors()
       const previous = this.apiEntries(settings).find(([key]) => key === id)?.[1]

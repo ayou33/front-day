@@ -13,7 +13,8 @@ export const geminiTransport: ApiTransport = {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.model.replace(/^models\//, ''))}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`
     return { url, headers: { 'x-goog-api-key': apiKey }, body: {
       systemInstruction: { parts: [{ text: instructions }] }, contents: [{ role: 'user', parts: [{ text: input },
-        ...images.map(({ mimeType, data }: GoalImageContent) => ({ inlineData: { mimeType, data } }))] }], generationConfig: { maxOutputTokens },
+        ...images.map(({ mimeType, data }: GoalImageContent) => ({ inlineData: { mimeType, data } }))] }],
+      ...(maxOutputTokens !== undefined && { generationConfig: { maxOutputTokens } }),
     } }
   },
   text(payload) {

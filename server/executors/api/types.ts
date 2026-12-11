@@ -9,7 +9,7 @@ export type StreamState = {
   text: string; completed: boolean; normalEnd?: boolean; usage: ModelUsage; append: (delta: string) => void
 }
 export type TransportInput = {
-  config: ModelApiConfig; apiKey: string; input: string; instructions: string; maxOutputTokens: number
+  config: ModelApiConfig; apiKey: string; input: string; instructions: string; maxOutputTokens?: number
   images: GoalImageContent[]; stream: boolean
 }
 export type ApiTransport = {

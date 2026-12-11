@@ -646,8 +646,12 @@ export class Workflow {
     const { run, abort } = control
     const engine = { ...stage.engine!, mode: testLogs === undefined ? stage.engine!.mode : 'ask' as const,
       approvalMode: run.approvalMode ?? stage.engine!.approvalMode }
-    if (isApiExecutor(engine) && !this.store.getExecutor(engine.id)) {
-      throw new HttpError(409, `厂商配置「${engine.name}」缺少密钥或当前用途不允许执行任务`)
+    if (isApiExecutor(engine)) {
+      const configured = this.store.getExecutor(engine.id)
+      if (!configured || !isApiExecutor(configured)) {
+        throw new HttpError(409, `厂商配置「${engine.name}」缺少密钥或当前用途不允许执行任务`)
+      }
+      engine.executionLimits = configured.executionLimits
     }
     const executable = isApiExecutor(engine) ? undefined : await findExecutable(engine)
     if (!isApiExecutor(engine) && !executable) throw new Error(`未找到 ${engine.name} 的本地 CLI，请检查引擎设置`)

@@ -16,9 +16,11 @@ export const optimizerProviderOptions: Record<PromptOptimizerProvider, { label: 
 }
 
 export type ModelApiConfig = { provider: PromptOptimizerProvider; model: string }
+export type ModelApiExecutionLimits = { rounds?: number; totalTokens?: number; inputChars?: number; outputTokens?: number }
 export const modelApiPurposes = ['both', 'execution', 'optimization'] as const
 export type ModelApiPurpose = (typeof modelApiPurposes)[number]
-export type ModelApiProfile = ModelApiConfig & { id: string; name: string; purpose?: ModelApiPurpose; hasApiKey: boolean }
+export type ModelApiProfileDraft = ModelApiConfig & { name?: string; purpose?: ModelApiPurpose; executionLimits?: ModelApiExecutionLimits }
+export type ModelApiProfile = ModelApiProfileDraft & { id: string; name: string; hasApiKey: boolean }
 export type ModelApiHealth = { status: 'ready' | 'key' | 'model' | 'quota' | 'network' | 'service'; message: string; elapsedMs: number }
 export const supportsApiPurpose = (api: { purpose?: ModelApiPurpose }, purpose: 'execution' | 'optimization') =>
   !api.purpose || api.purpose === 'both' || api.purpose === purpose
@@ -29,5 +31,4 @@ export type PromptOptimizerSelection = { enabled: boolean; executorId: string }
 export type PromptOptimizerSettings = PromptOptimizerSelection & { executorName?: string }
 export const defaultPromptOptimizer: PromptOptimizerSettings = { enabled: false, executorId: '' }
 export const maxOptimizationInput = 12_000
-export const apiTaskLimits = { rounds: 16, inputChars: 280_000, tokens: 120_000, fileBytes: 2_000_000,
-  readBytes: 16_000, writeBytes: 40_000, patchBytes: 8_000, outputTokens: 8000 } as const
+export const apiFileLimits = { fileBytes: 2_000_000, readBytes: 16_000, writeBytes: 40_000, patchBytes: 8_000 } as const

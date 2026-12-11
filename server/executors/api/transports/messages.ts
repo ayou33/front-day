@@ -6,11 +6,12 @@ import type { ApiTransport } from '../types.ts'
 
 const textBlock = z.object({ type: z.string(), text: z.string().optional() })
 const anthropicResponse = z.object({ stop_reason: z.literal('end_turn'), content: z.array(textBlock) })
+export const anthropicHeaders = (apiKey: string) => ({ 'x-api-key': apiKey, 'anthropic-version': '2026-10-21' })
 
 export const messagesTransport: ApiTransport = {
   request({ config, apiKey, input, instructions, maxOutputTokens, images, stream }) {
     const userMessage = { role: 'user', content: input }
-    return { url: 'https://api.anthropic.com/v1/messages', headers: { 'x-api-key': apiKey, 'anthropic-version': '2026-10-21' },
+    return { url: 'https://api.anthropic.com/v1/messages', headers: anthropicHeaders(apiKey),
       body: { model: config.model, system: instructions, messages: [images.length ? { role: 'user', content: [
         ...images.map(({ mimeType, data }: GoalImageContent) => ({ type: 'image', source: { type: 'base64', media_type: mimeType, data } })),
         { type: 'text', text: input }] } : userMessage], max_tokens: maxOutputTokens, ...(stream && { stream: true }) } }

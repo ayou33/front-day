@@ -6,26 +6,26 @@ import { z } from 'zod'
 import type { GoalImageContent } from '../../../shared/goal-images.ts'
 import type { ApiExecutor, ApiMetrics, FileChange, Interaction } from '../../../shared/contracts.ts'
 import type { ApprovalMode } from '../../../shared/engines.ts'
-import { apiTaskLimits } from '../../../shared/prompt-optimizer.ts'
+import { apiFileLimits } from '../../../shared/prompt-optimizer.ts'
 import { HttpError, errorMessage } from '../../errors.ts'
 import { withinDirectory } from '../../resources/index.ts'
 import type { JsonObject } from '../../rpc.ts'
 import { previewText, protectedFilePath } from '../../run/file-preview.ts'
 import type { EngineSession } from '../local/session.ts'
 import type { EngineHooks } from '../local/types.ts'
-import { generateModelText } from './model.ts'
+import { anthropicModelOutputLimit, generateModelText } from './model.ts'
 import type { ModelTelemetry } from './types.ts'
 
 const pathSchema = z.string().min(1).max(1000)
 const expectedHash = z.string().regex(/^[a-f0-9]{64}$/)
-const readRange = { offset: z.number().int().min(0).max(apiTaskLimits.fileBytes).optional(),
-  limit: z.number().int().min(256).max(apiTaskLimits.readBytes).optional() }
+const readRange = { offset: z.number().int().min(0).max(apiFileLimits.fileBytes).optional(),
+  limit: z.number().int().min(256).max(apiFileLimits.readBytes).optional() }
 const tools = z.discriminatedUnion('tool', [
   z.object({ tool: z.literal('list_files'), path: pathSchema }),
   z.object({ tool: z.literal('read_file'), path: pathSchema, ...readRange }),
-  z.object({ tool: z.literal('write_file'), path: pathSchema, content: z.string().max(apiTaskLimits.writeBytes), expectedHash: expectedHash.optional() }),
+  z.object({ tool: z.literal('write_file'), path: pathSchema, content: z.string().max(apiFileLimits.writeBytes), expectedHash: expectedHash.optional() }),
   z.object({ tool: z.literal('patch_file'), path: pathSchema, startLine: z.number().int().min(1), deleteCount: z.number().int().min(0).max(120),
-    content: z.string().max(apiTaskLimits.patchBytes), expectedHash }),
+    content: z.string().max(apiFileLimits.patchBytes), expectedHash }),
   z.object({ tool: z.literal('list_context') }),
   z.object({ tool: z.literal('read_context'), id: z.string().min(1).max(250), path: pathSchema.optional(), page: z.number().int().positive().optional(), ...readRange }),
 ])
@@ -64,7 +64,7 @@ function patchContent(original: string, tool: Extract<Tool, { tool: 'patch_file'
   const starts = [0, ...endings.map(match => match.index! + match[0].length)]
   const index = tool.startLine - 1
   if (index > starts.length || index + tool.deleteCount > starts.length) throw new HttpError(400, '补丁行号或删除范围超出文件')
-  if (Buffer.byteLength(tool.content) > apiTaskLimits.patchBytes) throw new HttpError(400, '补丁内容超过 8 KB')
+  if (Buffer.byteLength(tool.content) > apiFileLimits.patchBytes) throw new HttpError(400, '补丁内容超过 8 KB')
   const start = starts[index] ?? text.length
   const end = starts[index + tool.deleteCount] ?? text.length
   const newline = endings[index]?.[0] ?? endings[index - 1]?.[0] ?? '\n'
@@ -77,11 +77,67 @@ function patchContent(original: string, tool: Extract<Tool, { tool: 'patch_file'
   return bom + prefix + appendBreak + replacement + endBreak + suffix
 }
 
-function toolRequest(text: string) {
-  try {
-    const payload = JSON.parse(text.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1'))
-    if (payload && typeof payload === 'object' && Object.hasOwn(payload, 'tool')) return tools.safeParse(payload)
-  } catch { /* Plain text is the final result. */ }
+class InvalidToolRequest extends HttpError {
+  constructor(message = '模型返回了无法识别的工具请求') {
+    super(502, message)
+  }
+}
+
+const dsmlMarker = /<\/?｜{1,2}DSML/
+
+function parseDsml(text: string): unknown[] {
+  const wrapperStart = /^<｜{1,2}DSML｜{1,2}\s*(calls|function_calls)>\s*/
+  const wrapperEnd = /^<\/｜{1,2}DSML｜{1,2}\s*(calls|function_calls)>$/
+  const invokeStart = /^<｜{1,2}DSML｜{1,2}\s*invoke\s+name="([\w-]+)">\s*/
+  const invokeEnd = /^<\/｜{1,2}DSML｜{1,2}\s*invoke>\s*/
+  const parameter = /^<｜{1,2}DSML｜{1,2}\s*parameter\s+name="([\w-]+)"\s+string="(true|false)">([\s\S]*?)<\/｜{1,2}DSML｜{1,2}\s*parameter>\s*/
+  const wrapper = wrapperStart.exec(text)
+  let rest = wrapper ? text.slice(wrapper[0].length) : text
+  const requests: unknown[] = []
+
+  for (let invoke = invokeStart.exec(rest); invoke; invoke = invokeStart.exec(rest)) {
+    const payload = new Map<string, unknown>([['tool', invoke[1]]])
+    rest = rest.slice(invoke[0].length)
+    for (let entry = parameter.exec(rest); entry; entry = parameter.exec(rest)) {
+      const [, name, isString, value] = entry
+      if (payload.has(name)) throw new InvalidToolRequest()
+      try { payload.set(name, isString === 'true' ? value : JSON.parse(value)) }
+      catch { throw new InvalidToolRequest() }
+      rest = rest.slice(entry[0].length)
+    }
+    const end = invokeEnd.exec(rest)
+    if (!end) throw new InvalidToolRequest()
+    rest = rest.slice(end[0].length)
+    requests.push(Object.fromEntries(payload))
+  }
+
+  // DeepSeek can omit the opening wrapper while still returning its closing tag.
+  const end = wrapperEnd.exec(rest)
+  if (!requests.length || (wrapper ? end?.[1] !== wrapper[1] : rest && !end)) throw new InvalidToolRequest()
+  return requests
+}
+
+function toolRequests(text: string, deepseek: boolean): Tool[] {
+  const body = text.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1')
+  let payload: unknown
+  try { payload = JSON.parse(body) } catch { /* Ordinary answers are plain text. */ }
+  let payloads: unknown[] = []
+  if (payload && typeof payload === 'object' && Object.hasOwn(payload, 'tool')) {
+    payloads = [payload]
+  } else {
+    const marker = body.search(dsmlMarker)
+    if (marker >= 0) {
+      if (!deepseek) throw new InvalidToolRequest()
+      payloads = parseDsml(body.slice(marker))
+    } else if (/(?:[{,]\s*(?:"(?:tool|tool_calls|function_call)"|'tool'|tool)\s*:|<\/?tool_calls?\b)/i.test(body)) {
+      throw new InvalidToolRequest()
+    }
+  }
+  return payloads.map(payload => {
+    const parsed = tools.safeParse(payload)
+    if (!parsed.success) throw new InvalidToolRequest('模型返回了未知工具或无效参数')
+    return parsed.data
+  })
 }
 
 export class ModelApiSession implements Session {
@@ -101,7 +157,8 @@ export class ModelApiSession implements Session {
   private instructions: string
   private scope: { files: boolean; excluded: string[] }
   private writes = new Map<string, { baseline?: string; before?: string; applied: string }>()
-  readonly metrics: ApiMetrics = { rounds: 0, elapsedMs: 0, measuredRounds: 0 }
+  private modelOutputTokens?: number
+  readonly metrics: ApiMetrics
 
   constructor(config: ApiExecutor, key: string, cwd: string, hooks: EngineHooks, readContext: ContextReader,
     scope: { files: boolean; excluded: string[] }, instructions = apiAgentInstructions(undefined, config.mode !== 'agent')) {
@@ -113,9 +170,13 @@ export class ModelApiSession implements Session {
     this.instructions = instructions
     this.scope = scope
     this.approvalMode = config.approvalMode ?? 'manual'
+    this.metrics = { rounds: 0, elapsedMs: 0, measuredRounds: 0, executionLimits: config.executionLimits ?? {} }
   }
 
   private recordUsage(usage: ModelTelemetry) {
+    if (usage.totalTokens === undefined && usage.inputTokens !== undefined && usage.outputTokens !== undefined) {
+      usage.totalTokens = usage.inputTokens + usage.outputTokens
+    }
     this.metrics.elapsedMs += usage.elapsedMs
     const fields = ['inputTokens', 'outputTokens', 'totalTokens'] as const
     if (fields.some(field => usage[field] !== undefined)) this.metrics.measuredRounds++
@@ -132,7 +193,14 @@ export class ModelApiSession implements Session {
   async prompt(text: string, images?: GoalImageContent[]) {
     if (images) this.goalImages = images
     this.history.push({ user: text })
-    while (this.metrics.rounds < apiTaskLimits.rounds && (this.metrics.totalTokens ?? 0) < apiTaskLimits.tokens) {
+    const { rounds, totalTokens, inputChars, outputTokens } = this.config.executionLimits ?? {}
+    let invalidRequest: InvalidToolRequest | undefined
+    for (;;) {
+      this.signal.throwIfAborted()
+      const reached = rounds !== undefined && this.metrics.rounds >= rounds ? `API 执行已达到 ${rounds} 轮上限`
+        : totalTokens !== undefined && (this.metrics.totalTokens ?? 0) >= totalTokens ? `API 执行已达到 ${totalTokens} tokens 的累计预算`
+          : undefined
+      if (reached) throw new HttpError(502, invalidRequest ? `${invalidRequest.message}，${reached}，无法重新发送` : reached)
       const preserve = Math.max(1, this.history.length - 5)
       for (let i = 1; i < preserve; i++) {
         const item = this.history[i]
@@ -141,7 +209,12 @@ export class ModelApiSession implements Session {
         }
       }
       const input = this.history.length === 1 ? text : JSON.stringify({ history: this.history })
-      if (input.length > apiTaskLimits.inputChars) throw new HttpError(400, 'API 执行的上下文已达上限，请缩小单次任务范围')
+      if (inputChars !== undefined && input.length > inputChars) {
+        throw new HttpError(400, `API 单轮输入超过 ${inputChars} 字符，请缩小任务范围或调整 API 配置`)
+      }
+      if (outputTokens === undefined && this.config.provider === 'anthropic') {
+        this.modelOutputTokens ??= await anthropicModelOutputLimit(this.config, this.key, this.signal)
+      }
       const messageId = randomUUID()
       let buffered = ''
       let streaming = false
@@ -150,7 +223,8 @@ export class ModelApiSession implements Session {
       const start = performance.now()
       let usage: ModelTelemetry | undefined
       const response = await generateModelText(this.config, this.key, input, this.instructions, {
-        signal: this.signal, tokens: apiTaskLimits.outputTokens, images: this.goalImages, onUsage: measured => { usage = measured },
+        signal: this.signal, tokens: outputTokens ?? this.modelOutputTokens ?? null,
+        images: this.goalImages, onUsage: measured => { usage = measured },
         onText: delta => {
           if (toolCandidate) return
           if (!streaming) {
@@ -165,33 +239,43 @@ export class ModelApiSession implements Session {
           this.hooks.emit('agent_text', 'api/delta', { id: messageId, text: delta })
         },
       }).finally(() => this.recordUsage(usage ?? { elapsedMs: Math.round(performance.now() - start) }))
-      const request = toolRequest(response)
-      if (!request) {
+      let requests: Tool[]
+      try {
+        requests = toolRequests(response, this.config.provider === 'deepseek')
+      } catch (error) {
+        if (!(error instanceof InvalidToolRequest) || invalidRequest) throw error
+        invalidRequest = error
+        this.hooks.emit('system', '工具请求格式错误', { text: `${error.message}，正在请模型重新发送` })
+        this.history.push({ agent: response }, { result: { error: `${error.message}。上一轮工具请求均未执行。请纠正工具名称和参数，一次只重发一个完整的 JSON 对象，例如 {"tool":"list_context"}。只输出 JSON，等待工作台返回真实结果后再继续。` } })
+        continue
+      }
+      if (!requests.length) {
+        if (invalidRequest) throw invalidRequest
         this.history.push({ agent: response })
         this.hooks.emit('agent_text', 'api/answer', { id: messageId, text: response, replace: true })
         return response
       }
-      if (!request.success) {
-        this.history.push({ result: { error: '工具名称或参数无效，请按工具说明重试。' } })
-        continue
-      }
-      const tool = request.data
-      const target = 'path' in tool ? tool.path : 'id' in tool ? tool.id : ''
-      const title = `${tool.tool} ${target}`.trim()
-      const id = randomUUID()
-      this.hooks.emit('agent_item', 'tool_call', { id, title, status: 'in_progress' })
-      try {
-        const result = await this.runTool(tool)
-        this.history.push({ tool: title, result })
-        this.hooks.emit('agent_item', 'tool_call_update', { id, title, status: 'completed' })
-      } catch (error) {
-        this.signal.throwIfAborted()
-        const message = errorMessage(error)
-        this.history.push({ tool: title, result: { error: message } })
-        this.hooks.emit('agent_item', 'tool_call_update', { id, title, status: 'failed', error: message })
-      }
+      invalidRequest = undefined
+      for (const tool of requests) await this.executeTool(tool)
     }
-    throw new HttpError(502, 'API 执行已达到调用轮次或 token 预算上限')
+  }
+
+  private async executeTool(tool: Tool) {
+    this.signal.throwIfAborted()
+    const target = 'path' in tool ? tool.path : 'id' in tool ? tool.id : ''
+    const title = `${tool.tool} ${target}`.trim()
+    const id = randomUUID()
+    this.hooks.emit('agent_item', 'tool_call', { id, title, status: 'in_progress' })
+    try {
+      const result = await this.runTool(tool)
+      this.history.push({ tool: title, result })
+      this.hooks.emit('agent_item', 'tool_call_update', { id, title, status: 'completed' })
+    } catch (error) {
+      this.signal.throwIfAborted()
+      const message = errorMessage(error)
+      this.history.push({ tool: title, result: { error: message } })
+      this.hooks.emit('agent_item', 'tool_call_update', { id, title, status: 'failed', error: message })
+    }
   }
 
   async steer() { return false }
@@ -254,7 +338,7 @@ export class ModelApiSession implements Session {
     const file = await open(path, 'r')
     try {
       const info = await file.stat()
-      if (!info.isFile() || info.size > apiTaskLimits.fileBytes) throw new HttpError(400, '文件须为 2 MB 以内的文本文件')
+      if (!info.isFile() || info.size > apiFileLimits.fileBytes) throw new HttpError(400, '文件须为 2 MB 以内的文本文件')
       const buffer = Buffer.alloc(info.size + 1)
       const { bytesRead } = await file.read(buffer, 0, buffer.length, 0)
       if (bytesRead !== info.size) throw new HttpError(409, '读取期间文件发生变化，请重试')
@@ -264,7 +348,7 @@ export class ModelApiSession implements Session {
     } finally { await file.close() }
   }
 
-  private async readText(path: string, { offset = 0, limit = apiTaskLimits.readBytes }: Range) {
+  private async readText(path: string, { offset = 0, limit = apiFileLimits.readBytes }: Range) {
     const buffer = await this.fileBytes(path)
     if (offset > buffer.length || (buffer[offset] & 0xc0) === 0x80) throw new HttpError(400, '无效的 UTF-8 字节偏移，请使用上一次返回的 nextOffset')
     let end = Math.min(buffer.length, offset + limit)
@@ -276,7 +360,7 @@ export class ModelApiSession implements Session {
 
   private async writeText(tool: WriteTool) {
     if (this.config.mode !== 'agent') throw new HttpError(403, '当前任务为只读运行模式')
-    if (Buffer.byteLength(tool.content) > apiTaskLimits.writeBytes || tool.content.includes('\0')) throw new HttpError(400, '写入内容须为 40 KB 以内的文本')
+    if (Buffer.byteLength(tool.content) > apiFileLimits.writeBytes || tool.content.includes('\0')) throw new HttpError(400, '写入内容须为 40 KB 以内的文本')
     const requested = this.target(tool.path)
     const parent = await this.inside(dirname(requested))
     const target = join(parent, basename(requested))
@@ -293,7 +377,7 @@ export class ModelApiSession implements Session {
     }
     const before = await check()
     const content = tool.tool === 'patch_file' ? patchContent(before!.content, tool) : tool.content
-    if (Buffer.byteLength(content) > apiTaskLimits.fileBytes) throw new HttpError(400, '补丁后的文件超过 2 MB')
+    if (Buffer.byteLength(content) > apiFileLimits.fileBytes) throw new HttpError(400, '补丁后的文件超过 2 MB')
     if (before && before.content === content) return { path: tool.path, written: false, unchanged: true }
     if (!await this.permit(tool.path, !!before, changePreview(before?.content ?? '', content))) {
       this.hooks.emit('system', '写入授权已拒绝', { text: `${tool.path} 未写入，模型可继续处理其余操作` })
