@@ -209,7 +209,7 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
   const taskActions = project && !frozen && <NewTaskActions key={iteration?.id ?? project.id} primary
     create={() => startTask(project, iteration)} readOnly={() => startTask(project, iteration, true)} />
   return <>
-    <SectionHeading title={iteration ? '迭代' : project && !projectLanding ? '项目' : '项目与迭代'} description={iteration ? undefined : '集中维护项目背景、要素和迭代。'}>
+    <SectionHeading title={iteration ? '迭代' : project && !projectLanding ? '项目' : '项目与迭代'} description={iteration ? '维护一次迭代内的要素' : '集中维护项目背景、要素和迭代。'}>
       <button type="button" className={`button${!openProjects.length ? ' primary' : ''}`} onClick={registerProject}><Plus size={17} />登记项目</button>
     </SectionHeading>
     <ErrorLine text={projectError} />

@@ -69,15 +69,34 @@
 .project-deadline[data-priority="tomorrow"] { color: var(--ink-3); background: var(--surface-3); }
 .project-deadline[data-priority="done"] { color: var(--ink-3); background: var(--surface-2); }
 .project-overview-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+/* Recent tasks are quiet tags, not a second row of actions. */
 .project-overview-activity {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
-  padding: 4px 2px 4px 28px;
-  margin-top: 4px;
+  padding: 2px 2px 2px 28px;
+  margin-top: 2px;
 }
 .project-overview-activity > li { flex: none; max-inline-size: 100%; }
-.project-overview-activity .button { max-inline-size: 100%; text-decoration: none; }
+.project-overview-activity .button {
+  min-height: 28px;
+  padding: 0 16px;
+  max-inline-size: min(240px, 100%);
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  box-shadow: none;
+  font-size: 12.5px;
+  font-weight: 550;
+  text-decoration: none;
+}
+.project-overview-activity .button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--brand-tint);
+  color: var(--brand-ink);
+  box-shadow: none;
+}
 @container (max-width: 490px) {
   .project-overview-header { grid-template-columns: minmax(0, 1fr) auto; }
   .project-overview-actions { grid-column: 1 / -1; justify-content: flex-start; padding-left: 28px; }

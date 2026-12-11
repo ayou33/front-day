@@ -326,7 +326,7 @@ button:disabled { cursor: default; opacity: .5; }
   font-weight: 600;
   letter-spacing: .005em;
   white-space: nowrap;
-  box-shadow: var(--shadow-xs);
+  /*box-shadow: var(--shadow-xs);*/
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease),
     box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease), color var(--dur) var(--ease);
 }
