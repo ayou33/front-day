@@ -46,7 +46,8 @@ test('计划项独立保存，验证日期并在服务重启后保留', async t 
   assert.deepEqual(await app.api(path), [])
 })
 
-test('新日期必须从今天起，历史计划可保留原日期并单独调整结束日期', async t => {  const h = await harness()
+test('允许新增和修改历史排期，并校验起止日期顺序', async t => {
+  const h = await harness()
   let app: Awaited<ReturnType<typeof serve>> | undefined
   t.after(async () => { await app?.stop(); await h.cleanup() })
   const yesterday = new Date()
@@ -60,14 +61,15 @@ test('新日期必须从今天起，历史计划可保留原日期并单独调�
   const path = '/config/plan-items'
   const entry = `${path}/${historical.id}`
 
-  await assert.rejects(app.api(path, 'POST', historical), /POST .* -> 400 .*开始日期不能早于今天/)
+  const added = await app.api<PlanItem>(path, 'POST', { ...historical, name: '补录历史计划' })
+  assert.equal(added.startDate, past)
   const renamed = await app.api<PlanItem>(entry, 'PUT', { ...historical, name: '已改名的历史计划' })
   const resized = await app.api<PlanItem>(entry, 'PATCH', { endDate: future })
   assert.deepEqual(resized, { ...renamed, endDate: future })
-  await assert.rejects(app.api(entry, 'PATCH', { endDate: past }), /PATCH .* -> 400 .*结束日期不能早于今天/)
-  await assert.rejects(app.api(entry, 'PUT', { ...resized, endDate: past }), /PUT .* -> 400 .*结束日期不能早于今天/)
+  assert.deepEqual(await app.api(entry, 'PATCH', { endDate: past }), renamed)
+  assert.deepEqual(await app.api(entry, 'PUT', { ...resized, endDate: past }), renamed)
   await assert.rejects(app.api(entry, 'PATCH', { startDate: `${future.slice(0, 8)}04` }), /PATCH .* -> 400 .*结束日期不能早于开始日期/)
-  assert.deepEqual(await app.api(path), [resized])
+  assert.deepEqual(await app.api(path), [renamed, added])
 })
 
 test('标记按日期独立保存顺序和样式，清空后移除该日期记录', async t => {

@@ -453,7 +453,7 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
             onChange={event => setIterationEdit({ ...iterationEdit, schedule: { ...schedule, endDate: event.target.value } })} /></Field>
         </div>
         <DeliveryShortcuts value={schedule.endDate} earliest={schedule.startDate} onSelect={endDate =>
-          setIterationEdit({ ...iterationEdit, schedule: { ...schedule, startDate: schedule.startDate || localPlanDate(), endDate } })} />
+          setIterationEdit({ ...iterationEdit, schedule: { ...schedule, startDate: schedule.startDate || (endDate < today ? endDate : today), endDate } })} />
         <Field label="计划状态"><select value={schedule.status}
           onChange={event => setIterationEdit({ ...iterationEdit, schedule: { ...schedule, status: event.target.value as PlanStatus } })}>
           {planStatuses.map(status => <option value={status} key={status}>{planStatusLabels[status]}</option>)}

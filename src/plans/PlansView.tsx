@@ -136,7 +136,7 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
   }, [movingId, wheelBehavior])
 
   function add(startDate: string, endDate?: string) {
-    if (movingId || startDate < localPlanDate()) return
+    if (movingId) return
     const sameDay = (calendar?.items ?? []).filter(entry => entry.startDate === startDate)
     const order = Math.max(-1, ...sameDay.map(entry => entry.order ?? 0)) + 1
     setEditing({ autoEnd: endDate === undefined, item: {
@@ -252,7 +252,7 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
     <SectionHeading title="任务排期">
       <button className="button" type="button" onClick={() => setReport({})}><Download size={17} />导出任务总结</button>
       <button className="button primary" type="button" disabled={!calendar || !!movingId}
-        onClick={() => add(month <= today.slice(0, 7) ? today : `${month}-01`)}><Plus size={17} />添加计划项</button>
+        onClick={() => add(month === today.slice(0, 7) ? today : `${month}-01`)}><Plus size={17} />添加计划项</button>
     </SectionHeading>
     {error && <ErrorLine text={error} />}
     {calendar && calendarError && <ErrorLine text={`刷新月历失败。${calendarError}`} />}
@@ -401,13 +401,11 @@ function PlanItemEditor({ item, defaultEnd, today, close, onSave, onDelete, onSo
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const set = <K extends keyof PlanItem>(key: K, value: PlanItem[K]) => setDraft(previous => ({ ...previous, [key]: value }))
-  const dateMinimum = (field: keyof PlanDates) => item.id && draft[field] === item[field] && item[field] < today ? item[field] : today
-  const endMinimum = dateMinimum('endDate')
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    const dateError = planDateError(draft, localPlanDate(), item.id ? item : undefined)
+    const dateError = planDateError(draft)
     if (dateError) { setError(dateError); return }
     setBusy(true)
     setError('')
@@ -435,11 +433,11 @@ function PlanItemEditor({ item, defaultEnd, today, close, onSave, onDelete, onSo
             const startDate = event.target.value
             setDraft(previous => ({ ...previous, startDate, ...(autoEnd && startDate && { endDate: nextPlanDate(startDate) }),
               ...(!item.id && !statusTouched && startDate && { status: startDate === today ? 'in-progress' : 'planned' }) }))
-          }} required min={dateMinimum('startDate')} max={latestDate} disabled={busy} /></Field>
+          }} required min={earliestDate} max={latestDate} disabled={busy} /></Field>
           <Field label="结束日期"><input type="date" value={draft.endDate} onChange={event => {
             setAutoEnd(false)
             set('endDate', event.target.value)
-          }} required min={draft.startDate > endMinimum ? draft.startDate : endMinimum} max={latestDate} disabled={busy} /></Field>
+          }} required min={draft.startDate || earliestDate} max={latestDate} disabled={busy} /></Field>
         </div>
         <DeliveryShortcuts value={draft.endDate} earliest={draft.startDate} disabled={busy} onSelect={date => {
           setAutoEnd(false)

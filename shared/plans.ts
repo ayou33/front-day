@@ -69,14 +69,8 @@ export function localPlanDate(date = new Date()) {
   return `${String(date.getFullYear()).padStart(4, '0')}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-export function pastPlanDateError(dates: PlanDates, today: string, previous?: PlanDates) {
-  if (dates.startDate < today && dates.startDate !== previous?.startDate) return '开始日期不能早于今天'
-  if (dates.endDate < today && dates.endDate !== previous?.endDate) return '结束日期不能早于今天'
-  return ''
-}
-
-export function planDateError(dates: PlanDates, today: string, previous?: PlanDates) {
-  return dates.endDate < dates.startDate ? '结束日期不能早于开始日期' : pastPlanDateError(dates, today, previous)
+export function planDateError(dates: PlanDates) {
+  return dates.endDate < dates.startDate ? '结束日期不能早于开始日期' : ''
 }
 
 export function taskPlanDates(startDate: string | null | undefined, dueDate: string): PlanDates {

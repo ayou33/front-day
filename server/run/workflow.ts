@@ -15,7 +15,7 @@ import { sharing, usesProjectFiles } from '../../shared/task-context.ts'
 import { approvalLabels } from '../../shared/engines.ts'
 import type { ApprovalMode } from '../../shared/engines.ts'
 import type { Preferences } from '../../shared/preferences.ts'
-import { localPlanDate, planDateError, taskPlanDates } from '../../shared/plans.ts'
+import { planDateError, taskPlanDates } from '../../shared/plans.ts'
 import type { PlanScheduleChange } from '../../shared/plans.ts'
 import { findExecutable } from '../executors/local/discovery.ts'
 import { compatibleSession, saveHandoff, stamp } from './continuation-context.ts'
@@ -54,13 +54,12 @@ const runningStatuses = new Set<RunStatus>(['running', 'waiting_input', 'waiting
 const time = () => new Date().toISOString()
 const maxRecordedFiles = 200
 const maxAttemptPreviewBytes = 512 * 1024
-function validateTaskPlan(dueDate: string | undefined, startDate?: string | null, previous?: Run) {
+function validateTaskPlan(dueDate: string | undefined, startDate?: string | null) {
   if (!dueDate) {
     if (startDate) throw new HttpError(400, '请填写交付日期')
     return
   }
-  const previousDates = previous?.dueDate && taskPlanDates(previous.taskPlan?.startDate, previous.dueDate)
-  const error = planDateError(taskPlanDates(startDate, dueDate), localPlanDate(), previousDates || undefined)
+  const error = planDateError(taskPlanDates(startDate, dueDate))
   if (error) throw new HttpError(400, error)
 }
 
@@ -130,8 +129,10 @@ export class Workflow {
     if (!project || project.archivedAt) throw new HttpError(409, '请先恢复任务所属项目')
     const { name, startDate, endDate, ...metadata } = patch
     const selectedStart = startDate ?? run.taskPlan?.startDate ?? (endDate && endDate !== run.dueDate ? run.dueDate : undefined)
-    const dates = taskPlanDates(selectedStart, endDate ?? run.dueDate)
-    validateTaskPlan(dates.endDate, dates.startDate, run)
+    const dueDate = endDate ?? run.dueDate
+    if (!dueDate) throw new HttpError(400, '请填写交付日期')
+    const dates = taskPlanDates(selectedStart, dueDate)
+    validateTaskPlan(dates.endDate, dates.startDate)
     this.store.saveRunPlan(run, {
       title: name ?? run.title, hasCustomTitle: name ? true : run.hasCustomTitle, dueDate: dates.endDate,
       taskPlan: { ...run.taskPlan, ...metadata, startDate: selectedStart },
@@ -286,7 +287,7 @@ export class Workflow {
     const retainedStart = run.taskPlan?.startDate ?? (dueDate !== run.dueDate ? run.dueDate : undefined)
     const planStartDate = directPlan && dueDate
       ? (input.planStartDate === undefined ? retainedStart : input.planStartDate ?? undefined) : undefined
-    if (directPlan) validateTaskPlan(dueDate, planStartDate ?? input.planStartDate, run)
+    if (directPlan) validateTaskPlan(dueDate, planStartDate ?? input.planStartDate)
     const taskPlan = dueDate && (run.taskPlan || planStartDate) ? { ...run.taskPlan, startDate: planStartDate } : undefined
     const updated: Run = {
       ...run, title: input.title || defaultTaskTitle(input.goal), hasCustomTitle: !!input.title,

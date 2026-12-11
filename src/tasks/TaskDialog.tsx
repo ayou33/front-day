@@ -166,7 +166,7 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
   const previousDates = run?.dueDate ? taskPlanDates(run.taskPlan?.startDate, run.dueDate) : undefined
   const today = localPlanDate()
   const scheduleError = showSchedule && (form.dueDate
-    ? planDateError(taskPlanDates(form.planStartDate, form.dueDate), today, previousDates)
+    ? planDateError(taskPlanDates(form.planStartDate, form.dueDate))
     : form.planStartDate ? '请填写交付日期' : '')
 
   async function optimize() {

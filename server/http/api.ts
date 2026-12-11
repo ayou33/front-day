@@ -8,7 +8,6 @@ import { z } from 'zod'
 import { isApiExecutor, statusLabels } from '../../shared/contracts.ts'
 import type { Config, ConfigKind, WorkspaceStatus } from '../../shared/contracts.ts'
 import { accountWriteSchema, agentGuideWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, launchCheckSchema, planDatePatchSchema, planDateSchema, planDatesSchema, planReportSchema, projectActionSchema, runFollowupSchema, runTitleSchema } from '../../shared/schemas.ts'
-import { localPlanDate, pastPlanDateError } from '../../shared/plans.ts'
 import { planScheduleChangeSchema } from '../../shared/schemas.ts'
 import { approvalModes } from '../../shared/engines.ts'
 import { modelApiId } from '../../shared/prompt-optimizer.ts'
@@ -148,8 +147,6 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       const { name, ...fields } = patch
       const schedule = { ...iteration.schedule, ...fields }
       planDatesSchema.parse(schedule)
-      const error = pastPlanDateError(schedule, localPlanDate(), iteration.schedule)
-      if (error) throw new HttpError(400, error)
       return send(res, store.saveIteration({ ...iteration, name: name ?? iteration.name, schedule }, action))
     }
   }
@@ -347,8 +344,6 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       }
       const patch = planDatePatchSchema.parse(body)
       const dates = planDatesSchema.parse({ ...item, ...patch })
-      const error = pastPlanDateError(dates, localPlanDate(), item)
-      if (error) throw new HttpError(400, error)
       return send(res, store.saveConfig(kind, { ...item, ...dates }, action))
     }
     if (req.method === 'DELETE' && action) {
@@ -386,11 +381,6 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
         return send(res, store.saveAccount(account, password, action), action ? 200 : 201)
       }
       const config = configSchemas[kind].parse(body)
-      if (kind === 'plan-items') {
-        const previous = action ? store.getConfig(kind, action) : undefined
-        const error = pastPlanDateError(config as Config<'plan-items'>, localPlanDate(), previous)
-        if (error) throw new HttpError(400, error)
-      }
       if (kind === 'projects') {
         const project = config as Config<'projects'>
         const existing = action ? store.getConfig('projects', action) : undefined

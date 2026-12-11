@@ -2,7 +2,7 @@ import { Fragment, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
 import { Plus } from 'lucide-react'
 import type { PlanDayMark } from '../../shared/contracts.ts'
-import { pastPlanDateError, isPlanOverdue, planStatusLabels } from '../../shared/plans.ts'
+import { isPlanOverdue, planDateError, planStatusLabels } from '../../shared/plans.ts'
 import type { PlanDates } from '../../shared/plans.ts'
 import { PlanStatusIcon } from '../components/PlanStatusIcon.tsx'
 import { calendarWeeks, layoutWeek, planLaneHeight, shiftPlan, weekdays, byPlanOrder } from './plan-calendar.ts'
@@ -15,8 +15,8 @@ type Operation = { kind: 'select' } | { kind: 'move' | 'start' | 'end'; item: Ca
 type Drag = { operation: Operation; pointerId: number; x: number; y: number; from: string; active: boolean; target?: string; mode?: 'dates' | 'order'; dy?: number }
 type Preview = { id?: string; dates: PlanDates | null; target?: string }
 
-function dragDates({ operation, from }: Drag, target: string | undefined, today: string): PlanDates | null {
-  if (!target || target < today) return null
+function dragDates({ operation, from }: Drag, target: string | undefined): PlanDates | null {
+  if (!target) return null
   if (operation.kind === 'select') return from <= target ? { startDate: from, endDate: target } : { startDate: target, endDate: from }
 
   const { item } = operation
@@ -24,7 +24,7 @@ function dragDates({ operation, from }: Drag, target: string | undefined, today:
     startDate: operation.kind === 'start' ? target : item.startDate,
     endDate: operation.kind === 'end' ? target : item.endDate,
   }
-  return dates && dates.startDate <= dates.endDate && !pastPlanDateError(dates, today, item) ? dates : null
+  return dates && !planDateError(dates) ? dates : null
 }
 
 function dateAt(calendar: HTMLElement, event: PointerEvent) {
@@ -70,7 +70,7 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
     setTooltip(null)
     setOrderPreview(null)
     suppressClick.current = false
-    if (!from || (operation.kind === 'select' && from < today)) return
+    if (!from) return
     drag.current = { operation, pointerId: event.pointerId, x: event.clientX, y: event.clientY, from, active: false }
     if (event.pointerType !== 'touch') event.currentTarget.setPointerCapture(event.pointerId)
   }
@@ -98,7 +98,7 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
     const target = dateAt(event.currentTarget, event)
     if (current.target === target) return
     current.target = target
-    setPreview({ id: current.operation.kind === 'select' ? undefined : current.operation.item.id, target, dates: dragDates(current, target, today) })
+    setPreview({ id: current.operation.kind === 'select' ? undefined : current.operation.item.id, target, dates: dragDates(current, target) })
   }
 
   function cancel() {
@@ -122,7 +122,7 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
       if (target !== from) onReorder(item, target)
       return
     }
-    const dates = dragDates(current, dateAt(event.currentTarget, event), today)
+    const dates = dragDates(current, dateAt(event.currentTarget, event))
     if (!dates) return
     const { operation } = current
     if (operation.kind === 'select') {
@@ -153,12 +153,12 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
         const past = date < today
         const outside = date.startsWith(month) ? '' : ' outside-month'
         const dayClass = `plan-day${weekend}${sunday}${outside}${past ? ' past' : ''}${rangePreview ? ' move-preview' : ''}${dropTarget ? ' drop-target' : ''}`
-        const label = past ? `${date} 已过去` : `在 ${date} 添加计划项`
+        const label = `在 ${date} 添加计划项`
         const marks = marksByDate.get(date) ?? []
         return <Fragment key={date}>
           {onAdd ? <button className={dayClass}
-            style={style} type="button" data-date={date} aria-label={label} title={past ? label : `${label}，拖动可框选日期`}
-            disabled={past} onPointerDown={event => begin(event, { kind: 'select' }, date)}
+            style={style} type="button" data-date={date} aria-label={label} title={`${label}，拖动可框选日期`}
+            onPointerDown={event => begin(event, { kind: 'select' }, date)}
             onClick={event => { if (!suppressClick.current || event.detail === 0) onAdd(date) }}>
             <Plus className="plan-day-add" size={13} aria-hidden="true" />
           </button> : <span className={dayClass} style={style} data-date={date} aria-hidden="true" />}

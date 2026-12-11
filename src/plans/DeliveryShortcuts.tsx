@@ -13,7 +13,7 @@ export function DeliveryShortcuts({ value, earliest, disabled, onSelect }: {
   ]
   return <div className="action-row" role="group" aria-label="交付日期快捷选项">
     {options.map(({ label, date, detail }) => <button key={label} type="button" className="button compact"
-      title={`${detail} · ${date}`} disabled={disabled || date < today || (!!earliest && date < earliest)}
+      title={`${detail} · ${date}`} disabled={disabled || (!!earliest && date < earliest)}
       aria-pressed={value === date} onClick={() => onSelect(date)}>{label}</button>)}
   </div>
 }

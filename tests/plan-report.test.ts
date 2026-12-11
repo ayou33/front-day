@@ -197,10 +197,13 @@ test('任务表单和月历共享日期校验，日期变更保留排期元数�
   assert.equal(store.scheduledTasks({ startDate: today, endDate: today })[0]?.plan?.startDate, today)
   assert.equal(store.getRun(run.id)?.taskPlan?.notes, '待测试')
   const oldDate = '2000-01-01'
-  store.saveRunPlan(workflow.requireRun(run.id), { title: run.title, dueDate: oldDate, taskPlan: { startDate: oldDate } })
-  await workflow.update(run.id, dispatchSchema.parse({ ...input, dueDate: oldDate, goal: '更新历史任务目标' }))
-  await assert.rejects(workflow.update(run.id, dispatchSchema.parse({ ...input, planStartDate: '1999-12-31' })), /开始日期不能早于今天/)
-  assert.equal(workflow.updateTaskPlan(run.id, { endDate: tomorrow }).taskPlan?.startDate, oldDate)
+  const historicalInput = { ...input, requestId: randomUUID(), planStartDate: oldDate, dueDate: oldDate }
+  const historical = await workflow.dispatch(dispatchSchema.parse(historicalInput))
+  assert.equal(historical.dueDate, oldDate)
+  await workflow.update(historical.id, dispatchSchema.parse({ ...historicalInput, planStartDate: '1999-12-31' }))
+  const moved = workflow.updateTaskPlan(historical.id, { endDate: '2000-01-02' })
+  assert.equal(moved.dueDate, '2000-01-02')
+  assert.equal(moved.taskPlan?.startDate, '1999-12-31')
 })
 
 test('工作台状态读取失败的模块不会阻断其他模块', async t => {
