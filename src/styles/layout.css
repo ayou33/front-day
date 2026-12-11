@@ -656,6 +656,15 @@ th.history-group { color: var(--ink-3); text-align: left; }
 }
 .status { border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--st-line, transparent); }
 .status svg { flex: 0 0 auto; }
+.task-schedule-status { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.plan-status-icon { flex: 0 0 auto; }
+.plan-status-icon--standalone[data-plan-status="planned"] { color: var(--muted-2); }
+.plan-status-icon--standalone[data-plan-status="in-progress"] { color: var(--plan-active); }
+.plan-status-icon--standalone[data-plan-status="done"] { color: var(--plan-done); }
+.plan-status-icon--standalone[data-plan-status="overdue"] { color: var(--plan-overdue); }
+.plan-status-icon[data-plan-status="in-progress"] { animation: plan-spin 1.8s linear infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes plan-spin { to { transform: rotate(360deg); } }
+.latest-execution-status { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 
 .status--queued { background: transparent; color: var(--ink-3); outline: 1px dashed var(--muted); outline-offset: -1px; }
 .status--saved { --st-soft: var(--violet-soft); --st-ink: var(--violet); --st-line: var(--violet-line); }

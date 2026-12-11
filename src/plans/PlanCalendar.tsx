@@ -1,9 +1,10 @@
 import { Fragment, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
-import { AlertTriangle, Check, CircleDashed, LoaderCircle, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import type { PlanDayMark } from '../../shared/contracts.ts'
 import { pastPlanDateError, isPlanOverdue, planStatusLabels } from '../../shared/plans.ts'
 import type { PlanDates } from '../../shared/plans.ts'
+import { PlanStatusIcon } from '../components/PlanStatusIcon.tsx'
 import { calendarWeeks, layoutWeek, planLaneHeight, shiftPlan, weekdays, byPlanOrder } from './plan-calendar.ts'
 import type { CalendarPlan } from './plan-calendar.ts'
 import { PlanMarkChip } from './PlanDateMarks.tsx'
@@ -13,7 +14,6 @@ import type { PlanTooltipContent } from './PlanTooltip.tsx'
 type Operation = { kind: 'select' } | { kind: 'move' | 'start' | 'end'; item: CalendarPlan }
 type Drag = { operation: Operation; pointerId: number; x: number; y: number; from: string; active: boolean; target?: string; mode?: 'dates' | 'order'; dy?: number }
 type Preview = { id?: string; dates: PlanDates | null; target?: string }
-const statusIcons = { planned: CircleDashed, 'in-progress': LoaderCircle, done: Check }
 
 function dragDates({ operation, from }: Drag, target: string | undefined, today: string): PlanDates | null {
   if (!target || target < today) return null
@@ -181,7 +181,6 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
         const range = item.startDate === item.endDate ? item.startDate : `${item.startDate} 至 ${item.endDate}`
         const overdue = isPlanOverdue(item, today)
         const status = overdue ? '已逾期' : planStatusLabels[item.status]
-        const StatusIcon = overdue ? AlertTriangle : statusIcons[item.status]
         const tooltipKey = `${item.id}-${days.find(Boolean)}`
         const inactive = preview?.id === item.id || movingId === item.id || orderPreview?.id === item.id
         return <button key={item.id} type="button" className={`plan-event plan-status--${item.status}${overdue ? ' plan-overdue' : ''}${inactive ? ' moving' : ''}${orderPreview?.id === item.id ? ' reordering' : ''}${startsBefore ? ' continues-from' : ''}${endsAfter ? ' continues-to' : ''}`}
@@ -219,7 +218,7 @@ export function PlanCalendar({ month, today, items, movingId, marksByDate, onAdd
             onEdit(item)
           }}>
           {!startsBefore && <span className="plan-event-edge" data-plan-edge="start" aria-hidden="true" />}
-          <StatusIcon className="plan-event-icon" size={12} aria-hidden="true" /><span className="plan-event-label">{item.name}</span>
+          <PlanStatusIcon status={overdue ? 'overdue' : item.status} calendarEvent /><span className="plan-event-label">{item.name}</span>
           {!endsAfter && <span className="plan-event-edge" data-plan-edge="end" aria-hidden="true" />}
         </button>
       })}

@@ -34,6 +34,12 @@ test('月历写回任务和迭代的计划属性，延期说明和混合排序�
   const task = await workflow.dispatch(dispatchSchema.parse({
     requestId: randomUUID(), projectId: project.id, iterationId: null, engineId: 'codex-default', dueDate: tomorrow, goal: '原任务', start: false,
   }))
+  const iterationTask = await workflow.dispatch(dispatchSchema.parse({
+    requestId: randomUUID(), projectId: project.id, iterationId: iteration.id, engineId: 'codex-default', goal: '迭代任务', start: false,
+  }))
+  const historyEntry = (id: string) => store.runPage({ archived: false, limit: 10 }).records.find(group => group.source.id === id)
+  assert.equal(historyEntry(task.id)?.planStatus, 'planned')
+  assert.equal(historyEntry(iterationTask.id)?.planStatus, 'planned')
   const deps = { store: () => store, workflow: () => workflow } as ApiDeps
   const request = async (path: string, method: string, value: object) => {
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(value))]), {
@@ -50,6 +56,8 @@ test('月历写回任务和迭代的计划属性，延期说明和混合排序�
   assert.equal(updatedIteration.name, '更名迭代')
   assert.equal(updatedIteration.description, '迭代内容')
   assert.equal(updatedIteration.schedule?.postponementNote, '等待评审')
+  assert.equal(historyEntry(iterationTask.id)?.planStatus, 'in-progress')
+  assert.equal(historyEntry(iterationTask.id)?.runs[0].status, 'saved')
   await request(`/api/plans/tasks/${task.id}`, 'PATCH', {
     startDate: today, name: '更名任务', status: 'done', postponementNote: '完成前补充验证',
   })
@@ -61,6 +69,9 @@ test('月历写回任务和迭代的计划属性，延期说明和混合排序�
   const scheduled = store.scheduledTasks({ startDate: today, endDate: today })[0]
   assert.equal(scheduledPlanStatus(scheduled), 'done')
   assert.equal(scheduled.complete, false)
+  assert.equal(historyEntry(task.id)?.planStatus, 'done')
+  assert.equal(historyEntry(task.id)?.runs[0].status, 'saved')
+  assert.equal(store.recentRunGroups(project.id, iteration.id, 5)[0]?.planStatus, 'in-progress')
   const manual = store.saveConfig('plan-items', { ...dates, name: '独立计划', status: 'in-progress', notes: '', postponementNote: '等待材料' })
   const order = [`task:${task.id}`, manual.id, `iteration:${iteration.id}`]
   await request('/api/plans/order', 'POST', { date: today, ids: order })
@@ -100,9 +111,11 @@ test('报告以截止日前的复验为准，月历和 MCP 读取当前且已授
   const dates = { startDate: '2026-02-04', endDate: '2026-02-04' }
   write(fix, wednesday)
   assert.equal(store.scheduledTasks(dates)[0].complete, false)
+  assert.equal(store.runPage({ archived: false, limit: 5 }).records[0]?.planStatus, 'in-progress')
   assert.equal(listWorkspaceTasks(store, context, undefined, 5).tasks[0].delivery?.remaining, 1)
   write({ ...fix, updatedAt: thursday, reviewItems: [{ ...item, review: { status: 'passed' } }] }, thursday)
   assert.equal(store.scheduledTasks(dates)[0].complete, true)
+  assert.equal(store.runPage({ archived: false, limit: 5 }).records[0]?.planStatus, 'done')
   assert.equal(readWorkspaceTask(store, context, root.id).delivery?.remaining, 0)
   const template = '{{completed}}\n\n## 阻塞\n{{ongoing}}'
   const atWednesday = await buildPlanReport(store, planReportSchema.parse({ ...dates, template }), 'http://localhost')
@@ -137,6 +150,7 @@ test('仅归属项目的待开始任务可保存、保留和清空交付日期',
   assert.equal(store.getRun(run.id)?.dueDate, '2026-12-07')
   await workflow.update(run.id, dispatchSchema.parse({ ...input, dueDate: null }))
   assert.equal(store.getRun(run.id)?.dueDate, undefined)
+  assert.equal(store.runPage({ archived: false, limit: 10 }).records.find(group => group.source.id === run.id)?.planStatus, undefined)
   const iterationTask = await workflow.dispatch(dispatchSchema.parse({ ...input, requestId: randomUUID(), iterationId: iteration.id, dueDate: '2026-12-09' }))
   assert.equal(iterationTask.dueDate, undefined)
   assert.deepEqual(store.scheduledTasks(range), [])

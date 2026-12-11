@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { AlertTriangle, CalendarRange, Check, ChevronLeft, ChevronRight, CircleDashed, Download, LoaderCircle, Plus } from 'lucide-react'
+import { CalendarRange, ChevronLeft, ChevronRight, Download, Plus } from 'lucide-react'
 import type { Catalog, Iteration, PlanDayMarks, PlanItem, RunGroup, ScheduledTask } from '../../shared/contracts.ts'
 import { isPlanOverdue, localPlanDate, pastPlanDateError, planCompleteBlockedReason, planPostponementNoteMax, planStartBlockedReason, planStatuses, planStatusLabels, scheduledPlanStatus } from '../../shared/plans.ts'
 import type { PlanDates, PlanScheduleChange } from '../../shared/plans.ts'
@@ -14,12 +14,13 @@ import { PlanDateMarksEditor } from './PlanDateMarks.tsx'
 import { PlanReportDialog } from './PlanReportDialog.tsx'
 import { calendarWeeks, earliestDate, latestDate, moveMonth, nextPlanDate, byPlanOrder, isDerivedPlan } from './plan-calendar.ts'
 import type { CalendarPlan } from './plan-calendar.ts'
-import { Dialog, EditForm, Empty, ErrorLine, Field, SectionHeading, Status, message } from '../components/ui.tsx'
+import { Dialog, EditForm, Empty, ErrorLine, Field, SectionHeading, message } from '../components/ui.tsx'
+import { PlanStatusIcon } from '../components/PlanStatusIcon.tsx'
+import { LatestExecutionStatus } from '../tasks/TaskListStatus.tsx'
 import '../styles/plans.css'
 
 const earliestMonth = earliestDate.slice(0, 7)
 const latestMonth = latestDate.slice(0, 7)
-const planStatusIcons = { planned: CircleDashed, 'in-progress': LoaderCircle, done: Check }
 const planMonthLabel = (month: string) => `${Number(month.slice(0, 4))} 年 ${Number(month.slice(5))} 月`
 
 export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; onChange?: () => void; openRun: (id: string) => void }) {
@@ -316,9 +317,8 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
           </label>
         </div>
         <ul className="plan-legend" aria-label="计划状态">{planStatuses.map(status => {
-          const Icon = planStatusIcons[status]
-          return <li className={`plan-status--${status}`} key={status}><Icon className="plan-legend-icon" size={12} aria-hidden="true" />{planStatusLabels[status]}</li>
-        })}<li className="plan-status--overdue"><AlertTriangle className="plan-legend-icon" size={12} aria-hidden="true" />已逾期</li></ul>
+          return <li className={`plan-status--${status}`} key={status}><PlanStatusIcon status={status} />{planStatusLabels[status]}</li>
+        })}<li className="plan-status--overdue"><PlanStatusIcon status="overdue" />已逾期</li></ul>
       </div>
       {items ? <PlanCalendar key={month} month={month} today={today} items={calendarItems} movingId={movingId} marksByDate={marksByDate}
         onAdd={add} onMarkDate={setMarkDate} onReorder={(item, targetIndex) => void reorder(item, targetIndex)}
@@ -377,7 +377,8 @@ function IterationPlanDialog({ iteration, close, onReport }: { iteration: Iterat
     return () => controller.abort()
   }, [iteration.projectId, iteration.id])
   const href = `#/projects/${encodeURIComponent(iteration.projectId)}/iterations/${encodeURIComponent(iteration.id)}`
-  return <Dialog title={iteration.name} note={iteration.schedule ? `${iteration.schedule.startDate} 至 ${iteration.schedule.endDate}` : undefined} onClose={close}>
+  return <Dialog title={iteration.name} note={iteration.schedule
+    ? `${iteration.schedule.startDate} 至 ${iteration.schedule.endDate} · 迭代排期 ${planStatusLabels[iteration.schedule.status]}` : undefined} onClose={close}>
     <div className="dialog-body plan-linked-tasks">
       <div className="plan-linked-tasks-heading">
         <h3 id="plan-linked-tasks-title">最近关联任务</h3>
@@ -391,7 +392,7 @@ function IterationPlanDialog({ iteration, close, onReport }: { iteration: Iterat
           return <li key={source.id}>
             <a className="plan-linked-task-row" href={`#/runs/${encodeURIComponent(latest.id)}`}>
               <span className="plan-linked-task-title">{source.title}</span>
-              <Status status={latest.status} />
+              <LatestExecutionStatus status={latest.status} showLabel />
               <ChevronRight className="plan-linked-task-arrow" size={15} aria-hidden="true" />
             </a>
           </li>

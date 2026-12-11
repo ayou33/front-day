@@ -10,7 +10,8 @@ import { DeliveryShortcuts } from '../plans/DeliveryShortcuts.tsx'
 import { DirectoryPicker } from '../components/DirectoryPicker.tsx'
 import { ContextScope } from '../tasks/ContextScope.tsx'
 import { blankAccount, httpOrigin, ResourceAccountEditor } from './ResourceAccountEditor.tsx'
-import { Check, CommandFields, Dialog, DisclosureSummary, Empty, ErrorLine, ExternalLink, Field, SectionHeading, Status, dateTime, message } from '../components/ui.tsx'
+import { Check, CommandFields, Dialog, DisclosureSummary, Empty, ErrorLine, ExternalLink, Field, SectionHeading, dateTime, message } from '../components/ui.tsx'
+import { LatestExecutionStatus, TaskScheduleStatus } from '../tasks/TaskListStatus.tsx'
 import { Editor, ItemActions, blankProject, commandOrNull, filePickerStart, projectNameFromDirectory, remove } from './common.tsx'
 import type { Props } from './common.tsx'
 import { WorkspaceSharingButton } from './WorkspaceSharing.tsx'
@@ -67,9 +68,9 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
   const resources = catalog.resources.filter(resource => resource.projectId === project?.id && resource.iterationId === iteration?.id)
   const customCategories = [...new Set(catalog.resources.map(resource => resource.category))]
     .filter(category => !builtInCategories.has(category) && !combinedCategories.has(category))
-  const recent = runs.flatMap(({ source, runs: [latest], forkCount }) => {
+  const recent = runs.flatMap(({ source, runs: [latest], forkCount, planStatus }) => {
     if (!latest || latest.archivedAt || latest.projectId !== project?.id || (iteration && latest.iterationId !== iteration.id)) return []
-    return [{ source, latest, forkCount }]
+    return [{ source, latest, forkCount, planStatus }]
   })
   const fields = projectFields.filter(({ key }) => project?.context?.[key]?.trim())
   function openElement(element: Resource) {
@@ -248,14 +249,17 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
               <a className="button compact" href={taskHistoryHash({ projectId: project.id, iterationId: iteration?.id })}>更多<ArrowRight size={15} aria-hidden="true" /></a>
             </div>
           </div>
-            {recent.length ? recent.map(({ source, latest, forkCount }) => <button type="button" className="list-row recent-task-row" key={source.id}
+            {recent.length ? recent.map(({ source, latest, forkCount, planStatus }) => <button type="button" className="list-row recent-task-row" key={source.id}
               aria-label={source.title} onClick={() => openRun(latest.id)}>
               <span className="list-description"><strong>{source.title}</strong>
                 <span className="muted">{[!iteration && latest.iterationName, taskTypeLabel(source.taskType), dateTime(latest.updatedAt)].filter(Boolean).join(' · ')}</span>
                 {(latest.id !== source.id || !!forkCount) && <span className="muted">
                   {[latest.id !== source.id && `最近活动 · ${latest.title}`, forkCount && `${forkCount} 个分支`].filter(Boolean).join(' · ')}
                 </span>}
-              </span><Status status={latest.status} />
+              </span><span className="recent-task-states">
+                <span className="caption task-schedule-status">任务状态 · <TaskScheduleStatus status={planStatus} /></span>
+                <LatestExecutionStatus status={latest.status} showLabel />
+              </span>
             </button>) :
               <div className="panel-note">新建任务后，可从这里回看目标、使用的上下文和结果。</div>}
           </section>

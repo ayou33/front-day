@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Activity, Archive, ArchiveRestore, ArrowRight, ChevronRight, Search } from 'lucide-react'
-import { canArchiveTask, statusLabels } from '../../shared/contracts.ts'
+import { canArchiveTask } from '../../shared/contracts.ts'
 import type { Catalog, RunPage, RunStatus, RunSummary } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import { read } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
 import { attentionHash, taskHistoryHash } from '../routes.ts'
 import type { AttentionFilters, TaskHistoryScope } from '../routes.ts'
-import { dateTime, Empty, ErrorLine, formatDuration, message, SectionHeading, Status } from '../components/ui.tsx'
+import { dateTime, Empty, ErrorLine, formatDuration, message, SectionHeading } from '../components/ui.tsx'
 import { TaskAttentionList } from './TaskAttentionList.tsx'
 import type { useTaskAttention } from './TaskAttentionList.tsx'
+import { executionStatusLabels, LatestExecutionStatus, TaskScheduleStatus } from './TaskListStatus.tsx'
 
 const viewModes = { list: '列表', project: '按项目', iteration: '按迭代' } as const
 type ViewMode = keyof typeof viewModes
@@ -26,7 +27,7 @@ function readToolbar(key: string): HistoryToolbar {
     if (!saved) return defaultToolbar
     return {
       query: typeof saved.query === 'string' ? saved.query.slice(0, 200) : '',
-      status: typeof saved.status === 'string' && Object.hasOwn(statusLabels, saved.status) ? saved.status : 'all',
+      status: typeof saved.status === 'string' && Object.hasOwn(executionStatusLabels, saved.status) ? saved.status : 'all',
       projectId: typeof saved.projectId === 'string' && validFilterId.test(saved.projectId) ? saved.projectId : '',
       iterationId: typeof saved.iterationId === 'string' && validFilterId.test(saved.iterationId) ? saved.iterationId : '',
       mode: typeof saved.mode === 'string' && Object.hasOwn(viewModes, saved.mode) ? saved.mode : 'list',
@@ -110,9 +111,9 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   const iterationName = (run: RunSummary) => iterationNames.get(run.iterationId ?? '') ?? run.iterationName
   const iterationChoices = [...iterations.values()].filter(item => !projectId || item.projectId === projectId)
     .map(item => [item.id, projectId ? item.name : `${projectNames.get(item.projectId) ?? '项目'} · ${item.name}`] as const)
-  const matchedRecords = (current?.records ?? []).map(({ source, runs, forkCount, delivery }) => {
+  const matchedRecords = (current?.records ?? []).map(({ source, runs, forkCount, delivery, planStatus }) => {
     const run = runs.find(item => item.id === source.id) ?? runs[0]
-    return { source, run, latest: runs[0], forkCount, delivery }
+    return { source, run, latest: runs[0], forkCount, delivery, planStatus }
   })
   const groups = new Map<string, { label?: string; records: typeof matchedRecords }>()
   for (const record of matchedRecords) {
@@ -132,7 +133,7 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
     finally { setBusy(false) }
   }
 
-  function renderRow({ source, run, latest, forkCount, delivery }: (typeof matchedRecords)[number]) {
+  function renderRow({ source, run, latest, forkCount, delivery, planStatus }: (typeof matchedRecords)[number]) {
     return <tr key={source.id} className={source.archivedAt ? undefined : 'history-task-row'}
       onClick={source.archivedAt ? undefined : event => {
         if (event.target instanceof Element && !event.target.closest('button, a')) open(latest.id)
@@ -142,7 +143,9 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
         {mode === 'project' && iterationName(run) && <small>{iterationName(run)}</small>}
         {(latest.id !== source.id || !!forkCount) && <small>{[latest.id !== source.id && `最近活动 · ${latest.title}`, forkCount ? `${forkCount} 个分支` : ''].filter(Boolean).join(' · ')}</small>}
       </td>
-      <td>{taskTypeLabel(run.taskType)}</td><td><Status status={latest.status} />
+      <td>{taskTypeLabel(run.taskType)}</td>
+      <td><TaskScheduleStatus status={planStatus} />{planStatus && <small>{source.iterationId ? '继承迭代排期' : '项目任务排期'}</small>}</td>
+      <td><LatestExecutionStatus status={latest.status} />
         {delivery && <small>{delivery}</small>}</td>
       <td className="date-cell">{dateTime(latest.updatedAt)}{source.archivedAt && <small>归档于 {dateTime(source.archivedAt)}</small>}</td>
       <td className="date-cell">{formatDuration(latest.durationMs) || '—'}</td>
@@ -155,7 +158,7 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   }
 
   return <>
-    <SectionHeading title="任务记录" description="回看各项目的任务目标、上下文和执行结果。">
+    <SectionHeading title="任务记录" description="查看任务排期状态，回看最近一次执行。">
       <div className="history-switch" role="group" aria-label="任务视图">
         <button type="button" className="button compact" aria-pressed={!attention}
           onClick={() => { if (attention) window.location.hash = initialScope ? taskHistoryHash(initialScope) : '#/runs' }}>全部记录</button>
@@ -188,16 +191,16 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
               && <option value={iterationId}>所选迭代</option>}
             {[...iterationChoices].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
-          <select aria-label="筛选状态" value={status} onChange={event => updateToolbar({ status: event.target.value as HistoryToolbar['status'] })}><option value="all">所有状态</option>
-            {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+          <select aria-label="筛选最近执行状态" value={status} onChange={event => updateToolbar({ status: event.target.value as HistoryToolbar['status'] })}><option value="all">全部执行状态</option>
+            {Object.entries(executionStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
           {filtersChanged && <button type="button" className="button compact"
             onClick={() => updateToolbar({ query: '', status: 'all', archived: false, projectId: initialProject, iterationId: initialIteration })}>重置筛选</button>}
         </div>
         {current && <h2 className="history-count">{matchedRecords.length} 条任务</h2>}
       </div>
-      {matchedRecords.length ? <div className="table-scroll"><table><thead><tr><th>会话</th><th>任务类型</th><th>状态</th><th>最近活动时间</th><th>耗时</th><th aria-label="操作" /></tr></thead>
+      {matchedRecords.length ? <div className="table-scroll"><table><thead><tr><th>会话</th><th>任务类型</th><th>任务状态</th><th>最近执行状态</th><th>最近活动时间</th><th>耗时</th><th aria-label="操作" /></tr></thead>
         {[...groups].map(([key, group]) => <tbody key={key}>
-          {group.label && <tr><th colSpan={6} scope="rowgroup" className="history-group"><h3>{group.label}</h3></th></tr>}
+          {group.label && <tr><th colSpan={7} scope="rowgroup" className="history-group"><h3>{group.label}</h3></th></tr>}
           {group.records.map(renderRow)}
         </tbody>)}
       </table></div> : current ? <Empty icon={archived ? Archive : Activity}

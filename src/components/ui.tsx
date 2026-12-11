@@ -31,9 +31,9 @@ const statusIcons: Record<RunStatus, LucideIcon> = {
   succeeded: CircleCheck, failed: CircleX, stopped: Square, interrupted: TriangleAlert,
 }
 
-export function Status({ status, announce }: { status: RunStatus; announce?: boolean }) {
+export function Status({ status, announce, label = statusLabels[status] }: { status: RunStatus; announce?: boolean; label?: string }) {
   const Icon = statusIcons[status]
-  return <span className={`status status--${status}`} role={announce ? 'status' : undefined}><Icon size={12} aria-hidden="true" />{statusLabels[status]}</span>
+  return <span className={`status status--${status}`} role={announce ? 'status' : undefined}><Icon size={12} aria-hidden="true" />{label}</span>
 }
 
 export function ErrorLine({ text }: { text: string }) {

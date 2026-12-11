@@ -606,7 +606,14 @@ export class Store {
     const page = roots.slice(0, filters.limit)
     const members = this.db.prepare(`SELECT json FROM run_summaries WHERE root_id = ? AND ${scope}
       ORDER BY updated_at DESC, id DESC${paginate ? '' : ' LIMIT 1'}`)
-    const sourceRun = this.db.prepare('SELECT json FROM run_summaries WHERE id = ?')
+    const sourceRun = this.db.prepare(`SELECT summary.json, json_extract(runs.json, '$.dueDate') AS due_date,
+      json_extract(runs.json, '$.taskPlan.status') AS task_plan_status,
+      json_extract(iteration.json, '$.schedule.status') AS iteration_plan_status
+      FROM run_summaries AS summary LEFT JOIN runs ON runs.id = summary.id AND summary.iteration_id = ''
+      LEFT JOIN configs AS iteration ON iteration.kind = 'iterations' AND iteration.id = summary.iteration_id
+      WHERE summary.id = ?`)
+    const latestForPlan = this.db.prepare(`SELECT id, status FROM run_summaries WHERE root_id = ? AND archived = 0
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`)
     const forkCount = this.db.prepare(`SELECT COUNT(*) AS count FROM run_summaries WHERE root_id = ?
       AND json_extract(json, '$.contextMode') = 'fork'`)
     const records = page.flatMap(({ root_id }) => {
@@ -618,7 +625,17 @@ export class Store {
       if (!source || !runs.length) return []
       const delivery = paginate && (source.openReviewIds || source.stageNeedsReview || runs.some(run => run.stageNeedsReview))
         ? this.taskDelivery(runs[0].id) : undefined
-      return [{ source, runs, forkCount: Number(forks?.count ?? 0), ...(delivery && { delivery: deliveryLabel(delivery) }) }]
+      let planStatus = (source.iterationId ? row?.iteration_plan_status : row?.due_date ? row.task_plan_status : undefined) as PlanStatus | null | undefined
+      if (!source.iterationId && row?.due_date && !planStatus) {
+        const latest = latestForPlan.get(root) ?? runs[0]
+        const currentDelivery = latest.id === runs[0].id ? delivery : undefined
+        const planDelivery = latest.status === 'succeeded'
+          ? currentDelivery ?? this.taskDelivery(String(latest.id)) : undefined
+        const counts = planDelivery && deliveryCounts(planDelivery)
+        planStatus = scheduledPlanStatus({ status: String(latest.status), complete: !!counts && !counts.remaining && !counts.blockedStages })
+      }
+      return [{ source, runs, forkCount: Number(forks?.count ?? 0), ...(delivery && { delivery: deliveryLabel(delivery) }),
+        ...(planStatus && { planStatus }) }]
     })
     const last = page.at(-1)
     return { records, next: last && roots.length > filters.limit ? `${last.priority}|${last.latest}|${last.root_id}` : undefined }

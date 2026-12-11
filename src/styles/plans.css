@@ -81,10 +81,6 @@
 }
 
 .plan-legend li { display: flex; align-items: center; gap: 5px; }
-.plan-legend-icon { flex: 0 0 auto; color: var(--plan-tone); }
-.plan-status--in-progress .plan-legend-icon { color: var(--plan-active); animation: plan-spin 1.8s linear infinite; transform-box: fill-box; transform-origin: center; }
-.plan-status--done .plan-legend-icon { color: var(--plan-done); }
-.plan-status--overdue .plan-legend-icon { color: var(--plan-overdue); }
 
 .plan-weekdays, .plan-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 
@@ -234,12 +230,9 @@
 .plan-event.plan-status--done:hover { border-color: var(--plan-done); filter: brightness(1.06); }
 .plan-event:is(.plan-status--in-progress, .plan-status--done, .plan-overdue) .plan-event-edge::after { background: currentColor; opacity: .35; }
 .plan-event:is(.plan-status--in-progress, .plan-status--done, .plan-overdue):is(:hover, :focus-visible) .plan-event-edge::after { opacity: .7; }
-.plan-event-icon { flex: 0 0 auto; }
 .plan-status--done .plan-event-icon { color: var(--plan-done-ink); }
 .plan-event-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.plan-status--in-progress:not(.plan-overdue) .plan-event-icon { animation: plan-spin 1.8s linear infinite; transform-box: fill-box; transform-origin: center; }
 .plan-status--done .plan-event-label { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--plan-done-ink) 70%, transparent); opacity: .8; }
-@keyframes plan-spin { to { transform: rotate(360deg); } }
 
 .plan-event:hover { border-color: var(--plan-tone); }
 .plan-event:focus-visible { outline-offset: -2px; }

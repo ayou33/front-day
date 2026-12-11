@@ -155,6 +155,7 @@
 }
 .iteration-row:hover, .recent-task-row:hover { background: var(--surface-hover); }
 .recent-task-row .muted { display: block; overflow-wrap: anywhere; }
+.recent-task-states { display: grid; justify-items: end; gap: 3px; flex: none; }
 .recent-task-row:focus-visible { outline-offset: -2px; }
 .iteration-row:last-child { border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px); }
 
