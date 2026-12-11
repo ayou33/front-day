@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Activity, Archive, ArchiveRestore, ArrowRight, ChevronRight, Search } from 'lucide-react'
+import { Activity, Archive, ArchiveRestore, ArrowRight, ChevronRight, Search, Trash2 } from 'lucide-react'
 import { canArchiveTask } from '../../shared/contracts.ts'
 import type { Catalog, RunPage, RunStatus, RunSummary } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
-import { read } from '../api.ts'
+import { read, request } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
 import { attentionHash, taskHistoryHash } from '../routes.ts'
 import type { AttentionFilters, TaskHistoryScope } from '../routes.ts'
@@ -54,6 +54,7 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
     try { localStorage.setItem(storageKey, JSON.stringify(toolbar)) } catch { /* private mode */ }
   }, [initialScope, storageKey, toolbar])
   const [busy, setBusy] = useState(false)
+  const [selected, setSelected] = useState(() => new Map<string, string>())
   const attention = !!attentionFilters
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState<{ key: string; text: string }>()
@@ -61,7 +62,10 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   const [page, setPage] = useState<{ key: string; value: RunPage }>()
   const [pages, setPages] = useState<{ filter: string; cursors: string[] }>({ filter: '', cursors: [] })
   function updateToolbar(patch: Partial<HistoryToolbar>) {
-    if (Object.keys(patch).some(key => key !== 'mode')) setPages({ filter: '', cursors: [] })
+    if (Object.keys(patch).some(key => key !== 'mode')) {
+      setPages({ filter: '', cursors: [] })
+      setSelected(new Map())
+    }
     setToolbar(previous => ({ ...previous, ...patch }))
   }
   const initialProject = initialScope?.projectId ?? ''
@@ -96,6 +100,7 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
     const explicitIteration = !!initialIteration && iterationId === initialIteration && projectId === initialProject
     if (!matchProject || (!matchIteration && !explicitIteration)) {
       setPages({ filter: '', cursors: [] })
+      setSelected(new Map())
       setToolbar(previous => ({ ...previous, projectId: matchProject ? projectId : initialProject,
         iterationId: matchProject && matchIteration ? iterationId : projectId === initialProject ? initialIteration : '' }))
     }
@@ -115,6 +120,9 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
     const run = runs.find(item => item.id === source.id) ?? runs[0]
     return { source, run, latest: runs[0], forkCount, delivery, planStatus }
   })
+  const pageSources = matchedRecords.map(({ source }) => source).filter(source => source.archivedAt)
+  const checkedCount = pageSources.filter(({ id }) => selected.has(id)).length
+  const allChecked = pageSources.length > 0 && checkedCount === pageSources.length
   const groups = new Map<string, { label?: string; records: typeof matchedRecords }>()
   for (const record of matchedRecords) {
     const { run } = record
@@ -128,16 +136,51 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   async function toggleArchive(run: RunSummary) {
     setBusy(true)
     setError('')
-    try { await setArchived(run.id, !run.archivedAt); refreshPage(value => value + 1) }
+    try {
+      await setArchived(run.id, !run.archivedAt)
+      updateSelection([run], false)
+      refreshPage(value => value + 1)
+    }
     catch (error) { setError(message(error)) }
     finally { setBusy(false) }
   }
 
+  function updateSelection(runs: RunSummary[], checked: boolean) {
+    setSelected(previous => {
+      const next = new Map(previous)
+      for (const { id, archivedAt } of runs) {
+        if (checked && archivedAt) next.set(id, archivedAt)
+        else next.delete(id)
+      }
+      return next
+    })
+  }
+
+  async function deleteArchived(selection: Map<string, string>, title?: string) {
+    if (busy || !selection.size) return
+    const target = title ? `「${title}」` : `选中的 ${selection.size} 条归档会话`
+    if (!window.confirm(`永久删除${target}？所选会话的续改、日志、附件和项目任务排期都会删除。此操作无法撤销。`)) return
+    setBusy(true)
+    setError('')
+    try {
+      const runs = [...selection].map(([id, archivedAt]) => ({ id, archivedAt }))
+      await request('/runs', 'DELETE', { runs })
+      setSelected(previous => new Map([...previous].filter(([id]) => !selection.has(id))))
+      refreshPage(value => value + 1)
+    } catch (error) { setError(message(error)) }
+    finally { setBusy(false) }
+  }
+
   function renderRow({ source, run, latest, forkCount, delivery, planStatus }: (typeof matchedRecords)[number]) {
+    const { id, archivedAt } = source
     return <tr key={source.id} className={source.archivedAt ? undefined : 'history-task-row'}
       onClick={source.archivedAt ? undefined : event => {
         if (event.target instanceof Element && !event.target.closest('button, a')) open(latest.id)
       }}>
+      {archived && <td className="history-select">
+        {archivedAt && <input type="checkbox" aria-label={`选择${source.title}`} disabled={busy} checked={selected.has(id)}
+          onChange={event => updateSelection([source], event.target.checked)} />}
+      </td>}
       <td>{source.archivedAt ? <strong>{source.title}</strong> : <button className="row-link" onClick={() => open(latest.id)}>{source.title}</button>}
         {mode === 'list' && <small>{[projectName(run), iterationName(run)].filter(Boolean).join(' · ')}</small>}
         {mode === 'project' && iterationName(run) && <small>{iterationName(run)}</small>}
@@ -152,6 +195,8 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
       <td><div className="action-row history-actions">
         {(source.archivedAt || canArchiveTask(source) && canArchiveTask(latest)) && <button className="button compact" disabled={busy} aria-label={`${source.archivedAt ? '恢复' : '归档'}${source.title}`}
           onClick={() => void toggleArchive(source)}>{source.archivedAt ? <ArchiveRestore size={15} /> : <Archive size={15} />}{source.archivedAt ? '恢复' : '归档'}</button>}
+        {archivedAt && <button type="button" className="button compact danger" disabled={busy} aria-label={`删除${source.title}`}
+          onClick={() => void deleteArchived(new Map([[id, archivedAt]]), source.title)}><Trash2 size={15} />删除</button>}
         {!source.archivedAt && <button className="icon-button" aria-label={`查看${source.title}`} onClick={() => open(latest.id)}><ChevronRight size={17} /></button>}
       </div></td>
     </tr>
@@ -197,10 +242,22 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
             onClick={() => updateToolbar({ query: '', status: 'all', archived: false, projectId: initialProject, iterationId: initialIteration })}>重置筛选</button>}
         </div>
         {current && <h2 className="history-count">{matchedRecords.length} 条任务</h2>}
+        {archived && selected.size > 0 && <div className="action-row">
+          <button type="button" className="button compact danger" disabled={busy} onClick={() => void deleteArchived(selected)}>
+            <Trash2 size={15} />删除所选（{selected.size}）
+          </button>
+          <button type="button" className="button compact" disabled={busy} onClick={() => setSelected(new Map())}>清空选择</button>
+        </div>}
       </div>
-      {matchedRecords.length ? <div className="table-scroll"><table><thead><tr><th>会话</th><th>任务类型</th><th>任务状态</th><th>最近执行状态</th><th>最近活动时间</th><th>耗时</th><th aria-label="操作" /></tr></thead>
+      {matchedRecords.length ? <div className="table-scroll"><table><thead><tr>
+        {archived && <th className="history-select" scope="col">
+          <input type="checkbox" aria-label="全选本页归档任务" disabled={busy || !pageSources.length} checked={allChecked}
+            ref={input => { if (input) input.indeterminate = checkedCount > 0 && !allChecked }}
+            onChange={event => updateSelection(pageSources, event.target.checked)} />
+        </th>}
+        <th>会话</th><th>任务类型</th><th>任务状态</th><th>最近执行状态</th><th>最近活动时间</th><th>耗时</th><th aria-label="操作" /></tr></thead>
         {[...groups].map(([key, group]) => <tbody key={key}>
-          {group.label && <tr><th colSpan={7} scope="rowgroup" className="history-group"><h3>{group.label}</h3></th></tr>}
+          {group.label && <tr><th colSpan={archived ? 8 : 7} scope="rowgroup" className="history-group"><h3>{group.label}</h3></th></tr>}
           {group.records.map(renderRow)}
         </tbody>)}
       </table></div> : current ? <Empty icon={archived ? Archive : Activity}

@@ -614,6 +614,14 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       const record = publicRun(workflow.requireRun(id), compact)
       return send(res, compact ? { record, cursor: store.eventCursor(id) } : record)
     }
+    if (req.method === 'DELETE' && !action && parts.length <= 3) {
+      const confirmation = z.object({ archivedAt: z.iso.datetime() })
+      const selection = id
+        ? [{ id, ...confirmation.parse(await json(req, 2048)) }]
+        : z.object({ runs: z.array(confirmation.extend({ id: z.string().min(1).max(100) })).min(1) }).parse(await json(req)).runs
+      workflow.deleteArchivedConversations(selection)
+      return send(res, { ok: true })
+    }
     if (id && action === 'review' && requestId && parts.length === 5 && req.method === 'POST') {
       workflow.review(id, requestId, taskReviewSchema.parse(await json(req, taskRequestLimit)))
       return send(res, publicRun(workflow.requireRun(id)))

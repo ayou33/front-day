@@ -5,7 +5,7 @@ import type { PromptTemplateSnapshot, PromptTemplateTrial } from '../../shared/p
 import { realpath } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
-import type { Attempt, ContextDifference, ContextSnapshot, Dispatch, FileChange, FileChangePreview, QueuedRunFollowup, Run, RunFollowupDelivery, RunStatus, StageSnapshot } from '../../shared/contracts.ts'
+import type { ArchivedRun, Attempt, ContextDifference, ContextSnapshot, Dispatch, FileChange, FileChangePreview, QueuedRunFollowup, Run, RunFollowupDelivery, RunStatus, StageSnapshot } from '../../shared/contracts.ts'
 import { reviewImageId } from '../../shared/task-review.ts'
 import { maxGoalImages } from '../../shared/goal-images.ts'
 import type { TaskReviewWrite } from '../../shared/schemas.ts'
@@ -1030,6 +1030,14 @@ export class Workflow {
       if (blocked) throw new HttpError(409, blocked.id === id ? '任务开始且进入非活动状态后方可归档' : '关联的续改任务尚未结束，暂不能归档')
     }
     this.store.saveConversationArchive(targets.filter(target => archived !== !!target.archivedAt), archived ? time() : undefined)
+  }
+
+  deleteArchivedConversations(selection: Pick<ArchivedRun, 'id' | 'archivedAt'>[]) {
+    const roots = new Set(selection.map(({ id }) => id))
+    if ([...this.active.keys()].some(runId => roots.has(this.store.runRootId(runId) ?? runId))) {
+      throw new HttpError(409, '会话还有执行在收尾，请稍后再删除')
+    }
+    this.store.deleteArchivedConversations(selection)
   }
 
   async close() {

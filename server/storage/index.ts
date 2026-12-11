@@ -6,8 +6,8 @@ import { DatabaseSync } from 'node:sqlite'
 import type { GoalImageContent } from '../../shared/goal-images.ts'
 import { maxGoalImageBytes } from '../../shared/goal-images.ts'
 import { reviewAttentionId, reviewImageId } from '../../shared/task-review.ts'
-import type { Attempt, Dispatch, FileChangePreview, PlanCalendarData, PlanDayMarks, RecentProjectTasks } from '../../shared/contracts.ts'
-import { terminalStatuses } from '../../shared/contracts.ts'
+import type { ArchivedRun, Attempt, Dispatch, FileChangePreview, PlanCalendarData, PlanDayMarks, RecentProjectTasks } from '../../shared/contracts.ts'
+import { canArchiveTask, terminalStatuses } from '../../shared/contracts.ts'
 import type { Account, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunStatus, RunSummary, ScheduledTask } from '../../shared/contracts.ts'
 import { byPlanOrder, planDatesOverlap, scheduledPlanStatus } from '../../shared/plans.ts'
 import type { PlanDates, PlanStatus } from '../../shared/plans.ts'
@@ -27,7 +27,7 @@ import { ModelApiSettings } from './model-apis.ts'
 import { packRunEvents, readEventPage, sessionUsageFilter } from './event-blocks.ts'
 import type { EventSelection } from './event-blocks.ts'
 import { parse } from './parse.ts'
-import { deleteProjectData } from './project-cleanup.ts'
+import { deleteProjectData, deleteRunData, removePlanOrderItems, removeRunExperienceSources } from './project-cleanup.ts'
 
 function accountBinding(account: Account) {
   return JSON.stringify([account.id, account.origin, account.username])
@@ -860,6 +860,29 @@ export class Store {
       this.events.emit(run.id, event)
       if (changed) this.events.emit(taskNoticeEvent, created)
     }
+  }
+
+  deleteArchivedConversations(selection: Pick<ArchivedRun, 'id' | 'archivedAt'>[]) {
+    const roots = new Set(selection.map(({ id }) => id))
+    if (!roots.size || roots.size !== selection.length) throw new HttpError(400, '请选择不同的归档会话')
+    this.flushOutput()
+    this.transaction(() => {
+      const ids = selection.flatMap(({ id, archivedAt }) => {
+        const run = this.getRun(id)
+        if (!run) throw new HttpError(404, '找不到任务')
+        if (this.runRootId(id) !== id || run.continuation) throw new HttpError(409, '请在任务记录中删除整个会话')
+        if (!run.archivedAt || run.archivedAt !== archivedAt) throw new HttpError(409, '归档状态已变更，请重新确认')
+        const targets = this.conversationRuns(id)
+        if (targets.some(target => !target.archivedAt || !canArchiveTask(target))) {
+          throw new HttpError(409, '仅可删除已完整归档且执行已结束的会话')
+        }
+        return targets.map(target => target.id)
+      })
+      deleteRunData(this.db, ids)
+      removeRunExperienceSources(this.db, ids)
+      removePlanOrderItems(this.db, new Set([...roots].map(id => `task:${id}`)))
+    })
+    this.events.emit(taskNoticeEvent, [])
   }
 
   private updateTaskNotices(run: Run, at: string) {

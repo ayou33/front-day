@@ -11,6 +11,7 @@ import type { ApiDeps } from '../server/http/api.ts'
 import { Store } from '../server/storage/index.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
 import { loadPreferences } from '../server/preferences.ts'
+import { Workflow } from '../server/run/workflow.ts'
 import { createBackup, prepareRestore } from '../server/storage/backup.ts'
 import { harness } from './support.ts'
 
@@ -123,4 +124,64 @@ test('存储管理仅清理已结束任务选中的类别，保留轮次、用�
   const compacted = await request<{ usage: StorageUsage; checkpointPending: boolean }>('POST', { action: 'compact', dataDirectory })
   assert.equal(compacted.checkpointPending, false)
   assert.equal(compacted.usage.reusableBytes, 0)
+})
+
+test('归档会话可整批删除，任一项归档状态失效时整批保留', async t => {
+  const store = new Store(':memory:')
+  const workflow = new Workflow(store, () => defaultPreferences, () => 'http://localhost')
+  t.after(async () => { await workflow.close(); store.close() })
+  const deps = { store: () => store, workflow: () => workflow } as ApiDeps
+  const date = '2026-12-08T00:00:00Z'
+  const project = store.saveConfig('projects', { name: '测试项目', directory: process.cwd(), description: '', testCommand: null })
+  const root: Run = { id: 'archive-root', title: '原任务', brief: '', templateName: '', createdAt: date, updatedAt: date,
+    status: 'succeeded', started: true, stageIndex: 0, stages: [], attempts: [], pending: [], resources: [], accounts: [],
+    project, dueDate: '2026-12-08' }
+  const child: Run = { ...root, id: 'archive-child', continuation: { parentId: root.id, mode: 'handoff', parentTitle: root.title } }
+  const second: Run = { ...root, id: 'second-task', title: '第二个归档任务' }
+  const other: Run = { ...root, id: 'other-task', title: '其他任务' }
+  for (const run of [root, child, second, other]) {
+    store.saveRun(run)
+    store.appendOutput(run, 'agent_text', 'chunk', { text: '输出' })
+    store.db.prepare("INSERT INTO goal_images (run_id, id, mime, bytes) VALUES (?, '1', 'image/png', ?)").run(run.id, Buffer.from('fixture'))
+    store.db.prepare("INSERT INTO run_file_previews VALUES (?, 0, 1, 'src/a.ts', '{}')").run(run.id)
+  }
+  store.db.prepare("INSERT INTO settings VALUES ('calendar-plan-order:2026-12-08', ?)").run(JSON.stringify([`task:${root.id}`, `task:${second.id}`, `task:${other.id}`, 'manual-plan']))
+  const requestDelete = async (body: unknown, id?: string) => {
+    const parts = id ? ['api', 'runs', id] : ['api', 'runs']
+    const url = new URL(`http://localhost/${parts.join('/')}`)
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+      method: 'DELETE', headers: { 'content-type': 'application/json' },
+    }) as unknown as IncomingMessage
+    let result: unknown
+    const res = { writeHead() {}, end(json: string) { result = JSON.parse(json) } } as unknown as ServerResponse
+    await api(deps, req, res, url, parts)
+    return result
+  }
+  const deleteRun = (id: string, archivedAt: string) => requestDelete({ archivedAt }, id)
+
+  await assert.rejects(deleteRun(root.id, date), /归档状态已变更/)
+  store.saveConversationArchive([root], date)
+  await assert.rejects(deleteRun(root.id, date), /完整归档/)
+  workflow.setArchived(root.id, false)
+  workflow.setArchived(root.id, true)
+  const archivedAt = store.getRun(root.id)!.archivedAt!
+  await assert.rejects(deleteRun(root.id, date), /归档状态已变更/)
+  await assert.rejects(deleteRun(child.id, archivedAt), /删除整个会话/)
+  const rootSelection = { id: root.id, archivedAt }
+  await assert.rejects(requestDelete({ runs: [rootSelection, { id: second.id, archivedAt }] }), /归档状态已变更/)
+  assert.ok(store.getRun(root.id))
+  assert.ok(store.getRun(child.id))
+  assert.ok(store.getRun(second.id))
+  await assert.rejects(requestDelete({ runs: [rootSelection, rootSelection] }), /请选择不同/)
+  workflow.setArchived(second.id, true)
+  const secondSelection = { id: second.id, archivedAt: store.getRun(second.id)!.archivedAt }
+  assert.deepEqual(await requestDelete({ runs: [rootSelection, secondSelection] }), { ok: true })
+  assert.deepEqual(store.listRuns().map(run => run.id), [other.id])
+  assert.deepEqual(store.runPage({ archived: true, limit: 20 }).records, [])
+  for (const table of ['goal_images', 'run_file_previews', 'run_events']) {
+    assert.deepEqual(store.db.prepare(`SELECT DISTINCT run_id FROM ${table}`).all().map(row => row.run_id), [other.id])
+  }
+  assert.deepEqual(store.calendarPlanOrder({ startDate: '2026-12-08', endDate: '2026-12-08' })['2026-12-08'],
+    [`task:${other.id}`, 'manual-plan'])
+  assert.equal(store.getConfig('projects', project.id)?.name, project.name)
 })
