@@ -77,6 +77,7 @@ export const configSchemas = {
   engines: z.object({
     name, provider: z.enum(engineProviders), executable: z.string().trim().max(1000).refine(value => !value.includes('\0')),
     model: z.string().trim().max(200), mode: z.enum(modes), approvalMode: z.enum(approvalModes).optional(),
+    inferenceLocation: z.enum(['cloud', 'local']).optional(),
   }),
   templates: z.object({ name, description: notes, stages: z.array(z.object({
     name, kind: z.enum(['agent', 'test']), prompt: notes, engineId: z.string(), mode: z.enum(['', ...modes]).default(''),

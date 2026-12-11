@@ -11,6 +11,7 @@ import type { experienceSourceSchema, experienceUpdateSchema } from '../shared/p
 import { experiencePromptBudget, experiencePromptLimit } from '../shared/project-experiences.ts'
 import type { AppliedExperience, ExperienceFeedback, ExperienceOrigin, ExperienceRule, ExperienceSource, ProjectExperience } from '../shared/project-experiences.ts'
 import { HttpError } from './errors.ts'
+import { object, string } from './rpc.ts'
 import type { TextGenerator } from './executors/api/model.ts'
 import { resolveGuideFile, resolveGuideScope } from './resources/guide-files.ts'
 import type { Store } from './storage/index.ts'
@@ -130,13 +131,45 @@ function runSources(store: Store, run: Run): ExperienceSource[] {
 
 function agentSummary(source: string | undefined) {
   if (!source) return ''
-  const safe = source.split(/(?<=[。！？])|\r?\n/).filter(part => !containsSensitiveText(part)).join('\n').trim()
+  const safe = safeAgentText(source)
   return (safe.length <= 1200 ? safe : `${safe.slice(0, 600)}\n…\n${safe.slice(-596)}`).toWellFormed()
 }
 
-function mayShareAgentSummary(store: Store, run: Run) {
+function safeAgentText(source: string) {
+  return source.split(/(?<=[。！？])|\r?\n/).filter(part => !containsSensitiveText(part)).join('\n').trim()
+}
+
+function agentProgress(store: Store, turn: ConversationTurn) {
+  if (turn.legacy || turn.seq === undefined || turn.end === undefined) return
+  const messages = new Map<unknown, string>()
+  const selection = { stage: turn.stage, attempt: turn.attempt, through: turn.end }
+  let after = turn.seq
+  for (;;) {
+    const events = store.history(turn.runId, after, 500, { ...selection, kinds: ['agent_text'] })
+    if (!events.length) break
+    for (const event of events) {
+      const data = object(event.data)
+      const id = data.id ?? turn.id
+      const text = string(data.text)
+      messages.set(id, data.replace ? text : (messages.get(id) ?? '') + text)
+    }
+    after = events.at(-1)!.seq
+  }
+  const reply = turn.reply?.trim()
+  const progress = [...messages.values()].map(message => {
+    // Some engines stream intermediate messages and the final reply under one ID.
+    const text = reply && message.trimEnd().endsWith(reply) ? message.trimEnd().slice(0, -reply.length) : message
+    return safeAgentText(text.replace(/```[\s\S]*?(?:```|$)/g, ''))
+  }).filter(Boolean).join('\n\n')
+  return progress.length > 2400 ? `${progress.slice(0, 1198)}\n…\n${progress.slice(-1199)}`.toWellFormed()
+    : progress || undefined
+}
+
+function hasShareableAgentContext(store: Store, run: Run) {
   const project = store.getConfig('projects', run.project.id)
-  if (!project || !usesProjectFiles(project, run) || !usesProjectFiles(run.project, run) || hasLocalExperienceContext(run) || run.apiExcluded?.length) return false
+  if (!project || !usesProjectFiles(project, run) || !usesProjectFiles(run.project, run) || run.apiExcluded?.length) return false
+  if (run.attempts.some(attempts => attempts.some(attempt =>
+    attempt.projectExperiences?.some(experience => containsSensitiveText(experience.text))))) return false
   const iteration = run.iteration && store.getConfig('iterations', run.iteration.id)
   if ([run.project.agentGuide, project.agentGuide, run.iteration?.agentGuide, iteration?.agentGuide]
     .some(guide => guide && guide.share !== 'shared')) return false
@@ -144,8 +177,21 @@ function mayShareAgentSummary(store: Store, run: Run) {
     && (!resource.iterationId || resource.iterationId === run.iteration?.id))].some(resource => apiGuideSourceRestricted(resource, run))
 }
 
-function agentSources(store: Store, run: Run, external = false, turn?: ConversationTurn): ExperienceSource[] {
-  if (external && !mayShareAgentSummary(store, run)) return []
+function mayShareAgentEvidence(store: Store, run: Run) {
+  // A continuation can echo restricted context supplied by an earlier run.
+  const seen = new Set<string>()
+  let source: Run | undefined = run
+  while (source && !seen.has(source.id)) {
+    if (!hasShareableAgentContext(store, source)) return false
+    seen.add(source.id)
+    source = source.continuation ? store.getRun(source.continuation.parentId) : undefined
+  }
+  return true
+}
+
+function agentSources(store: Store, run: Run, external = false, turn?: ConversationTurn, includeProgress = false) {
+  if (external && !mayShareAgentEvidence(store, run)) return []
+  const turns = includeProgress ? conversationTurns(store, run) : []
   return run.attempts.flatMap((attempts, stageIndex) => {
     if (turn && (turn.stage !== stageIndex || turn.status !== 'succeeded')) return []
     const attempt = turn ? attempts.find(item => item.number === turn.attempt) : attempts.at(-1)
@@ -162,8 +208,10 @@ function agentSources(store: Store, run: Run, external = false, turn?: Conversat
     if (!reply && !changes) return []
     const text = [changes && changes !== reply && changes.slice(0, 240), reply, reported && `Agent 自报验证：${reported.slice(0, 200)}`]
       .filter(Boolean).join('\n')
-    return [{ runId: run.id, rootId: store.runRootId(run.id) ?? run.id, title: run.title, text, verification,
-      turnId: turn?.id, turn: turn?.seq, iterationId: run.iteration?.id, taskType: run.taskType || undefined } satisfies ExperienceSource]
+    const evidenceTurn = turn ?? turns.findLast(item => item.stage === stageIndex && item.attempt === attempt.number && item.status === 'succeeded')
+    const source = { runId: run.id, rootId: store.runRootId(run.id) ?? run.id, title: run.title, text, verification,
+      turnId: evidenceTurn?.id, turn: evidenceTurn?.seq, iterationId: run.iteration?.id, taskType: run.taskType || undefined } satisfies ExperienceSource
+    return [{ ...source, agentProgress: includeProgress && evidenceTurn ? agentProgress(store, evidenceTurn) : undefined }]
   })
 }
 
@@ -194,28 +242,31 @@ export function experienceTurns(store: Store, runId: string) {
   }))
 }
 
-function extractionMaterial(store: Store, runId: string, turnId?: string, external = false) {
+function extractionSource(store: Store, runId: string, turnId?: string) {
   const { run } = experienceSources(store, runId)
   experienceProject(store, run.project.id, true)
   const session = turnId ? experienceSession(store, run) : undefined
   const selectedTurn = session?.turns.find(turn => turn.id === turnId)
   if (turnId && !selectedTurn) throw new HttpError(404, '找不到当前会话的该轮次')
   const sourceRun = selectedTurn ? session!.sources.get(selectedTurn.runId)! : run
-  const selected = selectedTurn ? [selectedTurn] : conversationTurns(store, run)
-  const selectedTurns = selected.length > 24 ? [selected[0], ...selected.slice(-23)] : selected
   const goal = (run.goal ?? run.title).slice(0, 1600).toWellFormed()
-  const turns = selectedTurns.map(({ input, supplements, seq, test }) => ({
-    seq, input: input.slice(0, 500), supplements: supplements?.slice(0, 4).map(text => text.slice(0, 400)), test: test?.code,
-  }))
   const source: ExperienceSource = { runId: sourceRun.id, rootId: store.runRootId(sourceRun.id) ?? sourceRun.id, title: sourceRun.title,
     text: (selectedTurn?.input ?? goal).slice(0, 1600).toWellFormed(), seq: selectedTurn?.seq,
     turn: selectedTurn?.seq, turnId: selectedTurn?.id, iterationId: sourceRun.iteration?.id, taskType: sourceRun.taskType || undefined }
-  return { run, source, material: { goal: turnId ? undefined : goal, turns,
-    agentSummaries: agentSources(store, sourceRun, external, selectedTurn).map(({ text, verification }) => ({ text, verification })) } }
+  return { run, source, sourceRun, selectedTurn, goal }
 }
 
 export async function suggestExperience(store: Store, runId: string, turnId: string | undefined, generate: TextGenerator, external: boolean) {
-  const { run, material } = extractionMaterial(store, runId, turnId, external)
+  const { run, sourceRun, selectedTurn, goal } = extractionSource(store, runId, turnId)
+  const selected = selectedTurn ? [selectedTurn] : conversationTurns(store, run)
+  const selectedTurns = selected.length > 24 ? [selected[0], ...selected.slice(-23)] : selected
+  const shareAgentEvidence = !external || mayShareAgentEvidence(store, sourceRun)
+  const turns = selectedTurns.map(turn => ({
+    seq: turn.seq, input: turn.input.slice(0, 500), supplements: turn.supplements?.slice(0, 4).map(text => text.slice(0, 400)),
+    test: turn.test?.code, agentProgress: shareAgentEvidence ? agentProgress(store, turn) : undefined,
+  }))
+  const material = { goal: turnId ? undefined : goal, turns,
+    agentSummaries: shareAgentEvidence ? agentSources(store, sourceRun, false, selectedTurn).map(({ text, verification }) => ({ text, verification })) : [] }
   if (external && containsSensitiveText(JSON.stringify(material))) throw new HttpError(409, '所选轮次包含疑似凭据，请使用本机引擎或手动输入')
   const version = promptTemplateDetail(store, 'experience-extract', run.project.id).effective
   const answer = await generate(JSON.stringify(material), promptInstructions('experience-extract', version))
@@ -223,7 +274,7 @@ export async function suggestExperience(store: Store, runId: string, turnId: str
 }
 
 export function submitExperiences(store: Store, runId: string, origin: ExperienceOrigin, texts: string[]) {
-  const { run, source } = extractionMaterial(store, runId, origin.turn)
+  const { run, source } = extractionSource(store, runId, origin.turn)
   if (origin.scope === 'iteration' && !run.iteration) throw new HttpError(409, '当前任务没有所属迭代')
   const iterationId = origin.scope === 'iteration' ? run.iteration?.id : undefined
   writableIteration(store, run.project.id, iterationId)
@@ -337,7 +388,8 @@ export async function scanProjectExperiences(store: Store, projectId: string, ge
       const count = evidenceCounts.get(rootId) ?? 0
       if (count >= 6) return []
       const corrections = runSources(store, run).filter(source => !containsSensitiveText(source.text))
-      const summaries = agentSources(store, run, options.external)
+        .map(source => ({ ...source, agentProgress: undefined }))
+      const summaries = agentSources(store, run, options.external, undefined, true)
       const sources = [...corrections.slice(0, 3), ...summaries, ...corrections.slice(3)].slice(0, Math.min(4, 6 - count))
       evidenceCounts.set(rootId, count + sources.length)
       if (sources.length) runs.set(run.id, run)
@@ -368,7 +420,8 @@ export async function scanProjectExperiences(store: Store, projectId: string, ge
     .slice(0, 30).map(({ text, iterationId, taskType, status, awaitingEvidence }) => ({ text, iterationId, taskType, status, awaitingEvidence }))
   if (options.current && !options.current()) return { created: 0, enoughEvidence: true }
   const input = JSON.stringify({ guides: [{ text: visibleGuides[0] }, ...iterations.map((id, index) => ({ iterationId: id, text: visibleGuides[index + 1] }))],
-    existing, evidence: evidence.map(({ rootId, iterationId, taskType, text, tests, verification }, index) => ({ rootId, iterationId, taskType, tests, verification, index, text: verification ? text : text.slice(0, 600) })) })
+    existing, evidence: evidence.map(({ rootId, iterationId, taskType, text, tests, verification, agentProgress }, index) =>
+      ({ rootId, iterationId, taskType, tests, verification, agentProgress, index, text: verification ? text : text.slice(0, 600) })) })
   const version = promptTemplateDetail(store, 'experience-scan', projectId).effective
   const instructions = promptInstructions('experience-scan', version)
   let result = scanSuggestions(await generate(input, instructions), evidence)
@@ -394,7 +447,7 @@ export async function scanProjectExperiences(store: Store, projectId: string, ge
       })) continue
       const iterationId = new Set(cited.map(item => item.iterationId)).size === 1 ? cited[0].iterationId : undefined
       writableIteration(store, projectId, iterationId)
-      const sources = independent.map(({ tests: _tests, ...source }) => source)
+      const sources = independent.map(({ tests: _tests, agentProgress: _progress, ...source }) => source)
       const rule = { text: suggestion.text, taskType: cited[0].taskType, iterationId }
       const covered = guides.some(text => text.includes(rule.text))
       const guideNote = covered ? '现有 Agent 指引包含相同正文。' : suggestion.guideNote ?? undefined

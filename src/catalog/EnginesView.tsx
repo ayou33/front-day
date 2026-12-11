@@ -157,7 +157,7 @@ export function EnginesView({ catalog, refresh }: Props) {
     </div>
     {engineEdit && editingGuide && <Editor kind="engines" value={engineEdit} close={() => setEngineEdit(null)} refresh={refresh} title={engineEdit.id ? '编辑 Agent 配置' : '添加 Agent 配置'}>
       <Field label="配置名称"><input required value={engineEdit.name} onChange={event => setEngineEdit({ ...engineEdit, name: event.target.value })} /></Field>
-      <div className="form-columns"><Field label="引擎"><select value={engineEdit.provider} onChange={event => setEngineEdit({ ...engineEdit, provider: event.target.value as Engine['provider'], executable: '', model: '' })}>
+      <div className="form-columns"><Field label="引擎"><select value={engineEdit.provider} onChange={event => setEngineEdit({ ...engineEdit, provider: event.target.value as Engine['provider'], executable: '', model: '', inferenceLocation: undefined })}>
         {engineProviders.map(provider => <option key={provider} value={provider}>{engineGuides[provider].name}</option>)}
       </select></Field><Field label="默认运行模式"><select value={engineEdit.mode} onChange={event => setEngineEdit({ ...engineEdit, mode: event.target.value as Engine['mode'] })}>
         {Object.entries(modes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -169,6 +169,11 @@ export function EnginesView({ catalog, refresh }: Props) {
       <ExternalLink href={editingGuide.docs}>安装与连接文档</ExternalLink>
       {editingGuide.model === 'cursor' ? <CursorModelField model={engineEdit.model} onChange={model => setEngineEdit({ ...engineEdit, model })} />
         : <Field label="模型 ID" detail="留空使用引擎默认模型。"><input className="mono" value={engineEdit.model} onChange={event => setEngineEdit({ ...engineEdit, model: event.target.value })} /></Field>}
+      <Field label="经验提炼的推理去向" detail="仅在确认模型和工具都在本机处理数据时选择本地推理。"><select value={engineEdit.inferenceLocation ?? 'cloud'}
+        onChange={event => setEngineEdit({ ...engineEdit, inferenceLocation: event.target.value === 'local' ? 'local' : 'cloud' })}>
+        <option value="cloud">云端推理或去向未知</option>
+        <option value="local">本地推理</option>
+      </select></Field>
     </Editor>}
   </>
 }

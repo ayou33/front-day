@@ -27,6 +27,9 @@ export type IterationSnapshot = Iteration & {
 export type Resource = Entity<'resources'>
 export type Account = Entity<'accounts'>
 export type Engine = Entity<'engines'>
+export function usesCloudInference(engine?: Pick<Engine, 'inferenceLocation'>) {
+  return engine?.inferenceLocation !== 'local'
+}
 export type ApiExecutor = Omit<ModelApiProfile, 'hasApiKey'> & { kind: 'api'; mode: Engine['mode']; approvalMode?: ApprovalMode }
 export type Executor = Engine | ApiExecutor
 export function isApiExecutor(executor: Executor): executor is ApiExecutor {

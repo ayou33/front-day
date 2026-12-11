@@ -236,11 +236,12 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     if (!action && req.method === 'GET') return send(res, listProjectExperiences(store, id))
     if (action === 'scan' && req.method === 'POST') {
       experienceProject(store, id, true)
-      const { engineId } = z.object({ engineId: z.string().min(1).max(100) }).parse(await json(req))
+      const { engineId, allowExternal } = z.object({ engineId: z.string().min(1).max(100), allowExternal: z.boolean().optional() }).parse(await json(req))
       const engine = store.getConfig('engines', engineId)
       if (!engine) throw new HttpError(404, '找不到选中的本机引擎')
-      const excludedEnv = store.listConfig('accounts').map(account => account.secretEnv)
-      return send(res, await scanProjectExperiences(store, id, (input, instructions) => generateLocalText(engine, excludedEnv, input, instructions)))
+      const { generate, external } = experienceGenerator(store, engine.id)
+      if (external && !allowExternal) throw new HttpError(409, '请确认允许将裁剪后的任务记录发送给所选云端模型')
+      return send(res, await scanProjectExperiences(store, id, generate, { external }))
     }
     if (action && req.method === 'PUT') return send(res, updateExperience(store, id, action, experienceUpdateSchema.parse(await json(req))))
   }
@@ -431,7 +432,7 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
         const { executorId, turn, allowExternal } = z.object({ executorId: z.string().min(1).max(100),
           turn: experienceOriginSchema.shape.turn, allowExternal: z.boolean().optional() }).parse(await json(req))
         const { generate, external } = experienceGenerator(store, executorId)
-        if (external && !allowExternal) throw new HttpError(409, '请确认允许将裁剪后的任务内容发送给所选厂商 API')
+        if (external && !allowExternal) throw new HttpError(409, '请确认允许将裁剪后的任务记录发送给所选云端模型')
         return send(res, await suggestExperience(store, id, turn, generate, external))
       }
       if (req.method === 'PUT') {

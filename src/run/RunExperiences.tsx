@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BookmarkPlus } from 'lucide-react'
 import type { Catalog, Run } from '../../shared/contracts.ts'
+import { usesCloudInference } from '../../shared/contracts.ts'
 import { experienceTextLimit } from '../../shared/project-experiences.ts'
 import type { AppliedExperience, ExperienceFeedback, ExperienceOrigin } from '../../shared/project-experiences.ts'
 import { read, request } from '../api.ts'
@@ -49,7 +50,7 @@ function ExperienceSourceDialog({ run, catalog, focusTurn, close, done }: {
     })
     return () => controller.abort()
   }, [path])
-  const external = catalog.modelApis?.some(api => api.id === executorId)
+  const external = !!executorId && usesCloudInference(catalog.engines.find(engine => engine.id === executorId))
   async function generate() {
     setGenerating(true)
     setError('')
@@ -83,8 +84,8 @@ function ExperienceSourceDialog({ run, catalog, focusTurn, close, done }: {
         <Field label="提炼执行器"><select disabled={generating} value={executorId} onChange={event => { setExecutorId(event.target.value); setAllowExternal(false) }}>
           <option value="">选择 Agent 或 API</option><ExecutorOptions catalog={catalog} purpose="optimization" />
         </select></Field>
-        {external && <Check checked={allowExternal} onChange={setAllowExternal} detail="含本机经验或受限资料的 Agent 总结仅供本机 Agent 使用。">
-          允许将裁剪后的任务记录发送给此厂商 API
+        {external && <Check checked={allowExternal} onChange={setAllowExternal} detail="发送前会过滤疑似凭据，含受限资料的 Agent 消息会被排除。">
+          允许将裁剪后的任务记录发送给所选云端模型
         </Check>}
         <div className="action-row"><button className="button" type="button" disabled={generating || (!!turn && !turns)
           || !hasExecutor(catalog, executorId, 'optimization') || !!(external && !allowExternal)} onClick={() => void generate()}>

@@ -1,4 +1,4 @@
-import { isApiExecutor } from '../shared/contracts.ts'
+import { isApiExecutor, usesCloudInference } from '../shared/contracts.ts'
 import { engineHealthStatus } from '../shared/engines.ts'
 import type { ExperienceScanResult, ExperienceScanState, ExperienceSettings } from '../shared/project-experiences.ts'
 import { HttpError } from './errors.ts'
@@ -40,9 +40,10 @@ function requireExperienceExecutor(store: Store, id: string) {
 export function experienceGenerator(store: Store, id: string, signal?: AbortSignal) {
   const executor = requireExperienceExecutor(store, id)
   const excludedEnv = store.listConfig('accounts').map(account => account.secretEnv)
-  const external = isApiExecutor(executor)
+  const api = isApiExecutor(executor)
+  const external = usesCloudInference(api ? undefined : executor)
   // Capture credentials before starting any asynchronous operation against this Store.
-  const key = external ? store.modelApiKey(executor.id) : undefined
+  const key = api ? store.modelApiKey(executor.id) : undefined
   return {
     external,
     generate: (input: string, instructions: string) => isApiExecutor(executor)
@@ -75,11 +76,13 @@ export async function saveExperienceSettings(store: Store, next: ExperienceSetti
   }
   if (next.enabled) {
     const executor = requireExperienceExecutor(store, next.executorId)
-    const external = isApiExecutor(executor)
-    if (external && next.projects.some(entry => !entry.allowApi)) throw new HttpError(409, '使用厂商 API 时，需要授权发送所有参与项目的裁剪记录')
+    const api = isApiExecutor(executor)
+    if (usesCloudInference(api ? undefined : executor) && next.projects.some(entry => !entry.allowApi)) {
+      throw new HttpError(409, '使用云端模型时，需要授权发送所有参与项目的裁剪记录')
+    }
     if (!previous.enabled || previous.executorId !== next.executorId || scanState(store).error) {
       await checkExperienceExecutor(store, executor.id, cwd)
-    } else if (external) {
+    } else if (api) {
       store.modelApiKey(executor.id)
     }
   }
@@ -176,7 +179,7 @@ export class ExperienceLearning {
     if (!scopes.length) {
       throw new HttpError(409, '所选项目或迭代不可扫描，请检查扫描范围')
     }
-    if (external && scopes.some(scope => !scope.allowApi)) throw new HttpError(409, '使用厂商 API 前，请授权发送参与项目的裁剪记录')
+    if (external && scopes.some(scope => !scope.allowApi)) throw new HttpError(409, '使用云端模型前，请授权发送参与项目的裁剪记录')
     for (const scope of scopes) {
       if (!current() || this.busy()) throw new HttpError(409, '有任务正在执行，扫描已暂停，可以稍后重试')
       const key = `experience-cursor:${scope.projectId}:${scope.iterationId ?? ''}`

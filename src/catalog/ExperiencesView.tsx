@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import type { Catalog } from '../../shared/contracts.ts'
+import { usesCloudInference } from '../../shared/contracts.ts'
 import { taskTypeDefinition, taskTypeLabel } from '../../shared/context.ts'
 import { experienceStatusLabels, experienceTextLimit } from '../../shared/project-experiences.ts'
 import type { ExperienceScanResult, ExperienceScanState, ExperienceSettings, ExperienceStatus, ProjectExperience } from '../../shared/project-experiences.ts'
@@ -207,7 +208,7 @@ function LearningSettings({ catalog, value, change, close, save }: {
 }
 
 function canScan(catalog: Catalog, value: ExperienceSettings) {
-  const external = catalog.modelApis?.some(api => api.id === value.executorId)
+  const external = usesCloudInference(catalog.engines.find(engine => engine.id === value.executorId))
   const engine = catalog.engineAvailability?.find(item => item.id === value.executorId)
   const projects = value.projects.filter(scope => catalog.projects.some(project => project.id === scope.projectId && !project.archivedAt)
     && (!scope.iterationId || catalog.iterations.some(iteration => iteration.id === scope.iterationId && iteration.projectId === scope.projectId && !iteration.archivedAt)))
@@ -223,7 +224,7 @@ function ScanOptionsFields({ catalog, value, change }: {
   const [checking, setChecking] = useState(false)
   const [checked, setChecked] = useState<{ status: 'ready' | 'unknown'; message: string }>()
   const [checkError, setCheckError] = useState('')
-  const external = catalog.modelApis?.some(api => api.id === value.executorId)
+  const external = !!value.executorId && usesCloudInference(catalog.engines.find(engine => engine.id === value.executorId))
   const projects = catalog.projects.filter(project => !project.archivedAt)
   const selectedId = new Set(value.projects.map(item => item.projectId))
   function editScope(projectId: string, patch: Partial<ExperienceSettings['projects'][number]>) {
@@ -276,7 +277,7 @@ function ScanOptionsFields({ catalog, value, change }: {
                   .map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select></Field>
               {external && <Check checked={entry.allowApi} onChange={allowApi => editScope(project.id, { allowApi })}>
-                允许将此项目裁剪后的任务记录发送给所选厂商 API
+                允许将此项目裁剪后的任务记录发送给所选云端模型
               </Check>}
             </>}
           </div>

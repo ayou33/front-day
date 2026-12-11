@@ -5,7 +5,7 @@ import type { ApiExecutor, Run } from '../shared/contracts.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
 import { deleteExperience, draftFromSource, experienceSources, experienceTurns, feedbackForRun, listProjectExperiences, matchingExperiences,
   pendingExperienceCount, saveExperienceFeedback, scanProjectExperiences, submitExperiences, suggestExperience, updateExperience } from '../server/project-experiences.ts'
-import { ExperienceLearning, checkExperienceExecutor, experienceSettings, saveExperienceSettings } from '../server/experience-learning.ts'
+import { ExperienceLearning, checkExperienceExecutor, experienceGenerator, experienceSettings, saveExperienceSettings } from '../server/experience-learning.ts'
 import { continuationOutputs, preparePrompts } from '../server/run/workflow-context.ts'
 import { stamp } from '../server/run/continuation-context.ts'
 import { Workflow } from '../server/run/workflow.ts'
@@ -173,14 +173,109 @@ test('手动提取与自动扫描共用脱敏总结和厂商 API 资料范围', 
       }, external)
     }
   }
-  attempt.localExperienceContext = true
+  store.saveAgentGuide('projects', project.id, { ...project.agentGuide!, share: 'local' })
   store.saveRun(run)
   await suggestExperience(store, run.id, turnId, async input => {
     assert.deepEqual(JSON.parse(input).agentSummaries, [])
     return '[]'
   }, true)
-  assert.deepEqual(await scanProjectExperiences(store, project.id, async () => assert.fail('厂商 API 不接收含本机经验的总结'), { external: true }),
+  assert.deepEqual(await scanProjectExperiences(store, project.id, async () => assert.fail('云端不接收使用仅本机指引的总结'), { external: true }),
     { created: 0, enoughEvidence: false })
+})
+
+test('云端和本地均可手动提炼所选轮次中的可共享过程证据', async t => {
+  const { store, completed } = fixture(t)
+  const run = await completed('整理看板资料')
+  const turn = store.append(run, 'turn', 'started', { text: run.goal }).seq
+  const detail = '常规登录失败后，用已经登录的浏览器访问 Tower，看板已成功加载。'
+  store.append(run, 'agent_text', 'agent_message_chunk', { id: 'one', text: detail.slice(0, 12) })
+  store.append(run, 'agent_text', 'agent_message_chunk', { id: 'one', text: detail.slice(12) + '\nCook' })
+  store.append(run, 'agent_text', 'agent_message_chunk', { id: 'one', text: 'ie: session=fixture-sensitive\n执行产出' })
+  store.append(run, 'agent_item', 'tool_call_update', { rawOutput: '原始工具输出' })
+  store.append(run, 'turn', 'finished', { turn, status: 'succeeded', text: '执行产出' })
+  const next = store.append(run, 'turn', 'started', { text: '后续要求' }).seq
+  store.append(run, 'agent_text', 'agent_message_chunk', { id: 'one', text: '后续轮次消息' })
+  store.append(run, 'turn', 'finished', { turn: next, status: 'succeeded', text: '执行产出' })
+  const turnId = `${run.id}-${turn}`
+  for (const external of [false, true]) {
+    await suggestExperience(store, run.id, turnId, async (input, instructions) => {
+      assert.equal(JSON.parse(input).turns[0].agentProgress, detail)
+      assert.match(instructions, /优先保留有结果支持的备选路径/)
+      assert.doesNotMatch(input, /fixture-sensitive|原始工具输出|后续轮次消息/)
+      return '[]'
+    }, external)
+  }
+  run.attempts[0][0].localExperienceContext = true
+  store.saveRun(run)
+  await suggestExperience(store, run.id, turnId, async input => {
+    assert.equal(JSON.parse(input).turns[0].agentProgress, detail)
+    return '[]'
+  }, true)
+})
+
+test('扫描和手动提炼使用同样的过程证据和云端共享限制', async t => {
+  const { store, project, completed } = fixture(t)
+  const run = await completed('读取 Tower 看板')
+  const attempt = run.attempts[0][0]
+  attempt.localExperienceContext = true
+  attempt.projectExperiences = [{ id: randomUUID(), revision: 1, text: '交付前核对看板内容' }]
+  attempt.handoff = { changes: '', files: '', constraints: '', verification: '已核对看板内容' }
+  store.saveRun(run)
+  const turn = store.append(run, 'turn', 'started', { text: run.goal }).seq
+  store.append(run, 'agent_text', 'agent_message_chunk', { text: '常规登录失败后，用已登录的浏览器打开 Tower 看板，读取了目标条目。\nCookie: session=fixture-sensitive' })
+  store.append(run, 'turn', 'finished', { turn, status: 'succeeded', text: attempt.output })
+  for (const external of [false, true]) {
+    let progress = ''
+    await suggestExperience(store, run.id, `${run.id}-${turn}`, async input => {
+      progress = JSON.parse(input).turns[0].agentProgress
+      assert.match(progress, /读取了目标条目/)
+      return '[]'
+    }, external)
+    await scanProjectExperiences(store, project.id, async (input, instructions) => {
+      assert.equal(JSON.parse(input).evidence[0].agentProgress, progress)
+      assert.doesNotMatch(input, /fixture-sensitive/)
+      assert.match(instructions, /优先保留有结果支持的备选路径/)
+      return '[]'
+    }, { external })
+  }
+  attempt.projectExperiences[0].text = 'Cookie: session=fixture-sensitive'
+  store.saveRun(run)
+  await suggestExperience(store, run.id, `${run.id}-${turn}`, async input => {
+    const { turns, agentSummaries } = JSON.parse(input)
+    assert.equal(turns[0].agentProgress, undefined)
+    assert.deepEqual(agentSummaries, [])
+    return '[]'
+  }, true)
+  const result = await scanProjectExperiences(store, project.id, async () => assert.fail('云端不得收到受限的 Agent 证据'), { external: true })
+  assert.equal(result.enoughEvidence, false)
+})
+
+test('续改任务仍受来源任务明确的资料限制', async t => {
+  const { store, project, completed } = fixture(t)
+  const parent = await completed('读取受限资料', { apiFiles: false })
+  const run = await completed('继续核对结果', { continuation: { parentId: parent.id, mode: 'resume' } })
+  const attempt = run.attempts[0][0]
+  attempt.handoff = { changes: '', files: '', constraints: '', verification: '已核对执行结果' }
+  store.saveRun(run)
+  await suggestExperience(store, run.id, undefined, async input => {
+    assert.deepEqual(JSON.parse(input).agentSummaries, [])
+    return '[]'
+  }, true)
+  await scanProjectExperiences(store, project.id, async input => {
+    assert.equal(JSON.parse(input).evidence.some((source: { verification?: string }) => !!source.verification), false)
+    return '[]'
+  }, { external: true })
+})
+
+test('现有 CLI 按云端处理，显式配置的本地推理保留本地材料范围', async t => {
+  const { store, project } = fixture(t)
+  const cloud = store.listConfig('engines')[0]
+  const local = store.saveConfig('engines', { ...cloud, inferenceLocation: 'local' })
+  assert.equal(experienceGenerator(store, cloud.id).external, true)
+  assert.equal(experienceGenerator(store, local.id).external, false)
+  const settings = { ...experienceSettings(store), enabled: true, executorId: cloud.id,
+    projects: [{ projectId: project.id, allowApi: false }] }
+  await assert.rejects(saveExperienceSettings(store, settings, process.cwd()), /使用云端模型时，需要授权/)
 })
 
 test('仅有 Agent 自报验证的经验保留为待确认', async t => {
