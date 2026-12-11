@@ -1,6 +1,6 @@
 [中文](README.md) | English
 
-# OctoDay
+<p><img src="public/octoday-logo.svg" alt="OctoDay" width="240"></p>
 
 **星期八**
 
