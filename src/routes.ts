@@ -15,7 +15,7 @@ export const pages = {
 }
 export type Page = keyof typeof pages
 export type TaskHistoryScope = { projectId: string; iterationId?: string }
-export type AttentionFilters = { projectId?: string; iterationId?: string; kind?: TaskAttentionKind; returnScope?: TaskHistoryScope }
+export type AttentionFilters = { projectId?: string; iterationId?: string; kind?: TaskAttentionKind; resolved?: true; returnScope?: TaskHistoryScope }
 
 export function readRoute(hash: string) {
   const [path, query] = hash.slice(1).split('?')
@@ -41,6 +41,7 @@ export function readRoute(hash: string) {
       projectId: validId.test(historyProjectId) ? historyProjectId : undefined,
       iterationId: validId.test(historyIterationId) ? historyIterationId : undefined,
       kind: attentionKind && Object.hasOwn(attentionLabels, attentionKind) ? attentionKind as TaskAttentionKind : undefined,
+      ...(params.get('resolved') === '1' && { resolved: true }),
       returnScope: historyScope,
     } satisfies AttentionFilters : undefined,
     historyScope,
@@ -65,9 +66,9 @@ export function taskHistoryHash({ projectId, iterationId }: TaskHistoryScope, ru
   return `${pageHash('runs', runId)}?${params}`
 }
 
-export function attentionHash({ projectId, iterationId, kind, returnScope }: AttentionFilters = {}, destination = pageHash('runs')) {
+export function attentionHash({ projectId, iterationId, kind, resolved, returnScope }: AttentionFilters = {}, destination = pageHash('runs')) {
   const params = new URLSearchParams({ attention: '1', ...(projectId && { projectId }),
-    ...(iterationId && { iterationId }), ...(kind && { kind }),
+    ...(iterationId && { iterationId }), ...(kind && { kind }), ...(resolved && { resolved: '1' }),
     ...(returnScope && { historyProjectId: returnScope.projectId }),
     ...(returnScope?.iterationId && { historyIterationId: returnScope.iterationId }) })
   return `${destination}${destination.includes('?') ? '&' : '?'}${params}`

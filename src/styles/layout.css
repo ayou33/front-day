@@ -604,6 +604,13 @@ td small { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5
 .task-review-input input { flex: 1; min-width: 0; }
 .task-attention-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .task-attention-list li + li { border-top: 1px solid var(--line-soft); }
+.task-attention-list li:has(.task-attention-resolve) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.task-attention-resolve { justify-self: end; margin-inline-end: 14px; }
+.task-attention-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 4px 14px; background: var(--surface-2); }
+@media (max-width: 540px) {
+  .task-attention-list li:has(.task-attention-resolve) { grid-template-columns: minmax(0, 1fr); }
+  .task-attention-resolve { margin-block-end: 8px; }
+}
 .task-attention-list a {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;

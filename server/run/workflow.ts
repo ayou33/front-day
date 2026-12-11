@@ -910,6 +910,14 @@ export class Workflow {
     this.stopControl(control)
   }
 
+  stopWaiting(id: string, revision: number) {
+    const run = this.requireUnarchivedRun(id)
+    if ((run.revision ?? 0) !== revision || !['waiting_approval', 'waiting_input', 'waiting_stage'].includes(run.status)) {
+      throw new HttpError(409, '任务的等待状态已变化，请刷新后再操作')
+    }
+    this.stop(id)
+  }
+
   private stopControl(control: Control) {
     if (control.abort.signal.aborted || terminalStatuses.has(control.run.status)) return
     if (control.run.sessionWait) control.run.sessionWait = null

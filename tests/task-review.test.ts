@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { Workflow } from '../server/run/workflow.ts'
-import { taskAttention } from '../server/run/task-attention.ts'
+import { setTaskAttentionResolved, taskAttention } from '../server/run/task-attention.ts'
 import { Store } from '../server/storage/index.ts'
 import type { Dispatch, Run, RunState } from '../shared/contracts.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
@@ -34,7 +34,7 @@ test('用户验收贯穿草稿、提示词、证据和指定项续改，待办�
   const completed = workflow.requireRun(updated.id)
   assert.equal(completed.status, 'succeeded', completed.error)
   assert.match(JSON.stringify(store.history(completed.id, 0).filter(event => event.kind === 'input')), /核对窄屏按钮位置/)
-  assert.equal(taskAttention(store, { projectId: project.id })[0]?.detail, '2 项待确认或未通过')
+  assert.deepEqual(taskAttention(store, { projectId: project.id }).map(item => item.reviewItemId), [layout.id, toolbar.id])
   const notice = store.listTaskNotices().find(notice => notice.runId === completed.id)!
   assert.equal(taskNotificationPath(notice), `/#/runs/${completed.id}?review=1`)
 
@@ -130,6 +130,8 @@ test('待办依据当前阻塞状态，审批和中断链接定向，归档后�
   store.saveRun(run)
   const first = taskAttention(store, {})[0]
   assert.equal(first.kind, 'approval')
+  assert.equal(first.resolutionRevision, undefined)
+  assert.throws(() => setTaskAttentionResolved(store, run.id, first.id, run.revision!, true), /异常事项已变化/)
   assert.equal(taskAttentionPath(first), '#/runs/blocked?interaction=approval-id')
   store.listTaskNotices()
   assert.deepEqual(taskAttention(store, {}), [first])
@@ -139,5 +141,99 @@ test('待办依据当前阻塞状态，审批和中断链接定向，归档后�
   store.saveRun(interrupted)
   assert.equal(taskAttentionPath(taskAttention(store, {})[0]), '#/runs/blocked?recover=1')
   store.saveConversationArchive([interrupted], date)
+  assert.deepEqual(taskAttention(store, {}), [])
+})
+
+test('手动处理异常待办可撤销，重试产生的新异常重新入列', t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const date = '2026-12-11T00:00:00.000Z'
+  const project = { id: 'p', name: '项目', directory: process.cwd(), description: '', testCommand: null }
+  const run: Run = { id: 'resolved', title: '失败任务', brief: '', templateName: '', project, stages: [], resources: [], accounts: [],
+    stageIndex: 0, attempts: [], pending: [], status: 'failed', started: true, createdAt: date, updatedAt: date }
+  store.saveRun(run)
+  const [first] = taskAttention(store, {})
+  const handledRevision = first.resolutionRevision!
+  assert.equal(first.kind, 'failed')
+  assert.equal(setTaskAttentionResolved(store, run.id, first.id, handledRevision, true), handledRevision)
+  assert.deepEqual(taskAttention(store, {}), [])
+  assert.equal(store.getRun(run.id)?.status, 'failed')
+  assert.equal(store.getRun(run.id)?.revision, handledRevision)
+
+  store.saveRunTitle(run, '重命名异常任务')
+  assert.deepEqual(taskAttention(store, { projectId: project.id }), [])
+  assert.equal(setTaskAttentionResolved(store, run.id, first.id, run.revision!, true), handledRevision)
+  setTaskAttentionResolved(store, run.id, first.id, handledRevision, false)
+  assert.equal(taskAttention(store, {})[0]?.title, '重命名异常任务')
+  setTaskAttentionResolved(store, run.id, first.id, run.revision!, true)
+
+  run.status = 'queued'
+  store.saveRun(run)
+  run.status = 'interrupted'
+  store.saveRun(run)
+  const [again] = taskAttention(store, {})
+  assert.equal(again.kind, 'recovery')
+  assert.notEqual(again.resolutionRevision, handledRevision)
+  assert.throws(() => setTaskAttentionResolved(store, run.id, again.id, handledRevision, true), /异常事项已变化/)
+})
+
+test('测试结果和人工验收各自处理并恢复，新尝试的异常单独入列', t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const date = '2026-12-11T00:00:00.000Z'
+  const stage = { name: '回归测试', kind: 'agent', engineId: '', engine: null, prompt: '', mode: '', allResources: true,
+    resourceIds: [], advance: 'auto', testCommand: null, analyzeTest: false, acceptance: 'test' } as const
+  const firstCheck = { id: randomUUID(), text: '检查布局', review: { status: 'failed' as const } }
+  const secondCheck = { id: randomUUID(), text: '检查标题' }
+  const attempt = { number: 1, status: 'succeeded' as const, startedAt: date, test: { code: 1, signal: null, ms: 12 },
+    acceptance: { status: 'failed' as const, message: '测试退出码为 1' } }
+  const run: Run = { id: 'manual', title: '已结束的任务', brief: '', templateName: '',
+    project: { id: 'p', name: '项目', directory: process.cwd(), description: '', testCommand: null },
+    stages: [{ ...stage, resourceIds: [] }], stageIndex: 0, resources: [], accounts: [], pending: [], status: 'succeeded',
+    attempts: [[attempt]], reviewItems: [firstCheck, secondCheck], createdAt: date, updatedAt: date }
+  store.saveRun(run)
+  const before = store.getRun(run.id)
+  const items = taskAttention(store, {})
+  const testFailure = items.find(item => item.evidence?.kind === 'test')!
+  const review = items.find(item => item.reviewItemId === firstCheck.id)!
+  assert.equal(items.length, 3)
+  assert.equal(taskAttentionPath(testFailure), '#/runs/manual?execution=test&stage=0&attempt=1')
+  setTaskAttentionResolved(store, run.id, testFailure.id, testFailure.resolutionRevision!, true)
+  setTaskAttentionResolved(store, run.id, review.id, review.resolutionRevision!, true)
+  assert.deepEqual(taskAttention(store, {}).map(item => item.reviewItemId), [secondCheck.id])
+  const handled = taskAttention(store, { resolved: true })
+  assert.equal(handled.length, 2)
+  assert.deepEqual(store.getRun(run.id), before)
+
+  setTaskAttentionResolved(store, run.id, review.id, review.resolutionRevision!, false)
+  assert.deepEqual(taskAttention(store, {}).map(item => item.reviewItemId), [firstCheck.id, secondCheck.id])
+  run.status = 'queued'
+  store.saveRun(run)
+  run.status = 'succeeded'
+  run.attempts[0].push({ ...attempt, number: 2 })
+  store.saveRun(run)
+  const newFailure = taskAttention(store, {}).find(item => item.evidence)!
+  assert.equal(newFailure.evidence?.attempt, 2)
+  assert.notEqual(newFailure.id, testFailure.id)
+  assert.throws(() => setTaskAttentionResolved(store, run.id, testFailure.id, testFailure.resolutionRevision!, true), /异常事项已变化/)
+})
+
+test('只有仍在等待的当前执行可从待办结束', t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const workflow = new Workflow(store, () => defaultPreferences, () => '')
+  const date = '2026-12-11T00:00:00.000Z'
+  const base: Omit<Run, 'status' | 'id'> = { title: '等待的任务', brief: '', templateName: '',
+    project: { id: 'p', name: '项目', directory: process.cwd(), description: '', testCommand: null },
+    stages: [], stageIndex: 0, resources: [], accounts: [], pending: [], attempts: [], createdAt: date, updatedAt: date }
+  for (const status of ['waiting_approval', 'waiting_input', 'waiting_stage'] as const) {
+    const run = { ...base, status, id: status }
+    store.saveRun(run)
+    const revision = store.getRun(run.id)!.revision!
+    assert.throws(() => workflow.stopWaiting(run.id, revision - 1), /等待状态已变化/)
+    workflow.stopWaiting(run.id, revision)
+    assert.equal(store.getRun(run.id)?.status, 'stopped')
+    assert.throws(() => workflow.stopWaiting(run.id, store.getRun(run.id)!.revision!), /等待状态已变化/)
+  }
   assert.deepEqual(taskAttention(store, {}), [])
 })

@@ -38,7 +38,7 @@ import { conversation, conversationTurns } from '../run/conversation-branches.ts
 import { sessionContextUsage } from '../run/session-context-usage.ts'
 import { events, json, publicRun, send, taskNoticeEvents, taskRequestLimit } from './respond.ts'
 import { taskReviewSchema } from '../../shared/schemas.ts'
-import { attentionContinuations, taskAttention } from '../run/task-attention.ts'
+import { attentionContinuations, setTaskAttentionResolved, taskAttention } from '../run/task-attention.ts'
 
 export type ApiDeps = {
   root: string
@@ -415,6 +415,16 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     return send(res, await inspectEngine(engine, cwd, store.listConfig('accounts').map(account => account.secretEnv), project?.id))
   }
   if (section === 'runs') {
+    if (id && !requestId && action === 'attention-resolution' && req.method === 'PUT') {
+      const { itemId, revision, resolved } = z.object({ itemId: z.string().min(1).max(300),
+        revision: z.number().int().nonnegative().safe(), resolved: z.boolean() }).parse(await json(req))
+      return send(res, { revision: setTaskAttentionResolved(store, id, itemId, revision, resolved) })
+    }
+    if (id && !requestId && action === 'attention-stop' && req.method === 'POST') {
+      const { revision } = z.object({ revision: z.number().int().nonnegative().safe() }).parse(await json(req))
+      workflow.stopWaiting(id, revision)
+      return send(res, { ok: true })
+    }
     if (id && !requestId && action === 'experience-extraction') {
       if (req.method === 'GET') return send(res, { turns: experienceTurns(store, id), executorId: experienceSettings(store).executorId })
       if (req.method === 'POST') {
@@ -449,9 +459,10 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       const params = url.searchParams
       if (id === 'activity') return send(res, { active: store.hasActiveRuns() })
       if (id === 'attention') {
-        const query = z.object({ projectId: z.string().min(1).max(100).optional(), iterationId: z.string().min(1).max(100).optional() })
+        const query = z.object({ projectId: z.string().min(1).max(100).optional(), iterationId: z.string().min(1).max(100).optional(),
+          resolved: z.literal('1').optional() })
           .parse(Object.fromEntries(params))
-        return send(res, taskAttention(store, { ...query, iterationId: query.iterationId === 'unassigned' ? '' : query.iterationId }))
+        return send(res, taskAttention(store, { ...query, resolved: query.resolved === '1', iterationId: query.iterationId === 'unassigned' ? '' : query.iterationId }))
       }
       if (id === 'recent') {
         const query = z.object({ project: z.string().min(1).max(100), iteration: z.string().max(100).optional(),

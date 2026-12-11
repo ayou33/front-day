@@ -63,6 +63,16 @@ export function initializeStorage(store: Store) {
     CREATE INDEX IF NOT EXISTS summary_by_root ON run_summaries(root_id, updated_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS summary_by_status ON run_summaries(status);
     CREATE INDEX IF NOT EXISTS summary_by_continuation ON run_summaries(json_extract(json, '$.continuation.parentId')) WHERE archived = 0;
+    CREATE TABLE IF NOT EXISTS task_attention_item_resolutions (
+      run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, item_id TEXT NOT NULL, revision INTEGER NOT NULL,
+      PRIMARY KEY (run_id, item_id)
+    );
+    CREATE TRIGGER IF NOT EXISTS clear_attention_item_resolutions AFTER UPDATE OF status ON run_summaries
+      WHEN OLD.status <> NEW.status BEGIN
+        DELETE FROM task_attention_item_resolutions WHERE run_id = NEW.id
+          AND (item_id IN (NEW.id || ':failed:', NEW.id || ':recovery:')
+            OR (NEW.status = 'queued' AND instr(item_id, NEW.id || ':review:') = 1));
+      END;
     CREATE TABLE IF NOT EXISTS project_experiences (
       id TEXT PRIMARY KEY, project_id TEXT NOT NULL, iteration_id TEXT, fingerprint TEXT NOT NULL,
       updated_at TEXT NOT NULL, json TEXT NOT NULL, UNIQUE(project_id, fingerprint)
@@ -74,6 +84,16 @@ export function initializeStorage(store: Store) {
       PRIMARY KEY(experience_id, run_id, revision)
     );
   `)
+  if (store.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'task_attention_resolutions'").get()) {
+    store.transaction(() => store.db.exec(`
+      INSERT OR IGNORE INTO task_attention_item_resolutions
+        SELECT r.run_id, r.run_id || CASE WHEN s.status = 'failed' THEN ':failed:' ELSE ':recovery:' END, r.revision
+        FROM task_attention_resolutions AS r JOIN run_summaries AS s ON s.id = r.run_id
+        WHERE s.status IN ('failed', 'interrupted');
+      DROP TRIGGER IF EXISTS clear_attention_resolution;
+      DROP TABLE task_attention_resolutions;
+    `))
+  }
   if (!store.db.prepare('SELECT 1 FROM settings WHERE key = ?').get('seed-v1')) {
     store.transaction(() => {
       store.saveConfig('engines', { name: 'Cursor', provider: 'cursor', executable: '', model: '', mode: 'agent' }, 'cursor-default')

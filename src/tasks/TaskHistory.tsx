@@ -167,7 +167,7 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
       </div>
       <button className="button" onClick={projects}>前往项目<ArrowRight size={16} /></button>
     </SectionHeading>
-    {attentionFilters ? <TaskAttentionList catalog={catalog} filters={attentionFilters} attention={attentionState} /> : <>
+    {attentionFilters ? <TaskAttentionList catalog={catalog} dataDirectory={dataDirectory} filters={attentionFilters} attention={attentionState} /> : <>
     <ErrorLine text={error || currentError} />
     <section className="panel runs-panel">
       <div className="panel-header history-toolbar">

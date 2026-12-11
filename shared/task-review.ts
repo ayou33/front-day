@@ -59,14 +59,21 @@ export type TaskAttention = {
   kind: TaskAttentionKind
   detail?: string
   interactionId?: string
+  reviewItemId?: string
+  evidence?: TaskDelivery['blockers'][number]
+  resolutionRevision?: number
+  stopRevision?: number
 }
 
 export const attentionLabels: Record<TaskAttentionKind, string> = {
   approval: '等待审批', reply: '等待回复', advance: '等待放行', review: '待验收', recovery: '待恢复', failed: '执行失败',
 }
 
-export function taskAttentionPath(item: Pick<TaskAttention, 'runId' | 'kind' | 'interactionId'>) {
-  const query = item.kind === 'review' ? 'review=1' : item.kind === 'recovery' ? 'recover=1'
+export function reviewAttentionId(runId: string, itemId: string) { return `${runId}:review:${itemId}` }
+
+export function taskAttentionPath(item: Pick<TaskAttention, 'runId' | 'kind' | 'interactionId' | 'reviewItemId' | 'evidence'>) {
+  if (item.kind === 'review') return deliveryPath(item.runId, item.reviewItemId, item.evidence)
+  const query = item.kind === 'recovery' ? 'recover=1'
     : item.kind === 'failed' ? 'execution=timeline' : `interaction=${encodeURIComponent(item.interactionId ?? '')}`
   return `#/runs/${encodeURIComponent(item.runId)}?${query}`
 }

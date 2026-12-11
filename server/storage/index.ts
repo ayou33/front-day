@@ -5,7 +5,7 @@ import { dirname, isAbsolute, relative } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { GoalImageContent } from '../../shared/goal-images.ts'
 import { maxGoalImageBytes } from '../../shared/goal-images.ts'
-import { reviewImageId } from '../../shared/task-review.ts'
+import { reviewAttentionId, reviewImageId } from '../../shared/task-review.ts'
 import type { Attempt, Dispatch, FileChangePreview } from '../../shared/contracts.ts'
 import { terminalStatuses } from '../../shared/contracts.ts'
 import type { Account, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunStatus, RunSummary, ScheduledTask } from '../../shared/contracts.ts'
@@ -703,7 +703,7 @@ export class Store {
 
   saveReview(run: Run, itemId: string, screenshot?: GoalImageContent | null) {
     run.updatedAt = new Date().toISOString()
-    this.persistRun(run, false, false, undefined, { id: reviewImageId(itemId), content: screenshot })
+    this.persistRun(run, false, false, undefined, { itemId, content: screenshot })
   }
 
   saveRun(run: Run, contextChanged = false, taskChanged = false, images?: Dispatch['goalImages']) {
@@ -725,14 +725,21 @@ export class Store {
   }
 
   private persistRun(run: Run, contextChanged: boolean, taskChanged: boolean, images?: Dispatch['goalImages'],
-    reviewImage?: { id: string; content?: GoalImageContent | null }) {
+    reviewImage?: { itemId: string; content?: GoalImageContent | null }) {
     this.flushOutput()
     const attempt = run.attempts[run.stageIndex]?.at(-1)
     const previews = attempt && this.pendingFilePreviews.get(attempt)
     const { event, changed, created } = this.transaction(() => {
+      if (reviewImage) {
+        const { itemId } = reviewImage
+        const previous = this.getRun(run.id)?.reviewItems?.find(item => item.id === itemId)?.review?.status ?? 'pending'
+        const next = run.reviewItems?.find(item => item.id === itemId)?.review?.status ?? 'pending'
+        if (previous !== next) this.db.prepare('DELETE FROM task_attention_item_resolutions WHERE run_id = ? AND item_id = ?')
+          .run(run.id, reviewAttentionId(run.id, itemId))
+      }
       const event = this.writeRun(run, contextChanged, taskChanged, images)
-      if (reviewImage?.content) this.writeImage(run.id, reviewImage.id, reviewImage.content)
-      if (reviewImage?.content === null) this.db.prepare('DELETE FROM goal_images WHERE run_id = ? AND id = ?').run(run.id, reviewImage.id)
+      if (reviewImage?.content) this.writeImage(run.id, reviewImageId(reviewImage.itemId), reviewImage.content)
+      if (reviewImage?.content === null) this.db.prepare('DELETE FROM goal_images WHERE run_id = ? AND id = ?').run(run.id, reviewImageId(reviewImage.itemId))
       if (run.status === 'queued' && run.reviewItems?.length) {
         this.db.prepare("DELETE FROM goal_images WHERE run_id = ? AND id LIKE 'review-%'").run(run.id)
       }
