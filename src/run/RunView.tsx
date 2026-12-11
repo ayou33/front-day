@@ -358,7 +358,9 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
         {saved && !iterationArchived && !projectArchived && <button className="button compact primary" disabled={busy} onClick={() => { setStageOverride(null); setAttemptOverride(null); setTab('timeline'); void action('start', { revision }) }}><Play size={15} />开始任务</button>}
         {canContinue && status !== 'interrupted' && <button className="button compact primary" type="button" disabled={busy}
           onClick={() => continueRun()}><RotateCcw size={15} />继续修改</button>}
-        {!atBranchTip && <a className="button compact" href={`#/runs/${encodeURIComponent(branch!.latestRunId)}`}>查看本分支最新任务</a>}
+        {!atBranchTip && <a className="button compact primary run-branch-latest" href={`#/runs/${encodeURIComponent(branch!.latestRunId)}`}>
+          查看本分支最新任务<ArrowRight size={15} aria-hidden="true" />
+        </a>}
         {(run.started || run.attempts.some(attempts => attempts.length > 0)) && canArchiveTask(run)
           && catalog.projects.some(project => project.id === run.project.id && !project.archivedAt)
           && (!run.iteration || catalog.iterations.some(iteration => iteration.id === run.iteration?.id && !iteration.archivedAt))
