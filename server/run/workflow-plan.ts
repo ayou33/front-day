@@ -20,8 +20,15 @@ export function requireUnarchivedRun(store: Store, id: string) {
   return run
 }
 
-export function requireEditableRun(store: Store, id: string) {
+export function requireActiveRun(store: Store, id: string) {
   const run = requireUnarchivedRun(store, id)
+  const inherited = store.runArchiveParent(run)
+  if (inherited) throw new HttpError(409, inherited.kind === 'project' ? '请先恢复归档项目' : '请先恢复归档迭代')
+  return run
+}
+
+export function requireEditableRun(store: Store, id: string) {
+  const run = requireActiveRun(store, id)
   if (!canEditTask(run)) throw new HttpError(409, '只有已保存且未开始的任务可以编辑')
   return run
 }

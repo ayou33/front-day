@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Activity, Archive, ArchiveRestore, ArrowRight, ChevronRight, Search, Trash2 } from 'lucide-react'
-import { canArchiveTask, executionStatusLabels } from '../../shared/contracts.ts'
+import { canArchiveTask, executionStatusLabels, inheritedArchiveLabels } from '../../shared/contracts.ts'
 import type { Catalog, RunPage, RunStatus, RunSummary } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import { read, request } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
-import { attentionHash, taskHistoryHash } from '../routes.ts'
+import { attentionHash, pageHash, taskHistoryHash } from '../routes.ts'
 import type { AttentionFilters, TaskHistoryScope } from '../routes.ts'
 import { dateTime, Empty, ErrorLine, formatDuration, message, SectionHeading } from '../components/ui.tsx'
 import { TaskAttentionList } from './TaskAttentionList.tsx'
@@ -46,7 +46,8 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   const storageKey = `front-day-history-toolbar:${dataDirectory}`
   const [toolbar, setToolbar] = useState(() => {
     const saved = readToolbar(storageKey)
-    return initialScope ? { ...defaultToolbar, mode: saved.mode, projectId: initialScope.projectId, iterationId: initialScope.iterationId ?? '' } : saved
+    return initialScope ? { ...defaultToolbar, mode: saved.mode, projectId: initialScope.projectId, iterationId: initialScope.iterationId ?? '',
+      archived: !!initialScope.archived } : saved
   })
   const { query, status, projectId, iterationId, mode, archived } = toolbar
   useEffect(() => {
@@ -70,7 +71,8 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   }
   const initialProject = initialScope?.projectId ?? ''
   const initialIteration = initialScope?.iterationId ?? ''
-  const filtersChanged = !!query || status !== 'all' || archived || projectId !== initialProject || iterationId !== initialIteration
+  const initialArchived = !!initialScope?.archived
+  const filtersChanged = !!query || status !== 'all' || archived !== initialArchived || projectId !== initialProject || iterationId !== initialIteration
   const filter = new URLSearchParams({ archived: archived ? '1' : '0', ...(projectId && { projectId }), ...(iterationId && { iterationId }),
     ...(status !== 'all' && { status }), ...(query.trim() && { query: query.trim() }) }).toString()
   const cursors = pages.filter === filter ? pages.cursors : []
@@ -116,9 +118,9 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
   const iterationName = (run: RunSummary) => iterationNames.get(run.iterationId ?? '') ?? run.iterationName
   const iterationChoices = [...iterations.values()].filter(item => !projectId || item.projectId === projectId)
     .map(item => [item.id, projectId ? item.name : `${projectNames.get(item.projectId) ?? '项目'} · ${item.name}`] as const)
-  const matchedRecords = (current?.records ?? []).map(({ source, runs, forkCount, delivery, planStatus }) => {
+  const matchedRecords = (current?.records ?? []).map(({ source, runs, inheritedArchive, forkCount, delivery, planStatus }) => {
     const run = runs.find(item => item.id === source.id) ?? runs[0]
-    return { source, run, latest: runs[0], forkCount, delivery, planStatus }
+    return { source, run, latest: runs[0], inheritedArchive, forkCount, delivery, planStatus }
   })
   const pageSources = matchedRecords.map(({ source }) => source).filter(source => source.archivedAt)
   const checkedCount = pageSources.filter(({ id }) => selected.has(id)).length
@@ -171,8 +173,10 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
     finally { setBusy(false) }
   }
 
-  function renderRow({ source, run, latest, forkCount, delivery, planStatus }: (typeof matchedRecords)[number]) {
+  function renderRow({ source, run, latest, inheritedArchive, forkCount, delivery, planStatus }: (typeof matchedRecords)[number]) {
     const { id, archivedAt } = source
+    const parentPath = inheritedArchive && pageHash('projects', source.projectId,
+      inheritedArchive.kind === 'iteration' ? source.iterationId : undefined)
     return <tr key={source.id} className={source.archivedAt ? undefined : 'history-task-row'}
       onClick={source.archivedAt ? undefined : event => {
         if (event.target instanceof Element && !event.target.closest('button, a')) open(latest.id)
@@ -190,13 +194,16 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
       <td><TaskScheduleStatus status={planStatus} />{planStatus && <small>{source.iterationId ? '继承迭代排期' : '项目任务排期'}</small>}</td>
       <td><LatestExecutionStatus status={latest.status} />
         {delivery && <small>{delivery}</small>}</td>
-      <td className="date-cell">{dateTime(latest.updatedAt)}{source.archivedAt && <small>归档于 {dateTime(source.archivedAt)}</small>}</td>
+      <td className="date-cell">{dateTime(latest.updatedAt)}
+        {archivedAt && <small>单独归档于 {dateTime(archivedAt)}</small>}
+        {inheritedArchive && <small>{inheritedArchiveLabels[inheritedArchive.kind]}</small>}</td>
       <td className="date-cell">{formatDuration(latest.durationMs) || '—'}</td>
       <td><div className="action-row history-actions">
-        {(source.archivedAt || canArchiveTask(source) && canArchiveTask(latest)) && <button className="button compact" disabled={busy} aria-label={`${source.archivedAt ? '恢复' : '归档'}${source.title}`}
+        {!inheritedArchive && (archivedAt || canArchiveTask(source) && canArchiveTask(latest)) && <button className="button compact" disabled={busy} aria-label={`${source.archivedAt ? '恢复' : '归档'}${source.title}`}
           onClick={() => void toggleArchive(source)}>{source.archivedAt ? <ArchiveRestore size={15} /> : <Archive size={15} />}{source.archivedAt ? '恢复' : '归档'}</button>}
         {archivedAt && <button type="button" className="button compact danger" disabled={busy} aria-label={`删除${source.title}`}
           onClick={() => void deleteArchived(new Map([[id, archivedAt]]), source.title)}><Trash2 size={15} />删除</button>}
+        {inheritedArchive && <a className="button compact" href={parentPath}>{inheritedArchive.kind === 'project' ? '前往恢复项目' : '前往恢复迭代'}</a>}
         {!source.archivedAt && <button className="icon-button" aria-label={`查看${source.title}`} onClick={() => open(latest.id)}><ChevronRight size={17} /></button>}
       </div></td>
     </tr>
@@ -239,7 +246,7 @@ export function TaskHistory({ visible, dataDirectory, catalog, projects, open, s
           <select aria-label="筛选最近执行状态" value={status} onChange={event => updateToolbar({ status: event.target.value as HistoryToolbar['status'] })}><option value="all">全部执行状态</option>
             {Object.entries(executionStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
           {filtersChanged && <button type="button" className="button compact"
-            onClick={() => updateToolbar({ query: '', status: 'all', archived: false, projectId: initialProject, iterationId: initialIteration })}>重置筛选</button>}
+            onClick={() => updateToolbar({ query: '', status: 'all', archived: initialArchived, projectId: initialProject, iterationId: initialIteration })}>重置筛选</button>}
         </div>
         {current && <h2 className="history-count">{matchedRecords.length} 条任务</h2>}
         {archived && selected.size > 0 && <div className="action-row">

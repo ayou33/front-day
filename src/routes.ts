@@ -14,7 +14,7 @@ export const pages = {
   help: { label: '帮助', icon: LifeBuoy },
 }
 export type Page = keyof typeof pages
-export type TaskHistoryScope = { projectId: string; iterationId?: string }
+export type TaskHistoryScope = { projectId: string; iterationId?: string; archived?: true }
 export type AttentionFilters = { projectId?: string; iterationId?: string; kind?: TaskAttentionKind; resolved?: true; returnScope?: TaskHistoryScope }
 
 export function readRoute(hash: string) {
@@ -29,7 +29,8 @@ export function readRoute(hash: string) {
   const scopeIterationId = inAttention ? params.get('historyIterationId') ?? '' : historyIterationId
   const historyScope = page === 'runs' && validId.test(scopeProjectId) ? {
     projectId: scopeProjectId, iterationId: validId.test(scopeIterationId) ? scopeIterationId : undefined,
-  } : undefined
+    ...(params.get(inAttention ? 'historyArchived' : 'archived') === '1' && { archived: true }),
+  } satisfies TaskHistoryScope : undefined
   const attentionKind = params.get('kind')
   const evidenceStage = params.get('stage')
   const evidenceAttempt = params.get('attempt')
@@ -61,8 +62,8 @@ export function pageHash(page: Page, id = '', iterationId?: string) {
   return `#${path}${id && page === 'projects' && iterationId ? `/iterations/${iterationId}` : ''}`
 }
 
-export function taskHistoryHash({ projectId, iterationId }: TaskHistoryScope, runId?: string) {
-  const params = new URLSearchParams({ projectId, ...(iterationId && { iterationId }) })
+export function taskHistoryHash({ projectId, iterationId, archived }: TaskHistoryScope, runId?: string) {
+  const params = new URLSearchParams({ projectId, ...(iterationId && { iterationId }), ...(archived && { archived: '1' }) })
   return `${pageHash('runs', runId)}?${params}`
 }
 
@@ -70,6 +71,7 @@ export function attentionHash({ projectId, iterationId, kind, resolved, returnSc
   const params = new URLSearchParams({ attention: '1', ...(projectId && { projectId }),
     ...(iterationId && { iterationId }), ...(kind && { kind }), ...(resolved && { resolved: '1' }),
     ...(returnScope && { historyProjectId: returnScope.projectId }),
-    ...(returnScope?.iterationId && { historyIterationId: returnScope.iterationId }) })
+    ...(returnScope?.iterationId && { historyIterationId: returnScope.iterationId }),
+    ...(returnScope?.archived && { historyArchived: '1' }) })
   return `${destination}${destination.includes('?') ? '&' : '?'}${params}`
 }

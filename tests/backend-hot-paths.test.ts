@@ -16,6 +16,7 @@ import type { ApiDeps } from '../server/http/api.ts'
 import { inspectEngine, localEngines } from '../server/executors/local/connections.ts'
 import { Workflow } from '../server/run/workflow.ts'
 import { sessionContextUsage } from '../server/run/session-context-usage.ts'
+import { taskAttention } from '../server/run/task-attention.ts'
 import { compatibleSession, handoffText } from '../server/run/continuation-context.ts'
 import { defaultEngine } from '../server/run/workflow-plan.ts'
 import { changedWorkspaceFiles, workspaceContents } from '../server/run/file-acceptance.ts'
@@ -210,6 +211,72 @@ test('续改记录设置、编辑和移除原任务排期，月历与总结随�
   await call(scheduleUrl, 'POST', { ...initial, projectId: configured.id })
   await assert.rejects(call(scheduleUrl, 'DELETE', after.taskSchedule!), /排期已变更/)
   assert.deepEqual((await call<Conversation>(conversationUrl)).taskSchedule, initial)
+})
+
+test('项目和迭代继承式归档，逐层恢复保留单独归档并保护任务历史', async t => {
+  const store = new Store(':memory:')
+  const workflow = new Workflow(store, () => defaultPreferences, () => '')
+  t.after(async () => { await workflow.close(); store.close() })
+  const owner = store.saveConfig('projects', project)
+  const iteration = store.saveIteration({ projectId: owner.id, name: '同期', description: '' })
+  const archivedIteration = store.saveIteration({ projectId: owner.id, name: '已归档迭代', description: '' })
+  const direct = run('direct', { project: owner, dueDate: '2026-12-10', status: 'failed' })
+  const manual = run('manual', { project: owner, archivedAt: date })
+  const draft = run('draft', { project: owner, iteration, status: 'saved', started: false })
+  const running = run('iterating', { project: owner, iteration, status: 'queued' })
+  const old = run('older', { project: owner, iteration: archivedIteration })
+  const child = run('direct-child', { project: owner,
+    continuation: { parentId: direct.id, parentTitle: direct.title, mode: 'handoff' }, status: 'saved', started: false })
+  for (const item of [direct, manual, draft, running, old, child]) store.saveRun(item)
+  assert.throws(() => store.changeIteration(iteration.id, 'archive'), /迭代还有进行中的执行/)
+  assert.throws(() => store.changeProject(owner.id, 'archive'), /项目还有进行中的执行/)
+  store.saveRun({ ...running, status: 'succeeded' })
+  store.changeIteration(archivedIteration.id, 'archive')
+
+  const list = (archived: boolean, status?: string) => store.runPage({ archived, status, limit: 20 }).records
+  const sources = (archived: boolean) => list(archived).map(group => group.source.id).sort()
+  assert.deepEqual(sources(false), ['direct', 'draft', 'iterating'])
+  assert.deepEqual(sources(true), ['manual', 'older'])
+  assert.equal(list(true).find(group => group.source.id === old.id)?.inheritedArchive?.kind, 'iteration')
+  assert.ok(taskAttention(store, { projectId: owner.id }).some(item => item.runId === direct.id))
+  const scope = { startDate: '2026-12-01', endDate: '2026-12-31' }
+  const report = () => store.planReportRuns([], '2026-12-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', scope)
+  const priorReport = report()
+  const priorMcp = store.workspaceRunGroups(owner.id, undefined, owner.directory, '', 10)
+  assert.ok(priorReport.some(item => item.rootId === direct.id))
+  assert.equal(store.calendar(scope).tasks[0]?.rootId, direct.id)
+
+  const archivedOwner = store.changeProject(owner.id, 'archive')
+  assert.deepEqual(sources(false), [])
+  assert.deepEqual(sources(true), ['direct', 'draft', 'iterating', 'manual', 'older'])
+  const inherited = list(true, 'saved').find(group => group.source.id === direct.id)
+  assert.deepEqual(inherited?.inheritedArchive, { kind: 'project', archivedAt: archivedOwner.archivedAt })
+  assert.equal(inherited?.runs.length, 2)
+  assert.equal(list(true).find(group => group.source.id === manual.id)?.inheritedArchive, undefined)
+  assert.equal(store.getRun(direct.id)?.archivedAt, undefined)
+  assert.equal(store.getConfig('iterations', iteration.id)?.archivedAt, undefined)
+  assert.deepEqual(store.recentRunGroups(owner.id, undefined, 5), [])
+  assert.deepEqual(taskAttention(store, { projectId: owner.id }), [])
+  assert.deepEqual(store.calendar(scope).tasks, [])
+  assert.deepEqual(report(), priorReport)
+  assert.deepEqual(store.workspaceRunGroups(owner.id, undefined, owner.directory, '', 10), priorMcp)
+  assert.throws(() => workflow.setArchived(direct.id, false), /请先恢复归档项目/)
+  assert.throws(() => workflow.setArchived(direct.id, true), /请先恢复归档项目/)
+  assert.throws(() => store.changeIteration(iteration.id, 'restore'), /请先恢复归档项目/)
+  const inheritedSelection = { id: direct.id, archivedAt: archivedOwner.archivedAt! }
+  assert.throws(() => workflow.deleteArchivedConversations([inheritedSelection]), /不能单独删除/)
+  assert.throws(() => workflow.deleteArchivedConversations([{ id: manual.id, archivedAt: date }, inheritedSelection]), /不能单独删除/)
+  assert.ok(store.getRun(manual.id))
+
+  store.changeProject(owner.id, 'restore')
+  assert.deepEqual(sources(false), ['direct', 'draft', 'iterating'])
+  assert.deepEqual(sources(true), ['manual', 'older'])
+  assert.equal(store.calendar(scope).tasks[0]?.rootId, direct.id)
+  store.changeIteration(archivedIteration.id, 'restore')
+  assert.deepEqual(sources(true), ['manual'])
+  assert.equal(store.getRun(manual.id)?.archivedAt, date)
+  assert.equal(store.getRun(draft.id)?.status, 'saved')
+  assert.equal(store.getConfig('iterations', archivedIteration.id)?.active, false)
 })
 
 test('最近任务接口返回同范围内最新一轮，保留历史归并、排序与分支数', async t => {

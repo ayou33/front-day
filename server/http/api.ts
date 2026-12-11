@@ -348,10 +348,12 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     const kind = id as ConfigKind
     if (kind === 'iterations' && req.method === 'PATCH' && action) {
       const { action: transition } = z.object({ action: iterationActionSchema }).parse(await json(req))
+      if (transition === 'archive' && workflow.hasIterationCleanup(action)) throw new HttpError(409, '迭代还有进行中的执行，请等待结束或停止后再归档')
       return send(res, store.changeIteration(action, transition))
     }
     if (kind === 'projects' && req.method === 'PATCH' && action) {
       const { action: transition } = z.object({ action: projectActionSchema }).parse(await json(req))
+      if (transition === 'archive' && workflow.hasProjectCleanup(action)) throw new HttpError(409, '项目还有进行中的执行，请等待结束或停止后再归档')
       return send(res, store.changeProject(action, transition))
     }
     if (kind === 'plan-items' && req.method === 'GET' && !action) return send(res, store.listConfig(kind))
@@ -467,6 +469,8 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     return send(res, await inspectEngine(engine, cwd, store.listConfig('accounts').map(account => account.secretEnv), project?.id))
   }
   if (section === 'runs') {
+    if (id && action && (req.method === 'PUT' || req.method === 'POST') &&
+      !['archive', 'unarchive', 'preview-template'].includes(action)) workflow.requireActiveRun(id)
     if (id && !requestId && action === 'attention-resolution' && req.method === 'PUT') {
       const { itemId, revision, resolved } = z.object({ itemId: z.string().min(1).max(300),
         revision: z.number().int().nonnegative().safe(), resolved: z.boolean() }).parse(await json(req))
@@ -642,7 +646,7 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     }
     if (id && req.method === 'POST' && action) {
       const body = object(await json(req))
-      if (action !== 'unarchive') workflow.requireUnarchivedRun(id)
+      if (action === 'archive') workflow.requireUnarchivedRun(id)
       if (action === 'advance') workflow.advance(id)
       else if (action === 'start') await workflow.start(id, z.number().int().nonnegative().optional().parse(body.revision))
       else if (action === 'stop') workflow.stop(id)

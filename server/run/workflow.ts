@@ -39,7 +39,7 @@ import { Store } from '../storage/index.ts'
 import { resolveWorkspace } from '../workspace/directories.ts'
 import { requireActiveProject, workspaceIteration } from '../workspace/sharing.ts'
 
-import { contextDifference as storeContextDifference, contextSnapshot, latestContext, planRun, requireEditableRun as storeEditableRun, requireRun as storeRun, requireUnarchivedRun as storeUnarchivedRun, taskIteration as storeTaskIteration } from './workflow-plan.ts'
+import { contextDifference as storeContextDifference, contextSnapshot, latestContext, planRun, requireActiveRun as storeActiveRun, requireEditableRun as storeEditableRun, requireRun as storeRun, requireUnarchivedRun as storeUnarchivedRun, taskIteration as storeTaskIteration } from './workflow-plan.ts'
 import { effectiveApiRun, preparePrompts, readRunContext } from './workflow-context.ts'
 import { hasLocalExperienceContext } from '../project-experiences.ts'
 
@@ -86,12 +86,20 @@ export class Workflow {
     return [...this.active.values()].some(control => control.run.project.id === projectId)
   }
 
+  hasIterationCleanup(iterationId: string) {
+    return [...this.active.values()].some(control => control.run.iteration?.id === iterationId)
+  }
+
   requireRun(id: string) {
     return storeRun(this.store, id)
   }
 
   requireUnarchivedRun(id: string) {
     return storeUnarchivedRun(this.store, id)
+  }
+
+  requireActiveRun(id: string) {
+    return storeActiveRun(this.store, id)
   }
 
   private taskIteration(projectId: string, id?: string) {
@@ -334,7 +342,7 @@ export class Workflow {
   }
 
   review(id: string, itemId: string, input: TaskReviewWrite) {
-    const run = this.requireUnarchivedRun(id)
+    const run = this.requireActiveRun(id)
     if (run.status !== 'succeeded' || input.revision !== (run.revision ?? 0)) {
       throw new HttpError(409, '任务已变更，请重新核对验收结果')
     }
@@ -1052,6 +1060,7 @@ export class Workflow {
   setArchived(id: string, archived: boolean) {
     const run = this.requireRun(id)
     if (run.continuation) throw new HttpError(409, '请在任务记录中归档或恢复整个会话')
+    if (!run.archivedAt) this.requireActiveRun(id)
     const targets = this.store.conversationRuns(id)
     if (archived) {
       const blocked = targets.find(candidate => !canArchiveTask(candidate))

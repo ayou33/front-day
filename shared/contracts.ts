@@ -167,7 +167,9 @@ export type RunSummary = Pick<Run, 'id' | 'title' | 'taskType' | 'status' | 'sta
   continuation?: Run['continuation']; contextMode?: Attempt['contextMode']
   openReviewIds?: string[]; stageNeedsReview?: true
 }
-export type RunGroup = { source: RunSummary; runs: RunSummary[]; forkCount?: number; delivery?: string; planStatus?: import('./plans.ts').PlanStatus }
+export type InheritedArchive = { kind: 'project' | 'iteration'; archivedAt: string }
+export const inheritedArchiveLabels = { project: '随项目归档', iteration: '随迭代归档' }
+export type RunGroup = { source: RunSummary; runs: RunSummary[]; inheritedArchive?: InheritedArchive; forkCount?: number; delivery?: string; planStatus?: import('./plans.ts').PlanStatus }
 export type RecentProjectTask = { runId: string; title: string }
 export type RecentProjectTasks = Record<string, RecentProjectTask[]>
 export type RunPage = { records: RunGroup[]; next?: string; scopeHasRuns: boolean;

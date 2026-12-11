@@ -129,16 +129,16 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
   const archivedProjects = catalog.projects.filter(item => !!item.archivedAt)
   const iterations = catalog.iterations.filter(item => item.projectId === project?.id)
   const iteration = iterations.find(item => item.id === iterationId)
+  const projectArchivedAt = project?.archivedAt
+  const projectArchived = !!projectArchivedAt
   const openIterations = iterations.filter(item => !item.archivedAt).sort((a, b) => Number(!!b.active) - Number(!!a.active))
   const activeIteration = openIterations.find(item => item.active)
-  const archivedIterations = iterations.filter(item => !!item.archivedAt)
+  const archivedIterations = iterations.filter(item => item.archivedAt || projectArchived)
   const iterationGroups = openProjects.flatMap(owner => {
     const entries = catalog.iterations.filter(item => item.projectId === owner.id && !item.archivedAt)
       .sort((a, b) => Number(!!b.active) - Number(!!a.active))
     return entries.length ? [{ owner, entries }] : []
   })
-  const projectArchivedAt = project?.archivedAt
-  const projectArchived = !!projectArchivedAt
   const archived = !!iteration?.archivedAt
   const frozen = archived || projectArchived
   const pending = attention?.filter(item => item.projectId === project?.id && (!iteration || item.iterationId === iteration.id)).length ?? 0
@@ -155,7 +155,7 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
   const customCategories = [...new Set(catalog.resources.map(resource => resource.category))]
     .filter(category => !builtInCategories.has(category) && !combinedCategories.has(category))
   const recent = runs.flatMap(({ source, runs: [latest], forkCount, planStatus }) => {
-    if (!latest || latest.archivedAt || latest.projectId !== project?.id || (iteration && latest.iterationId !== iteration.id)) return []
+    if (frozen || !latest || latest.archivedAt || latest.projectId !== project?.id || (iteration && latest.iterationId !== iteration.id)) return []
     return [{ source, latest, forkCount, planStatus }]
   })
   const fields = projectFields.filter(({ key }) => project?.context?.[key]?.trim())
@@ -186,9 +186,11 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
   }
 
   function iterationRow(item: Iteration) {
-    return <button type="button" className="list-row iteration-row" key={item.id} onClick={() => select(item.projectId, item.id)}>
-      <div className="list-icon">{item.archivedAt ? <Archive size={17} /> : <Milestone size={17} />}</div>
-      <div className="list-description"><strong>{item.name}{item.active && <span className="chip">已激活</span>}</strong>
+    const status = item.archivedAt ? '单独归档' : projectArchived ? '随项目归档' : item.active ? '已激活' : ''
+    return <button type="button" className="list-row iteration-row" key={item.id} aria-label={item.name}
+      aria-description={status || undefined} onClick={() => select(item.projectId, item.id)}>
+      <div className="list-icon">{item.archivedAt || projectArchived ? <Archive size={17} /> : <Milestone size={17} />}</div>
+      <div className="list-description"><strong>{item.name}{status && <span className="chip">{status}</span>}</strong>
         {item.description.trim() && <div className="ellipsis muted">{item.description}</div>}</div><ArrowRight size={16} />
     </button>
   }
@@ -279,7 +281,7 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
           : <div className="stack">
           {iteration ? <section className="panel project-summary iteration-summary"><div className="section-icon"><Milestone size={21} /></div><div className="project-info">
             <div className="action-row">
-              <h2>{iteration.name}</h2><span className="chip">{archived ? '已归档' : projectArchived ? '项目已归档' : iteration.active ? '已激活' : '未激活'}</span>
+              <h2>{iteration.name}</h2><span className="chip">{archived ? '单独归档' : projectArchived ? '随项目归档' : iteration.active ? '已激活' : '未激活'}</span>
               {iteration.schedule && <ScheduleDeadline schedule={iteration.schedule} today={today} />}
             </div><p>{project.name}</p>
             {iteration.schedule && <ScheduleDates {...iteration.schedule} />}
@@ -328,16 +330,17 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
             </div>
           </section>}
           {iterationError && iterationError.id === iteration?.id && <ErrorLine text={iterationError.text} />}
-          <section className="panel"><div className="panel-header"><h2>最近任务</h2>
+          <section className="panel"><div className="panel-header"><h2>{frozen ? '历史任务' : '最近任务'}</h2>
             <div className="action-row">
               {!frozen && <a className="button compact" href={attentionHash({ projectId: project.id, iterationId: iteration?.id,
                 returnScope: { projectId: project.id, iterationId: iteration?.id } })}>
                 <Inbox size={15} aria-hidden="true" />待我处理{pending > 0 && <span className="chip">{pending}</span>}
               </a>}
-              <a className="button compact" href={taskHistoryHash({ projectId: project.id, iterationId: iteration?.id })}>更多<ArrowRight size={15} aria-hidden="true" /></a>
+              <a className="button compact" href={taskHistoryHash({ projectId: project.id, iterationId: iteration?.id, ...(frozen && { archived: true }) })}>
+                {frozen ? '查看归档任务' : '更多'}<ArrowRight size={15} aria-hidden="true" /></a>
             </div>
           </div>
-            {recent.length ? recent.map(({ source, latest, forkCount, planStatus }) => <button type="button" className="list-row recent-task-row" key={source.id}
+            {!frozen && (recent.length ? recent.map(({ source, latest, forkCount, planStatus }) => <button type="button" className="list-row recent-task-row" key={source.id}
               aria-label={source.title} onClick={() => openRun(latest.id)}>
               <span className="list-description"><strong>{source.title}</strong>
                 <span className="muted">{[!iteration && latest.iterationName, taskTypeLabel(source.taskType), dateTime(latest.updatedAt)].filter(Boolean).join(' · ')}</span>
@@ -349,7 +352,7 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
                 <LatestExecutionStatus status={latest.status} showLabel />
               </span>
             </button>) :
-              <div className="panel-note">新建任务后，可从这里回看目标、使用的上下文和结果。</div>}
+              <div className="panel-note">新建任务后，可从这里回看目标、使用的上下文和结果。</div>)}
           </section>
           {!iteration && <section className="panel"><div className="panel-header"><div><h2>项目背景</h2><p>保存一次，同项目的新任务会自动使用。</p></div>
             <div className="action-row">{!projectArchived && <><WorkspaceSharingButton key={project.id} project={project} iterations={openIterations} />
@@ -394,7 +397,6 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
             stages={[{ name: '迭代任务', api: false, allResources: true, resourceIds: [] }]} task={{}} />}
           {!iteration && (!projectArchived || iterations.length > 0) && <section className="panel"><div className="panel-header"><h2>迭代管理</h2>
             {!projectArchived && <button className="button" onClick={() => createIteration(project.id)}><Plus size={16} />新建迭代</button>}</div>
-            {projectArchived && openIterations.map(iterationRow)}
             {!!archivedIterations.length && <div className="scope-body"><details className="resource-detail">
               <DisclosureSummary>已归档迭代 · {archivedIterations.length}</DisclosureSummary>{archivedIterations.map(iterationRow)}
             </details></div>}

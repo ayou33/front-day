@@ -8,7 +8,7 @@ import { maxGoalImageBytes } from '../../shared/goal-images.ts'
 import { reviewAttentionId, reviewImageId } from '../../shared/task-review.ts'
 import type { ArchivedRun, Attempt, Dispatch, FileChangePreview, PlanCalendarData, PlanDayMarks, PlanTaskCandidatePage, RecentProjectTasks } from '../../shared/contracts.ts'
 import { canArchiveTask, terminalStatuses } from '../../shared/contracts.ts'
-import type { Account, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunStatus, RunSummary, ScheduledTask } from '../../shared/contracts.ts'
+import type { Account, Catalog, Config, ConfigKind, Entity, EventKind, Executor, InheritedArchive, Iteration, IterationAction, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunStatus, RunSummary, ScheduledTask } from '../../shared/contracts.ts'
 import { byPlanOrder, planDatesOverlap, scheduledPlanStatus } from '../../shared/plans.ts'
 import type { PlanDates, PlanStatus } from '../../shared/plans.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
@@ -28,6 +28,7 @@ import { packRunEvents, readEventPage, sessionUsageFilter } from './event-blocks
 import type { EventSelection } from './event-blocks.ts'
 import { parse } from './parse.ts'
 import { deleteProjectData, deleteRunData, removePlanOrderItems, removeRunExperienceSources } from './project-cleanup.ts'
+import { archivedRunParentSql } from './run-archive.ts'
 
 function accountBinding(account: Account) {
   return JSON.stringify([account.id, account.origin, account.username])
@@ -35,21 +36,17 @@ function accountBinding(account: Account) {
 
 type HistoryFilters = { archived: boolean; limit: number; projectId?: string; iterationId?: string; status?: string; query?: string; cursor?: string }
 
-function historyScope({ archived, projectId, iterationId }: HistoryFilters) {
-  const where = ['archived = ?']
+function historyScope({ archived, projectId, iterationId }: HistoryFilters, alias = 'run_summaries', inherited = true) {
+  const where = [inherited ? `(${alias}.archived = 1 OR ${archivedRunParentSql(alias)}) = ?` : `${alias}.archived = ?`]
   const params: (string | number)[] = [Number(archived)]
-  if (projectId !== undefined) { where.push('project_id = ?'); params.push(projectId) }
-  if (iterationId !== undefined) { where.push('iteration_id = ?'); params.push(iterationId === 'unassigned' ? '' : iterationId) }
+  if (projectId !== undefined) { where.push(`${alias}.project_id = ?`); params.push(projectId) }
+  if (iterationId !== undefined) { where.push(`${alias}.iteration_id = ?`); params.push(iterationId === 'unassigned' ? '' : iterationId) }
   return { sql: where.join(' AND '), params }
 }
 
 function recentHistoryScope(filters: HistoryFilters) {
-  const scope = historyScope(filters)
-  if (filters.iterationId !== undefined) return scope
-  return { ...scope, sql: `${scope.sql} AND NOT EXISTS (
-    SELECT 1 FROM configs AS iteration WHERE iteration.kind = 'iterations' AND iteration.id = run_summaries.iteration_id
-      AND json_extract(iteration.json, '$.archivedAt') IS NOT NULL
-  )` }
+  const scope = historyScope(filters, 'run_summaries', false)
+  return { ...scope, sql: `${scope.sql} AND NOT ${archivedRunParentSql('run_summaries', filters.iterationId === undefined)}` }
 }
 const taskNoticeEvent = Symbol('task-notifications')
 const taskPlanStart = "COALESCE(json_extract(root.json, '$.taskPlan.startDate'), json_extract(root.json, '$.dueDate'))"
@@ -248,8 +245,13 @@ export class Store {
       const current = this.getConfig('iterations', id)
       if (!current) throw new HttpError(404, '找不到迭代')
       if (this.getConfig('projects', current.projectId)?.archivedAt) throw new HttpError(409, '请先恢复归档项目')
-      if (action === 'archive') return current.archivedAt ? current
-        : this.saveConfig('iterations', { ...current, active: false, archivedAt: new Date().toISOString() }, id)
+      if (action === 'archive') {
+        if (current.archivedAt) return current
+        if (this.hasActiveRuns(current.projectId, id)) {
+          throw new HttpError(409, '迭代还有进行中的执行，请等待结束或停止后再归档')
+        }
+        return this.saveConfig('iterations', { ...current, active: false, archivedAt: new Date().toISOString() }, id)
+      }
       if (action === 'restore') return !current.archivedAt ? current
         : this.saveConfig('iterations', { ...current, active: false, archivedAt: undefined }, id)
       if (current.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
@@ -272,6 +274,13 @@ export class Store {
       }
       return this.saveConfig('projects', { ...current, archivedAt: new Date().toISOString() }, id)
     })
+  }
+
+  runArchiveParent(run: Pick<Run, 'project' | 'iteration'>): InheritedArchive | undefined {
+    const project = this.getConfig('projects', run.project.id)
+    if (project?.archivedAt) return { kind: 'project', archivedAt: project.archivedAt }
+    const iteration = run.iteration && this.getConfig('iterations', run.iteration.id)
+    if (iteration?.archivedAt) return { kind: 'iteration', archivedAt: iteration.archivedAt }
   }
 
   workspaceSettings(projectId: string): WorkspaceSettings {
@@ -410,15 +419,17 @@ export class Store {
       .run(id, String(root), project.id, project.name, iteration?.id ?? '', iteration?.name ?? '', Number(!!archivedAt), status, updatedAt, createdAt, search, JSON.stringify(summary))
   }
 
-  hasActiveRuns(projectId?: string) {
+  hasActiveRuns(projectId?: string, iterationId?: string) {
     const scope = projectId === undefined ? '' : 'AND project_id = ?'
+    const iteration = iterationId === undefined ? '' : 'AND iteration_id = ?'
     return !!this.db.prepare(`SELECT 1 FROM run_summaries WHERE status IN ('queued', 'running', 'waiting_input', 'waiting_approval', 'waiting_stage', 'stopping')
-      ${scope} LIMIT 1`).get(...(projectId === undefined ? [] : [projectId]))
+      ${scope} ${iteration} LIMIT 1`).get(...(projectId === undefined ? [] : [projectId]), ...(iterationId === undefined ? [] : [iterationId]))
   }
 
   recentRuns(project: string, iteration: string | undefined, limit: number) {
     const where = iteration ? ' AND iteration_id = ?' : ''
     return this.db.prepare(`SELECT json FROM run_summaries WHERE archived = 0 AND project_id = ?${where}
+      AND NOT ${archivedRunParentSql('run_summaries', !iteration)}
       ORDER BY CASE WHEN status = 'saved' THEN 0 ELSE 1 END, updated_at DESC, id DESC LIMIT ?`)
       .all(project, ...(iteration ? [iteration] : []), limit).map(parse<RunSummary>)
   }
@@ -654,13 +665,14 @@ export class Store {
   }
 
   private runGroups(filters: HistoryFilters): Pick<RunPage, 'records' | 'next'> {
-    const { sql: scope, params } = historyScope(filters)
+    const { sql: scope, params } = historyScope(filters, 'summary')
     const conditions: string[] = []
     const conditionParams: (string | number)[] = []
     if (filters.status) {
-      conditions.push(`(SELECT status FROM run_summaries WHERE root_id = summary.root_id AND ${scope}
+      const candidates = historyScope(filters, 'candidate')
+      conditions.push(`(SELECT status FROM run_summaries AS candidate WHERE candidate.root_id = summary.root_id AND ${candidates.sql}
         ORDER BY updated_at DESC, id DESC LIMIT 1) = ?`)
-      conditionParams.push(...params, filters.status)
+      conditionParams.push(...candidates.params, filters.status)
     }
     if (filters.query) {
       conditions.push(`MAX(instr(summary.search, ?) > 0 OR EXISTS (SELECT 1 FROM configs WHERE
@@ -680,7 +692,7 @@ export class Store {
       ORDER BY priority DESC, latest DESC, root_id DESC LIMIT ?`)
       .all(...params, ...conditionParams, filters.limit + 1)
     const page = roots.slice(0, filters.limit)
-    const records = this.groupRecords(page.map(row => String(row.root_id)), { sql: scope, params }, true)
+    const records = this.groupRecords(page.map(row => String(row.root_id)), historyScope(filters), true)
     const last = page.at(-1)
     return { records, next: last && roots.length > filters.limit ? `${last.priority}|${last.latest}|${last.root_id}` : undefined }
   }
@@ -690,8 +702,11 @@ export class Store {
       ORDER BY updated_at DESC, id DESC${includeRounds ? '' : ' LIMIT 1'}`)
     const sourceRun = this.db.prepare(`SELECT summary.json, json_extract(runs.json, '$.dueDate') AS due_date,
       json_extract(runs.json, '$.taskPlan.status') AS task_plan_status,
+      json_extract(project.json, '$.archivedAt') AS project_archived_at,
+      json_extract(iteration.json, '$.archivedAt') AS iteration_archived_at,
       json_extract(iteration.json, '$.schedule.status') AS iteration_plan_status
       FROM run_summaries AS summary LEFT JOIN runs ON runs.id = summary.id AND summary.iteration_id = ''
+      LEFT JOIN configs AS project ON project.kind = 'projects' AND project.id = summary.project_id
       LEFT JOIN configs AS iteration ON iteration.kind = 'iterations' AND iteration.id = summary.iteration_id
       WHERE summary.id = ?`)
     const latestForPlan = this.db.prepare(`SELECT id, status FROM run_summaries WHERE root_id = ? AND archived = 0
@@ -715,7 +730,10 @@ export class Store {
         const counts = planDelivery && deliveryCounts(planDelivery)
         planStatus = scheduledPlanStatus({ status: String(latest.status), complete: !!counts && !counts.remaining && !counts.blockedStages })
       }
-      return [{ source, runs, forkCount: Number(forks?.count ?? 0), ...(delivery && { delivery: deliveryLabel(delivery) }),
+      const inheritedArchive: InheritedArchive | undefined = source.archivedAt ? undefined
+        : typeof row?.project_archived_at === 'string' ? { kind: 'project', archivedAt: row.project_archived_at }
+        : typeof row?.iteration_archived_at === 'string' ? { kind: 'iteration', archivedAt: row.iteration_archived_at } : undefined
+      return [{ source, runs, ...(inheritedArchive && { inheritedArchive }), forkCount: Number(forks?.count ?? 0), ...(delivery && { delivery: deliveryLabel(delivery) }),
         ...(planStatus && { planStatus }) }]
     })
   }
@@ -900,6 +918,7 @@ export class Store {
         const run = this.getRun(id)
         if (!run) throw new HttpError(404, '找不到任务')
         if (this.runRootId(id) !== id || run.continuation) throw new HttpError(409, '请在任务记录中删除整个会话')
+        if (!run.archivedAt && this.runArchiveParent(run)) throw new HttpError(409, '随上级归档的任务不能单独删除')
         if (!run.archivedAt || run.archivedAt !== archivedAt) throw new HttpError(409, '归档状态已变更，请重新确认')
         const targets = this.conversationRuns(id)
         if (targets.some(target => !target.archivedAt || !canArchiveTask(target))) {

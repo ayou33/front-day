@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, CircleCheck, CircleDashed, FlaskConical, Hourglass, MessageSquare, Pencil, Play, Plus, RotateCcw, Square, Terminal } from 'lucide-react'
-import { canArchiveTask, canEditTask, executionStatusLabels, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
+import { canArchiveTask, canEditTask, executionStatusLabels, inheritedArchiveLabels, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { Catalog, ContextDifference, Conversation, Run, RunRecord } from '../../shared/contracts.ts'
 import { taskPlanSnapshot } from '../../shared/plans.ts'
@@ -8,6 +8,7 @@ import type { PlanDates, TaskPlanSnapshot } from '../../shared/plans.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { createTaskSchedule, read, removeTaskSchedule, request, runAction, updateTaskSchedule } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
+import { pageHash } from '../routes.ts'
 import { approvalLabels, engineCapabilities } from '../../shared/engines.ts'
 import { ApprovalOptions, Check, dateTime, Dialog, EditForm, Empty, ErrorLine, Field, formatDuration, message, Status } from '../components/ui.tsx'
 import { CopyButton } from '../components/CopyButton.tsx'
@@ -240,7 +241,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   if (archived) return <div className="run-detail">
     <div className="run-heading"><div className="run-title-row"><h1>{archived.title}</h1>
       <span className="run-scope"><span>{archived.project.name}</span>{archived.iteration && <><span className="run-scope-sep">/</span><span>{archived.iteration.name}</span></>}</span>
-      <span className="chip"><Archive size={13} />已归档</span></div>
+      <span className="chip"><Archive size={13} />单独归档</span></div>
       <button className="button compact primary" disabled={busy} onClick={() => void action('unarchive')}><ArchiveRestore size={15} />恢复任务</button>
     </div>
     <p className="caption">恢复任务后可以查看详情或继续操作。</p>
@@ -248,6 +249,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   </div>
   if (!run) return <><button className="back-button" onClick={() => back()}><ArrowLeft size={16} />项目</button>{loadError ? <ErrorLine text={loadError} /> : <div className="loading">正在读取任务…</div>}</>
   const status = run.status
+  const inheritedArchive = projectArchived ? 'project' : iterationArchived ? 'iteration' : undefined
   const stage = run.stages[stageIndex]
   const current = run.attempts[stageIndex]?.[attempt - 1]
   const apiLimits = current?.apiMetrics?.executionLimits
@@ -407,6 +409,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
           <a href={`#/projects/${run.project.id}`}>{run.project.name}</a>
           {run.iteration && <><span className="run-scope-sep">/</span><a href={`#/projects/${run.project.id}/iterations/${run.iteration.id}`}>{run.iteration.name}</a></>}
         </span>
+        {inheritedArchive && <span className="chip"><Archive size={13} aria-hidden="true" />{inheritedArchiveLabels[inheritedArchive]}</span>}
       </div>
       <div className="action-row" role="group" aria-label="任务操作">
         {saved && !iterationArchived && !projectArchived && <button className="button compact primary" disabled={busy} onClick={() => void startRun()}><Play size={15} />{busyAction === 'start' ? '正在检查…' : '开始任务'}</button>}
@@ -439,8 +442,12 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     {saved && !iterationArchived && !projectArchived && <LaunchCheck key={revision} path={`/runs/${id}/launch-check`} />}
     {(status === 'interrupted' || !!run.recovery?.followups.length || !!run.recovery?.unconfirmed.length) &&
       <RunRecovery run={run} busy={busy} focus={focusRecovery} onResume={canContinue && status === 'interrupted' ? () => continueRun() : undefined} onInspect={inspect} />}
-    {projectArchived && !actionable && <section className="acceptance-note"><strong>项目已归档</strong><span>恢复项目后可继续执行任务。</span></section>}
-    {iterationArchived && !projectArchived && !actionable && <section className="acceptance-note"><strong>迭代已归档</strong><span>恢复迭代后可继续执行任务。</span></section>}
+    {inheritedArchive && <section className="acceptance-note">
+      <span>可查看历史。恢复{inheritedArchive === 'project' ? '项目' : '迭代'}后可继续操作。</span>
+      <a className="button compact" href={pageHash('projects', run.project.id, inheritedArchive === 'iteration' ? run.iteration?.id : undefined)}>
+        前往恢复{inheritedArchive === 'project' ? '项目' : '迭代'}
+      </a>
+    </section>}
     {stage.engine && isApiExecutor(stage.engine) && <details className="event-item api-usage"><summary>API 用量与执行限制</summary>
       <div className="scope-body">
         {current?.apiMetrics && <p>已调用 {current.apiMetrics.rounds}{apiLimits?.rounds !== undefined ? ` / ${apiLimits.rounds}` : ''} 轮 · 厂商请求累计 {current.apiMetrics.elapsedMs.toLocaleString()} ms

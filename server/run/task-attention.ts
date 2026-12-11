@@ -3,6 +3,7 @@ import { reviewAttentionId, reviewLabels } from '../../shared/task-review.ts'
 import type { TaskAttention, TaskAttentionKind, TaskDelivery } from '../../shared/task-review.ts'
 import type { Store } from '../storage/index.ts'
 import { parse } from '../storage/parse.ts'
+import { archivedRunParentSql } from '../storage/run-archive.ts'
 import { HttpError } from '../errors.ts'
 import { verificationBlockers } from './task-delivery.ts'
 
@@ -15,6 +16,7 @@ export function attentionContinuations(store: Store, parentId: string) {
 
 export function taskAttention(store: Store, scope: { projectId?: string; iterationId?: string; runId?: string; resolved?: boolean }) {
   const runs = store.db.prepare(`SELECT s.json FROM run_summaries AS s WHERE s.archived = 0
+    AND NOT ${archivedRunParentSql('s')}
     AND (? IS NULL OR s.project_id = ?) AND (? IS NULL OR s.iteration_id = ?)
     AND (? IS NULL OR s.id = ?)
     AND (NOT ? OR EXISTS (SELECT 1 FROM task_attention_item_resolutions WHERE run_id = s.id))
