@@ -24,7 +24,8 @@ test('计划项独立保存，验证日期并在服务重启后保留', async t 
   const plan = await app.api<PlanItem>(path, 'POST', { ...draft, projectId: project.id, runId: 'unrelated-task' })
   assert.deepEqual(plan, { ...draft, id: plan.id })
   assert.equal(Object.hasOwn(await app.api<object>('/catalog'), 'plan-items'), false)
-  await app.api(`/config/projects/${project.id}`, 'DELETE')
+  const archivedProject = await app.api<Project>(`/config/projects/${project.id}`, 'PATCH', { action: 'archive' })
+  await app.api(`/config/projects/${project.id}`, 'DELETE', { name: archivedProject.name, archivedAt: archivedProject.archivedAt })
 
   const updated = await app.api<PlanItem>(`${path}/${plan.id}`, 'PUT', { ...plan, status: 'done', endDate: plan.startDate })
   assert.equal(updated.status, 'done')

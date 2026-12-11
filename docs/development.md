@@ -71,6 +71,7 @@ node scripts/release-baseline.ts --run TASK_ID --workspace "/path/to/workspace" 
 | `GET /api/directories?path=&files=1` | 浏览目录，可包含文件 |
 | `POST /api/config/:kind`、`PUT/DELETE /api/config/:kind/:id` | 新建、编辑或删除项目、迭代、要素、账户、引擎、模板等配置 |
 | `PATCH /api/config/projects/:id`、`PATCH /api/config/iterations/:id` | 更新项目或迭代的归档等状态 |
+| `DELETE /api/config/projects/:id` | 永久删除已归档项目及其关联数据。JSON 请求传入准确的 `name` 和当前 `archivedAt` 用于确认 |
 | `GET /api/config/plan-items`、`GET /api/config/plan-day-marks` | 读取计划项和日期标记 |
 | `GET/PUT /api/workspaces/:id`、`POST/DELETE /api/workspaces/:id/connection` | 读取或保存共享设置，生成或撤销手动 MCP 连接 |
 | `GET /api/engines/:id/health?projectId=…` | 检查本机引擎连接，`projectId` 可选 |

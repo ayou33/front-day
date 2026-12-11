@@ -38,6 +38,7 @@ The UI calls the local server via same-origin `/api`. Common routes are listed b
 | `GET /api/directories?path=&files=1` | Browse directories, optionally including files |
 | `POST /api/config/:kind`, `PUT/DELETE /api/config/:kind/:id` | Create, update, or delete projects, iterations, resources, accounts, engines, templates, etc. |
 | `PATCH /api/config/projects/:id`, `PATCH /api/config/iterations/:id` | Update project or iteration status such as archiving |
+| `DELETE /api/config/projects/:id` | Permanently delete an archived project and its associated data. The JSON body confirms the exact `name` and current `archivedAt` |
 | `GET /api/config/plan-items`, `GET /api/config/plan-day-marks` | Read plan items and day marks |
 | `GET/PUT /api/workspaces/:id`, `POST/DELETE /api/workspaces/:id/connection` | Read or save sharing settings, and generate or revoke manual MCP connections |
 | `GET /api/engines/:id/health?projectId=…` | Check local engine connection (`projectId` optional) |

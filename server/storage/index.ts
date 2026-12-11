@@ -27,6 +27,7 @@ import { ModelApiSettings } from './model-apis.ts'
 import { packRunEvents, readEventPage, sessionUsageFilter } from './event-blocks.ts'
 import type { EventSelection } from './event-blocks.ts'
 import { parse } from './parse.ts'
+import { deleteProjectData } from './project-cleanup.ts'
 
 function accountBinding(account: Account) {
   return JSON.stringify([account.id, account.origin, account.username])
@@ -248,8 +249,7 @@ export class Store {
       if (action === 'restore') return !current.archivedAt ? current
         : this.saveConfig('projects', { ...current, archivedAt: undefined }, id)
       if (current.archivedAt) return current
-      if (this.db.prepare(`SELECT 1 FROM run_summaries WHERE project_id = ?
-        AND status IN ('queued', 'running', 'waiting_input', 'waiting_approval', 'waiting_stage', 'stopping') LIMIT 1`).get(id)) {
+      if (this.hasActiveRuns(id)) {
         throw new HttpError(409, '项目还有进行中的执行，请等待结束或停止后再归档')
       }
       return this.saveConfig('projects', { ...current, archivedAt: new Date().toISOString() }, id)
@@ -315,12 +315,9 @@ export class Store {
   }
 
   deleteConfig(kind: ConfigKind, id: string) {
+    if (kind === 'projects') throw new HttpError(400, '删除项目需要二次确认')
     this.transaction(() => {
-      if (kind === 'projects') {
-        this.db.prepare('DELETE FROM project_experiences WHERE project_id = ?').run(id)
-        this.db.prepare("DELETE FROM configs WHERE kind IN ('iterations', 'resources') AND json_extract(json, '$.projectId') = ?").run(id)
-        this.db.prepare('DELETE FROM settings WHERE key = ?').run(`workspace-sharing:${id}`)
-      } else if (kind === 'iterations') {
+      if (kind === 'iterations') {
         this.db.prepare('DELETE FROM project_experiences WHERE iteration_id = ?').run(id)
         this.db.prepare("DELETE FROM configs WHERE kind = 'resources' AND json_extract(json, '$.iterationId') = ?").run(id)
       } else if (kind === 'accounts') {
@@ -330,6 +327,22 @@ export class Store {
       }
       this.db.prepare('DELETE FROM configs WHERE kind = ? AND id = ?').run(kind, id)
     })
+  }
+
+  deleteProject(id: string, confirmation: { name: string; archivedAt: string }) {
+    this.flushOutput()
+    this.transaction(() => {
+      const project = this.getConfig('projects', id)
+      if (!project) throw new HttpError(404, '找不到项目')
+      if (!project.archivedAt) throw new HttpError(409, '仅可删除已归档的项目')
+      if (project.archivedAt !== confirmation.archivedAt || project.name !== confirmation.name) {
+        throw new HttpError(409, '项目已变更或名称不匹配，请重新确认')
+      }
+      if (this.hasActiveRuns(id)) throw new HttpError(409, '项目还有进行中的执行，请稍后再删除')
+      deleteProjectData(this.db, id)
+      this.db.prepare("DELETE FROM configs WHERE kind = 'projects' AND id = ?").run(id)
+    })
+    this.events.emit(taskNoticeEvent, [])
   }
 
   catalog(): Catalog {
@@ -379,8 +392,10 @@ export class Store {
       .run(id, String(root), project.id, project.name, iteration?.id ?? '', iteration?.name ?? '', Number(!!archivedAt), status, updatedAt, createdAt, search, JSON.stringify(summary))
   }
 
-  hasActiveRuns() {
-    return !!this.db.prepare("SELECT 1 FROM run_summaries WHERE status IN ('queued', 'running', 'waiting_input', 'waiting_approval', 'waiting_stage', 'stopping') LIMIT 1").get()
+  hasActiveRuns(projectId?: string) {
+    const scope = projectId === undefined ? '' : 'AND project_id = ?'
+    return !!this.db.prepare(`SELECT 1 FROM run_summaries WHERE status IN ('queued', 'running', 'waiting_input', 'waiting_approval', 'waiting_stage', 'stopping')
+      ${scope} LIMIT 1`).get(...(projectId === undefined ? [] : [projectId]))
   }
 
   recentRuns(project: string, iteration: string | undefined, limit: number) {

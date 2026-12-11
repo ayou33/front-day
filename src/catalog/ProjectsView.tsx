@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronDown, ChevronUp, Folder, FolderOpen, Inbox, KeyRound, Link2, Milestone, Pencil, Plus, Terminal } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronDown, ChevronUp, Folder, FolderOpen, Inbox, KeyRound, Link2, Milestone, Pencil, Plus, Terminal, Trash2 } from 'lucide-react'
 import { elementTypeGroups, elementTypeHints, projectFields, taskElements, taskTypeLabel } from '../../shared/context.ts'
 import type { Account, Iteration, IterationAction, Project, ProjectAction, Resource, RunGroup } from '../../shared/contracts.ts'
 import { localPlanDate, planPostponementNoteMax, planStatuses, planStatusLabels } from '../../shared/plans.ts'
@@ -22,6 +22,49 @@ import { projectOverview } from './project-overview.ts'
 const resourceKinds = { url: 'URL', file: '本地路径', text: '文本' }
 const builtInCategories = new Set(elementTypeGroups.flatMap(group => group.types))
 const combinedCategories = new Set(['模板（参考）', '模板(参考)'])
+type ArchivedProject = Pick<Project, 'id' | 'name'> & { archivedAt: string }
+
+function DeleteProjectDialog({ project, close, deleted }: {
+  project: ArchivedProject; close: () => void; deleted: () => Promise<void>
+}) {
+  const [confirming, setConfirming] = useState(false)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  function cancel() { if (!busy) close() }
+  async function permanentlyDelete() {
+    if (busy || name !== project.name) return
+    setBusy(true)
+    setError('')
+    try {
+      await request(`/config/projects/${encodeURIComponent(project.id)}`, 'DELETE', { name, archivedAt: project.archivedAt })
+      await deleted()
+    } catch (error) { setError(message(error)); setBusy(false) }
+  }
+  return <Dialog title={confirming ? '再次确认删除' : '删除项目'} note={project.name} onClose={cancel}>
+    {confirming ? <form className="edit-form" onSubmit={event => { event.preventDefault(); void permanentlyDelete() }}>
+      <div className="dialog-body">
+        <Field label="输入项目名称" detail={`请输入「${project.name}」确认永久删除。`}>
+          <input autoFocus value={name} disabled={busy} onChange={event => setName(event.target.value)} />
+        </Field>
+        <ErrorLine text={error} />
+      </div>
+      <div className="dialog-footer">
+        <button type="button" className="button" disabled={busy} onClick={cancel}>取消</button>
+        <button type="submit" className="button danger" disabled={busy || name !== project.name}>{busy ? '正在删除…' : '永久删除项目'}</button>
+      </div>
+    </form> : <>
+      <div className="dialog-body">
+        <p>此操作会永久删除该项目的迭代、要素、任务及其日志和附件，以及相关排期、经验和共享配置。</p>
+        <p>项目目录和本地文件会保留。</p>
+      </div>
+      <div className="dialog-footer">
+        <button type="button" className="button" onClick={close}>取消</button>
+        <button type="button" className="button danger" onClick={() => setConfirming(true)}>继续删除</button>
+      </div>
+    </>}
+  </Dialog>
+}
 
 export function ProjectsView({ catalog, refresh, projectId, projectLanding, iterationId, taskPlanBrief, attention, focusElements, select, startTask, runs, openRun }: Props & {
   projectId: string; projectLanding: boolean; iterationId: string; taskPlanBrief: ScheduledTaskBrief[]; attention?: TaskAttention[]
@@ -38,6 +81,7 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
   const [iterationError, setIterationError] = useState<{ id: string; text: string }>()
   const [projectBusy, setProjectBusy] = useState(false)
   const [projectError, setProjectError] = useState('')
+  const [projectToDelete, setProjectToDelete] = useState<ArchivedProject>()
   const [resourceEdit, setResourceEdit] = useState<Resource | null>(null)
   const [pickingPath, setPickingPath] = useState(false)
   const [customCategory, setCustomCategory] = useState(false)
@@ -56,7 +100,8 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
       .sort((a, b) => Number(!!b.active) - Number(!!a.active))
     return entries.length ? [{ owner, entries }] : []
   })
-  const projectArchived = !!project?.archivedAt
+  const projectArchivedAt = project?.archivedAt
+  const projectArchived = !!projectArchivedAt
   const archived = !!iteration?.archivedAt
   const frozen = archived || projectArchived
   const elementsPanel = useRef<HTMLElement>(null)
@@ -132,6 +177,7 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
     <SectionHeading title={iteration ? '迭代' : project && !projectLanding ? '项目' : '项目与迭代'} description={iteration ? undefined : '集中维护项目背景、要素和迭代。'}>
       <button type="button" className={`button${!openProjects.length ? ' primary' : ''}`} onClick={registerProject}><Plus size={17} />登记项目</button>
     </SectionHeading>
+    <ErrorLine text={projectError} />
     {!catalog.projects.length ? <section className="panel project-welcome"><Empty icon={Folder} title="从一个本地项目开始" action={<button className="button" onClick={registerProject}><Plus size={16} />登记第一个项目</button>}>登记目录后，可以先用 Codex 运行一个只读任务。项目背景、迭代和要素都可以稍后补充。</Empty></section> :
       <div className="projects-layout">
         <div className="stack">
@@ -208,15 +254,19 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
             <div className="project-summary-actions">
               <div className="action-row">
                 {taskActions}
-                {projectArchived && <button className="button compact" type="button" disabled={projectBusy}
-                  onClick={() => void changeProject(project, 'restore')}><ArchiveRestore size={15} />恢复项目</button>}
+                {projectArchivedAt && <>
+                  <button className="button compact" type="button" disabled={projectBusy}
+                    onClick={() => void changeProject(project, 'restore')}><ArchiveRestore size={15} aria-hidden="true" />恢复项目</button>
+                  <button className="button compact danger" type="button" disabled={projectBusy}
+                    onClick={() => setProjectToDelete({ id: project.id, name: project.name, archivedAt: projectArchivedAt })}>
+                    <Trash2 size={15} aria-hidden="true" />删除项目
+                  </button>
+                </>}
               </div>
-              {!projectArchived &&
-                <ItemActions name={project.name} onEdit={() => setProjectEdit(project)} deletePrompt={`删除项目「${project.name}」及其迭代和要素？`}
-                  onDelete={() => remove('projects', project.id, refresh)}>
-                  <button className="icon-button" type="button" aria-label="归档项目" title="归档项目" disabled={projectBusy}
-                    onClick={() => void changeProject(project, 'archive')}><Archive size={15} aria-hidden="true" /></button>
-                </ItemActions>}
+              {!projectArchived && <ItemActions name={project.name} onEdit={() => setProjectEdit(project)}>
+                <button className="icon-button" type="button" aria-label="归档项目" title="归档项目" disabled={projectBusy}
+                  onClick={() => void changeProject(project, 'archive')}><Archive size={15} aria-hidden="true" /></button>
+              </ItemActions>}
             </div>
           </section>}
           {!iteration && <section className="panel"><div className="panel-header"><div><h2>项目背景</h2><p>保存一次，同项目的新任务会自动使用。</p></div>
@@ -227,7 +277,6 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
               {fields.map(({ key, label }) => <div key={key}><dt>{label}</dt><dd>{project.context?.[key]}</dd></div>)}
             </dl> : <div className="panel-note">项目背景可以留空。Agent 会从工作目录探索所需的约定和限制。</div>}
           </section>}
-          {projectError && <ErrorLine text={projectError} />}
           {iterationError && iterationError.id === iteration?.id && <ErrorLine text={iterationError.text} />}
           <AgentGuidePanel key={iteration ? `iteration-guide:${iteration.id}` : `project-guide:${project.id}`} project={project} iteration={iteration} frozen={frozen} refresh={refresh} />
           <section ref={elementsPanel} className="panel elements-panel"><div className="panel-header"><div>
@@ -292,6 +341,12 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
           </section>
         </div>}
       </div>}
+    {projectToDelete && <DeleteProjectDialog project={projectToDelete} close={() => setProjectToDelete(undefined)} deleted={async () => {
+      setProjectToDelete(undefined)
+      setProjectError('')
+      select('')
+      await refresh().catch(error => setProjectError(message(error)))
+    }} />}
     {projectEdit && <Editor kind="projects" value={projectEdit} close={() => setProjectEdit(null)} refresh={refresh} title={projectEdit.id ? '编辑项目' : '登记项目'}
       onSaved={project => select(project.id)}
       prepare={() => {

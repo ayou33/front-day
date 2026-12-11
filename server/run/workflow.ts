@@ -37,7 +37,7 @@ import type { JsonObject } from '../rpc.ts'
 import { object, string } from '../rpc.ts'
 import { Store } from '../storage/index.ts'
 import { resolveWorkspace } from '../workspace/directories.ts'
-import { workspaceIteration } from '../workspace/sharing.ts'
+import { requireActiveProject, workspaceIteration } from '../workspace/sharing.ts'
 
 import { contextDifference as storeContextDifference, contextSnapshot, latestContext, planRun, requireEditableRun as storeEditableRun, requireRun as storeRun, requireUnarchivedRun as storeUnarchivedRun, taskIteration as storeTaskIteration } from './workflow-plan.ts'
 import { effectiveApiRun, preparePrompts, readRunContext } from './workflow-context.ts'
@@ -72,6 +72,10 @@ export class Workflow {
   }
 
   async waitForCleanup() { await Promise.allSettled([...this.active.values()].map(control => control.done)) }
+
+  hasProjectCleanup(projectId: string) {
+    return [...this.active.values()].some(control => control.run.project.id === projectId)
+  }
 
   requireRun(id: string) {
     return storeRun(this.store, id)
@@ -189,6 +193,7 @@ export class Workflow {
     const duplicate = this.store.getRun(input.requestId)
     if (duplicate) return duplicate
     if (this.closing) throw new HttpError(503, '服务正在退出')
+    requireActiveProject(this.store, project.id)
     const currentParent = parent && this.requireUnarchivedRun(parent.id)
     let reviewItems: Run['reviewItems'] = input.reviewItems
     let goalImages = input.goalImages
@@ -247,6 +252,7 @@ export class Workflow {
     const parent = run.continuation?.write ? this.requireUnarchivedRun(run.continuation.parentId) : undefined
     const { catalog, resources, taskType, stages } = await planRun(this.store, this.preferences(), { ...input, continuation: parent ? run.continuation : undefined }, project, template, parent)
     if (this.requireEditableRun(id).revision !== run.revision) throw new HttpError(409, '任务状态已变更')
+    requireActiveProject(this.store, project.id)
     const sameTemplate = run.templateId ? run.templateId === template?.id : run.templateName === (template?.name ?? '')
     if (sameTemplate) for (const [index, stage] of stages.entries()) {
       const prior = run.stages[index]

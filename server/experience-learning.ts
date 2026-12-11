@@ -68,12 +68,15 @@ export async function checkExperienceExecutor(store: Store, id: string, cwd: str
 export async function saveExperienceSettings(store: Store, next: ExperienceSettings, cwd: string) {
   const previous = experienceSettings(store)
   if (next.enabled && !next.projects.length) throw new HttpError(409, '至少选择一个参与扫描的项目')
-  for (const entry of next.projects) {
-    const project = store.getConfig('projects', entry.projectId)
-    if (!project) throw new HttpError(409, '所选扫描项目不存在')
-    const iteration = entry.iterationId && store.getConfig('iterations', entry.iterationId)
-    if (entry.iterationId && (!iteration || iteration.projectId !== project.id)) throw new HttpError(409, '所选扫描迭代不属于该项目')
+  function validateScopes() {
+    for (const entry of next.projects) {
+      const project = store.getConfig('projects', entry.projectId)
+      if (!project) throw new HttpError(409, '所选扫描项目不存在')
+      const iteration = entry.iterationId && store.getConfig('iterations', entry.iterationId)
+      if (entry.iterationId && (!iteration || iteration.projectId !== project.id)) throw new HttpError(409, '所选扫描迭代不属于该项目')
+    }
   }
+  validateScopes()
   if (next.enabled) {
     const executor = requireExperienceExecutor(store, next.executorId)
     const api = isApiExecutor(executor)
@@ -88,6 +91,7 @@ export async function saveExperienceSettings(store: Store, next: ExperienceSetti
   }
   if (JSON.stringify(experienceSettings(store)) !== JSON.stringify(previous)) throw new HttpError(409, '经验设置已变更，请刷新后重试')
   store.transaction(() => {
+    validateScopes()
     save(store, settingsKey, next)
     save(store, statusKey, { lastScan: scanState(store).lastScan })
   })

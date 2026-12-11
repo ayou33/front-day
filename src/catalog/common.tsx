@@ -45,15 +45,15 @@ export function Editor<K extends ConfigKind>({ kind, value, close, refresh, titl
 }
 
 export function ItemActions({ onEdit, onDelete, name, deletePrompt, children }: {
-  onEdit?: () => void; onDelete: () => Promise<void>; name: string; deletePrompt?: string; children?: ReactNode
+  onEdit?: () => void; onDelete?: () => Promise<void>; name: string; deletePrompt?: string; children?: ReactNode
 }) {
   const [error, setError] = useState('')
   return <div className="item-actions"><ErrorLine text={error} />
     {children}
     {onEdit && <button className="icon-button" type="button" aria-label={`编辑${name}`} title="编辑" onClick={onEdit}><Pencil size={15} /></button>}
-    <button className="icon-button danger-icon" type="button" aria-label={`删除${name}`} title="删除" onClick={() => {
+    {onDelete && <button className="icon-button danger-icon" type="button" aria-label={`删除${name}`} title="删除" onClick={() => {
       if (window.confirm(deletePrompt ?? `删除配置「${name}」？`)) void onDelete().catch(error => setError(message(error)))
-    }}><Trash2 size={15} /></button>
+    }}><Trash2 size={15} /></button>}
   </div>
 }
 

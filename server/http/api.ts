@@ -33,7 +33,7 @@ import type { Preferences } from '../../shared/preferences.ts'
 import type { TaskNotificationDelivery } from '../task-notification-delivery.ts'
 import type { Workflow } from '../run/workflow.ts'
 import type { AutomaticWorkspaceMcp } from '../workspace/mcp-setup.ts'
-import { createWorkspaceConnection, defaultWorkspace, revokeWorkspaceConnections, saveWorkspaceSharing, workspaceSharing } from '../workspace/sharing.ts'
+import { createWorkspaceConnection, defaultWorkspace, requireActiveProject, revokeWorkspaceConnections, saveWorkspaceSharing, workspaceSharing } from '../workspace/sharing.ts'
 import { conversation, conversationTurns } from '../run/conversation-branches.ts'
 import { sessionContextUsage } from '../run/session-context-usage.ts'
 import { events, json, publicRun, send, taskNoticeEvents, taskRequestLimit } from './respond.ts'
@@ -325,12 +325,19 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       return send(res, store.saveConfig(kind, { ...item, ...dates }, action))
     }
     if (req.method === 'DELETE' && action) {
+      if (kind === 'projects') {
+        const confirmation = z.object({ name: z.string().min(1).max(150), archivedAt: z.iso.datetime() }).parse(await json(req, 2048))
+        if (workflow.hasProjectCleanup(action)) throw new HttpError(409, '项目还有执行在收尾，请稍后再删除')
+        store.deleteProject(action, confirmation)
+        deps.experienceLearning?.configurationChanged()
+        await deps.refreshWorkspaceMcp()
+        return send(res, { ok: true })
+      }
       if (kind === 'iterations' || kind === 'resources') {
         const item = store.getConfig(kind, action)
         if (item && store.getConfig('projects', item.projectId)?.archivedAt) throw new HttpError(409, '请先恢复归档项目')
       }
       store.deleteConfig(kind, action)
-      if (kind === 'projects') await deps.refreshWorkspaceMcp()
       return send(res, { ok: true })
     }
     if ((req.method === 'POST' && !action) || (req.method === 'PUT' && action)) {
@@ -364,7 +371,10 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
         project.archivedAt = undefined
         if (!existing || existing.directory !== project.directory) await projectDirectory(project.directory)
         if (project.agentGuide?.path) project.agentGuide = await normalizeGuideFile(project.agentGuide, project.directory)
-        if (action && project.agentGuide === undefined) project.agentGuide = store.getConfig('projects', action)?.agentGuide
+        if (action) {
+          const current = requireActiveProject(store, action)
+          if (project.agentGuide === undefined) project.agentGuide = current.agentGuide
+        }
       }
       if (kind === 'resources') {
         const resource = config as Config<'resources'>
@@ -388,7 +398,7 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
           if (!current || current.value !== resource.value || current.projectId !== resource.projectId) {
             resource.value = (await localPath(resource.value, await projectDirectory(project.directory))).path
             const iteration = resource.iterationId ? store.getConfig('iterations', resource.iterationId) : undefined
-            if (store.getConfig('projects', project.id)?.directory !== project.directory
+            if (requireActiveProject(store, project.id).directory !== project.directory
               || (resource.iterationId && (iteration?.projectId !== project.id || iteration.archivedAt))) {
               throw new HttpError(409, '项目目录或迭代已变更，请重新选择文件')
             }
