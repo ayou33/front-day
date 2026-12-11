@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { GoalImageContent } from '../../shared/goal-images.ts'
 import { maxGoalImageBytes } from '../../shared/goal-images.ts'
 import { reviewAttentionId, reviewImageId } from '../../shared/task-review.ts'
-import type { ArchivedRun, Attempt, Dispatch, FileChangePreview, PlanCalendarData, PlanDayMarks, RecentProjectTasks } from '../../shared/contracts.ts'
+import type { ArchivedRun, Attempt, Dispatch, FileChangePreview, PlanCalendarData, PlanDayMarks, PlanTaskCandidatePage, RecentProjectTasks } from '../../shared/contracts.ts'
 import { canArchiveTask, terminalStatuses } from '../../shared/contracts.ts'
 import type { Account, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunStatus, RunSummary, ScheduledTask } from '../../shared/contracts.ts'
 import { byPlanOrder, planDatesOverlap, scheduledPlanStatus } from '../../shared/plans.ts'
@@ -515,6 +515,25 @@ export class Store {
         dueDate: String(row.due_date), status: run.status, ...(typeof row.plan === 'string' && { plan: JSON.parse(row.plan) as Run['taskPlan'] }),
         delivery: deliveryLabel(delivery), complete: run.status === 'succeeded' && !remaining && !blockedStages }
     })
+  }
+
+  unscheduledProjectTasks({ projectId, query, cursor }: { projectId: string; query?: string; cursor?: string }): PlanTaskCandidatePage {
+    const project = this.getConfig('projects', projectId)
+    if (!project || project.archivedAt) throw new HttpError(409, '请选择未归档的项目')
+    const limit = 20
+    const [updated, id] = cursor?.split('|', 2) ?? []
+    const rows = this.db.prepare(`SELECT summary.id, summary.updated_at, json_extract(summary.json, '$.title') AS title
+      FROM run_summaries AS summary JOIN runs ON runs.id = summary.id
+      WHERE summary.project_id = ? AND summary.iteration_id = '' AND summary.archived = 0 AND summary.id = summary.root_id
+        AND json_extract(runs.json, '$.dueDate') IS NULL
+        ${query ? 'AND instr(summary.search, ?) > 0' : ''}
+        ${updated && id ? 'AND (summary.updated_at, summary.id) < (?, ?)' : ''}
+      ORDER BY summary.updated_at DESC, summary.id DESC LIMIT ?`).all(
+      projectId, ...(query ? [query.toLowerCase()] : []), ...(updated && id ? [updated, id] : []), limit + 1)
+    const page = rows.slice(0, limit)
+    const last = page.at(-1)
+    return { items: page.map(row => ({ id: String(row.id), title: String(row.title) })),
+      next: last && rows.length > limit ? `${last.updated_at}|${last.id}` : undefined }
   }
 
   calendarPlanOrder({ startDate, endDate }: PlanDates) {

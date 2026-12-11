@@ -51,6 +51,8 @@ The UI calls the local server via same-origin `/api`. Common routes are listed b
 | `GET /api/runs/recent-groups?projectId=…&iterationId=…&limit=…` | List recent task groups for a project or iteration. Each group includes the source, the latest matching task, and the fork count. The iteration is optional and the default limit is five groups |
 | `GET /api/runs/recent-groups?scope=overview&limit=3` | Fetch recent tasks for all unarchived projects in one request, grouped by project ID. Entries contain the title and latest run ID. The default is three per project, with a maximum of five |
 | `GET /api/plans/calendar?startDate=…&endDate=…` | Read manual plans, scheduled iterations, project tasks, date marks, and the relevant same-day ordering in one response |
+| `GET /api/plans/task-candidates?projectId=…` | Page through unscheduled project-level task roots. Supports `query` and `cursor` |
+| `POST /api/plans/tasks/:id`, `POST /api/plans/iterations/:id` | Set the initial schedule in place using a project ID, start and end dates, status, and optional notes. Returns 409 when a schedule already exists |
 | `POST /api/plans/order` | Save the order of mixed calendar entries sharing a start date with `{ date, ids }`. Entries outside the submitted list keep their positions |
 | `POST /api/config/plan-items/reorder` | Backward-compatible manual sorting. Send all manual plan IDs for the date and receive the updated manual plans. Returns 409 if that set has changed |
 | `GET /api/runs/:id/context-difference` | Inspect context differences for an unstarted run |

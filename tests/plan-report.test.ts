@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import ExcelJS from 'exceljs'
-import type { PlanCalendarData, PlanItem, Run, WorkspaceStatus } from '../shared/contracts.ts'
+import type { PlanCalendarData, PlanItem, PlanTaskCandidatePage, Run, WorkspaceStatus } from '../shared/contracts.ts'
 import { deliveryDates, localPlanDate, planReportDates, scheduledPlanStatus } from '../shared/plans.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
 import { dispatchSchema, planReportSchema } from '../shared/schemas.ts'
@@ -15,6 +15,20 @@ import { api } from '../server/http/api.ts'
 import type { ApiDeps } from '../server/http/api.ts'
 import { workspaceContext } from '../server/workspace/context.ts'
 import { listWorkspaceTasks, readWorkspaceTask } from '../server/workspace/tasks.ts'
+
+function planRequests(store: Store, workflow: Workflow) {
+  const deps = { store: () => store, workflow: () => workflow } as ApiDeps
+  return async <T = unknown>(path: string, method: string, value: object = {}): Promise<T> => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(value))]), {
+      method, headers: { 'content-type': 'application/json' },
+    }) as unknown as IncomingMessage
+    let result: T | undefined
+    const res = { writeHead() {}, end(body: string) { result = JSON.parse(body) } } as unknown as ServerResponse
+    const url = new URL(path, 'http://localhost')
+    await api(deps, req, res, url, url.pathname.split('/').filter(Boolean))
+    return result!
+  }
+}
 
 test('总结范围支持本周截至今天、上周和所选月份', () => {
   assert.deepEqual(planReportDates('week', '2026-01-02', '2025-12'), { startDate: '2025-12-29', endDate: '2026-01-02' })
@@ -41,17 +55,7 @@ test('月历写回任务和迭代的计划属性，延期说明和混合排序�
   assert.equal(historyEntry(task.id)?.planStatus, 'planned')
   assert.equal(historyEntry(iterationTask.id)?.planStatus, 'planned')
   assert.deepEqual(store.scheduledTaskBrief(), [{ projectId: project.id, endDate: tomorrow, status: 'planned' }])
-  const deps = { store: () => store, workflow: () => workflow } as ApiDeps
-  const request = async <T = unknown>(path: string, method: string, value: object = {}) => {
-    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(value))]), {
-      method, headers: { 'content-type': 'application/json' },
-    }) as unknown as IncomingMessage
-    let result: T | undefined
-    const res = { writeHead() {}, end(body: string) { result = JSON.parse(body) } } as unknown as ServerResponse
-    const url = new URL(path, 'http://localhost')
-    await api(deps, req, res, url, url.pathname.split('/').filter(Boolean))
-    return result!
-  }
+  const request = planRequests(store, workflow)
   await request(`/api/plans/iterations/${iteration.id}`, 'PATCH', {
     name: '更名迭代', endDate: tomorrow, status: 'in-progress', postponementNote: '等待评审',
   })
@@ -99,6 +103,78 @@ test('月历写回任务和迭代的计划属性，延期说明和混合排序�
   assert.equal(patched.order, 2)
   const partial = await request<{ ids: string[] }>('/api/plans/order', 'POST', { date: today, ids: [manual.id, `task:${task.id}`] })
   assert.deepEqual(partial.ids, [manual.id, `task:${task.id}`, `iteration:${iteration.id}`, second.id])
+})
+
+test('月历首次关联只写回未排期的直属任务或迭代，并拒绝覆盖', async t => {
+  const store = new Store(':memory:')
+  const workflow = new Workflow(store, () => defaultPreferences, () => '')
+  t.after(async () => { await workflow.close(); store.close() })
+  const project = store.saveConfig('projects', { name: '排期项目', directory: process.cwd(), description: '', testCommand: null })
+  const other = store.saveConfig('projects', { ...project, name: '其他项目' })
+  const iteration = store.saveIteration({ projectId: project.id, name: '尚未排期的迭代', description: '保留说明' })
+  const archived = store.saveIteration({ projectId: project.id, name: '归档迭代', description: '' })
+  store.changeIteration(archived.id, 'archive')
+  const today = localPlanDate()
+  const tomorrow = deliveryDates(today).tomorrow
+  const dates = { startDate: '2000-01-01', endDate: '2000-01-02' }
+  const input = { projectId: project.id, iterationId: null, engineId: 'codex-default', start: false } as const
+  const create = (goal: string, overrides: object = {}) => workflow.dispatch(dispatchSchema.parse({
+    ...input, ...overrides, goal, requestId: randomUUID(),
+  }))
+  const task = await create('待排期的项目任务')
+  const iterationTask = await create('待排期的迭代任务', { iterationId: iteration.id })
+  await create('已排期任务', { dueDate: tomorrow })
+  await create('其他项目任务', { projectId: other.id })
+  const archivedTask = await create('已归档任务')
+  store.writeRun({ ...archivedTask, archivedAt: archivedTask.updatedAt })
+  const continuation = { ...task, id: randomUUID(), title: '续改任务', continuation: { parentId: task.id, parentTitle: task.title, mode: 'handoff' as const } }
+  store.writeRun(continuation)
+
+  const request = planRequests(store, workflow)
+  const candidates = `/api/plans/task-candidates?projectId=${project.id}`
+  assert.deepEqual((await request<PlanTaskCandidatePage>(candidates, 'GET')).items.map(item => item.id), [task.id])
+  for (let index = 0; index < 20; index++) await create(`普通草稿 ${index}`)
+  const first = await request<PlanTaskCandidatePage>(candidates, 'GET')
+  assert.equal(first.items.length, 20)
+  assert.ok(first.next)
+  const next = await request<PlanTaskCandidatePage>(`${candidates}&cursor=${encodeURIComponent(first.next)}`, 'GET')
+  assert.equal(next.items.length, 1)
+  assert.equal(new Set([...first.items, ...next.items].map(item => item.id)).size, 21)
+  const matching = `${candidates}&query=${encodeURIComponent('待排期')}`
+  assert.deepEqual((await request<PlanTaskCandidatePage>(matching, 'GET')).items, [{ id: task.id, title: task.title }])
+
+  const schedule = { ...dates, projectId: project.id, status: 'in-progress', notes: '月历添加的备注' }
+  await assert.rejects(request(`/api/plans/tasks/${iterationTask.id}`, 'POST', schedule), /原始会话/)
+  await assert.rejects(request(`/api/plans/tasks/${continuation.id}`, 'POST', schedule), /原始会话/)
+  await assert.rejects(request(`/api/plans/tasks/${task.id}`, 'POST', { ...schedule, projectId: other.id }), /所属项目/)
+  await assert.rejects(request(`/api/plans/iterations/${archived.id}`, 'POST', schedule), /归档迭代/)
+  await assert.rejects(request(`/api/plans/iterations/${iteration.id}`, 'POST', { ...schedule, startDate: today }), /早于开始日期/)
+  await request(`/api/plans/tasks/${task.id}`, 'POST', schedule)
+  await request(`/api/plans/iterations/${iteration.id}`, 'POST', schedule)
+  for (const path of [`/api/plans/tasks/${task.id}`, `/api/plans/iterations/${iteration.id}`]) {
+    await assert.rejects(request(path, 'POST', { ...schedule, endDate: tomorrow }), /已有排期/)
+  }
+  const { projectId: _projectId, ...expectedSchedule } = schedule
+  assert.deepEqual(store.getConfig('iterations', iteration.id)?.schedule, expectedSchedule)
+  assert.equal(store.getConfig('iterations', iteration.id)?.description, '保留说明')
+  assert.deepEqual(store.getRun(task.id)?.taskPlan, { startDate: dates.startDate, status: schedule.status, notes: schedule.notes })
+  assert.equal(store.getRun(task.id)?.status, 'saved')
+  assert.equal(store.getRun(task.id)?.dueDate, dates.endDate)
+  assert.equal(store.getRun(task.id)?.title, task.title)
+  assert.equal(store.getRun(continuation.id)?.dueDate, undefined)
+  assert.deepEqual((await request<PlanTaskCandidatePage>(matching, 'GET')).items, [])
+  const calendar = store.calendar(dates)
+  assert.deepEqual(calendar.items, [])
+  assert.deepEqual(calendar.tasks.map(item => item.rootId), [task.id])
+  assert.deepEqual(calendar.iterations.map(item => item.id), [iteration.id])
+
+  const manual = await request<PlanItem>('/api/config/plan-items', 'POST', { ...dates, name: '历史独立计划', status: 'done' })
+  const manualPath = `/api/config/plan-items/${manual.id}`
+  const moved = await request<PlanItem>(manualPath, 'PATCH', { startDate: '1999-12-31' })
+  assert.equal(moved.startDate, '1999-12-31')
+  const edited = await request<PlanItem>(manualPath, 'PUT', { ...moved, endDate: dates.startDate })
+  assert.equal(edited.endDate, dates.startDate)
+  await assert.rejects(request(manualPath, 'PATCH', { endDate: '1999-12-30' }), /早于开始日期/)
 })
 
 test('报告以截止日前的复验为准，月历和 MCP 读取当前且已授权的交付结果', async t => {

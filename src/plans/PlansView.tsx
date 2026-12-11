@@ -12,6 +12,8 @@ import { PlanContextMenu } from './PlanContextMenu.tsx'
 import type { PlanAction, PlanMenuPoint } from './PlanContextMenu.tsx'
 import { PlanDateMarksEditor } from './PlanDateMarks.tsx'
 import { PlanReportDialog } from './PlanReportDialog.tsx'
+import { PlanLinkPicker } from './PlanLinkPicker.tsx'
+import type { PlanLinkKind, PlanLinkTarget } from './PlanLinkPicker.tsx'
 import { calendarWeeks, earliestDate, latestDate, moveMonth, nextPlanDate, byPlanOrder, isDerivedPlan } from './plan-calendar.ts'
 import type { CalendarPlan } from './plan-calendar.ts'
 import { Dialog, EditForm, Empty, ErrorLine, Field, SectionHeading, message } from '../components/ui.tsx'
@@ -158,9 +160,15 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
     changed(!!item.iterationId)
   }
 
-  async function saveEditor(draft: CalendarPlan) {
+  async function saveEditor(draft: CalendarPlan, target?: PlanLinkTarget) {
     const original = editing!.item
-    if (!draft.id) {
+    if (target) {
+      const { startDate, endDate, status, notes } = draft
+      await request(`/plans/${target.kind}/${encodeURIComponent(target.id)}`, 'POST', {
+        projectId: target.projectId, startDate, endDate, status, notes,
+      })
+      changed(target.kind === 'iterations')
+    } else if (!draft.id) {
       await saveConfig('plan-items', draft)
       changed()
     }
@@ -317,7 +325,7 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
     {planIteration && <IterationPlanDialog key={planIteration.id} iteration={planIteration} close={() => setPlanIterationId('')}
       onReport={() => { setPlanIterationId(''); setReport({ iterationId: planIteration.id }) }} />}
     {report && <PlanReportDialog catalog={catalog} month={month} today={today} initialIteration={report.iterationId} close={() => setReport(null)} />}
-    {editing && <PlanItemEditor item={editing.item} defaultEnd={editing.autoEnd ?? false} today={today}
+    {editing && <PlanItemEditor item={editing.item} defaultEnd={editing.autoEnd ?? false} today={today} catalog={catalog}
       close={() => setEditing(null)} onSave={saveEditor} onDelete={async () => {
         await deletePlan(editing.item)
         setEditing(null)
@@ -391,11 +399,13 @@ function PostponeDialog({ item, close, save }: { item: CalendarPlan; close: () =
   </Dialog>
 }
 
-function PlanItemEditor({ item, defaultEnd, today, close, onSave, onDelete, onSource }: {
-  item: CalendarPlan; defaultEnd: boolean; today: string; close: () => void
-  onSave: (item: CalendarPlan) => Promise<void>; onDelete: () => Promise<void>; onSource: () => void
+function PlanItemEditor({ item, defaultEnd, today, catalog, close, onSave, onDelete, onSource }: {
+  item: CalendarPlan; defaultEnd: boolean; today: string; catalog: Catalog; close: () => void
+  onSave: (item: CalendarPlan, target?: PlanLinkTarget) => Promise<void>; onDelete: () => Promise<void>; onSource: () => void
 }) {
   const [draft, setDraft] = useState(() => ({ ...item, name: item.linkedName ?? item.name }))
+  const [kind, setKind] = useState<'manual' | PlanLinkKind>('manual')
+  const [target, setTarget] = useState<PlanLinkTarget>()
   const [autoEnd, setAutoEnd] = useState(defaultEnd)
   const [statusTouched, setStatusTouched] = useState(item.id !== '')
   const [busy, setBusy] = useState(false)
@@ -404,12 +414,12 @@ function PlanItemEditor({ item, defaultEnd, today, close, onSave, onDelete, onSo
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
+    if (busy || (kind !== 'manual' && !target)) return
     const dateError = planDateError(draft)
     if (dateError) { setError(dateError); return }
     setBusy(true)
     setError('')
-    try { await onSave(draft) }
+    try { await onSave(draft, target) }
     catch (error) { setError(message(error)) }
     finally { setBusy(false) }
   }
@@ -427,7 +437,17 @@ function PlanItemEditor({ item, defaultEnd, today, close, onSave, onDelete, onSo
   return <Dialog title={item.id ? '编辑计划项' : '添加计划项'} onClose={() => { if (!busy) close() }}>
     <form className="edit-form" onSubmit={submit}>
       <div className="dialog-body">
-        <Field label="名称"><input value={draft.name} onChange={event => set('name', event.target.value)} required maxLength={150} disabled={busy} /></Field>
+        {!item.id && <Field label="计划来源"><select value={kind} disabled={busy} onChange={event => {
+          setKind(event.target.value as typeof kind)
+          setTarget(undefined)
+          setError('')
+        }}>
+          <option value="manual">独立计划</option>
+          <option value="tasks">关联已有项目任务</option>
+          <option value="iterations">关联已有迭代</option>
+        </select></Field>}
+        {kind === 'manual' ? <Field label="名称"><input value={draft.name} onChange={event => set('name', event.target.value)} required maxLength={150} disabled={busy} /></Field>
+          : <PlanLinkPicker key={kind} catalog={catalog} kind={kind} disabled={busy} onSelect={setTarget} />}
         <div className="form-columns">
           <Field label="开始日期"><input type="date" value={draft.startDate} onChange={event => {
             const startDate = event.target.value
@@ -456,7 +476,7 @@ function PlanItemEditor({ item, defaultEnd, today, close, onSave, onDelete, onSo
         {isDerivedPlan(item) && <button className="button plain" type="button" disabled={busy}
           onClick={onSource}>{item.runId ? '打开任务' : '查看迭代关联任务'}</button>}
         <button className="button" type="button" disabled={busy} onClick={close}>取消</button>
-        <button className="button primary" disabled={busy}>{busy ? '正在提交…' : '保存'}</button>
+        <button className="button primary" disabled={busy || (kind !== 'manual' && !target)}>{busy ? '正在提交…' : '保存'}</button>
       </div>
     </form>
   </Dialog>

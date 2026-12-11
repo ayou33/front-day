@@ -121,10 +121,14 @@ export class Workflow {
     if (title !== run.title) this.store.saveRunTitle(run, title)
   }
 
-  updateTaskPlan(id: string, patch: PlanScheduleChange) {
+  updateTaskPlan(id: string, patch: PlanScheduleChange, createForProject?: string) {
     const stored = this.requireUnarchivedRun(id)
     const run = this.active.get(id)?.run ?? stored
-    if (run.iteration || this.store.runRootId(id) !== id || !run.dueDate) throw new HttpError(409, '任务没有可编辑的项目排期')
+    if (run.iteration || this.store.runRootId(id) !== id) throw new HttpError(409, '请选择项目直属任务的原始会话')
+    if (createForProject !== undefined) {
+      if (run.project.id !== createForProject) throw new HttpError(409, '任务所属项目已变更，请重新选择')
+      if (run.dueDate) throw new HttpError(409, '该任务已有排期，请从月历打开后编辑')
+    } else if (!run.dueDate) throw new HttpError(409, '任务没有可编辑的项目排期')
     const project = this.store.getConfig('projects', run.project.id)
     if (!project || project.archivedAt) throw new HttpError(409, '请先恢复任务所属项目')
     const { name, startDate, endDate, ...metadata } = patch

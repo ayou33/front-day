@@ -84,6 +84,8 @@ node scripts/release-baseline.ts --run TASK_ID --workspace "/path/to/workspace" 
 | `GET /api/runs/recent-groups?projectId=…&iterationId=…&limit=…` | 按会话读取项目或迭代的最近任务。每组返回会话来源、范围内的最近任务和分支数。迭代可省略，默认返回 5 组 |
 | `GET /api/runs/recent-groups?scope=overview&limit=3` | 一次读取所有未归档项目的近期任务，按项目 ID 分组，返回任务标题和最新一轮 ID。每个项目默认 3 条，最多 5 条 |
 | `GET /api/plans/calendar?startDate=…&endDate=…` | 一次读取日期范围内的手动计划、迭代排期、项目直属任务、日期标记和涉及的同日排序 |
+| `GET /api/plans/task-candidates?projectId=…` | 分页读取尚未排期的项目直属任务原始会话，支持 `query` 和 `cursor` |
+| `POST /api/plans/tasks/:id`、`POST /api/plans/iterations/:id` | 为未排期对象首次写入排期。传入项目 ID、起止日期、排期状态及可选备注。对象已有排期时返回 409 |
 | `POST /api/plans/order` | 按 `{ date, ids }` 保存同一开始日期的混合顺序，返回合并后的顺序。未参与的同日条目保留位置 |
 | `POST /api/config/plan-items/reorder` | 兼容旧手动排序。传入该日所有手动计划 ID，返回按新顺序排列的手动计划。计划集合已变化时返回 409 |
 | `GET /api/runs/:id/context-difference` | 查看待开始任务的资料差异 |

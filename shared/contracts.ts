@@ -234,3 +234,4 @@ export type PlanCalendarData = {
   marks: PlanDayMarks[]
   order: Record<string, string[]>
 }
+export type PlanTaskCandidatePage = { items: Pick<RunSummary, 'id' | 'title'>[]; next?: string }

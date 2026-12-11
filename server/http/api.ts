@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { isApiExecutor, statusLabels } from '../../shared/contracts.ts'
 import type { Config, ConfigKind, WorkspaceStatus } from '../../shared/contracts.ts'
 import { accountWriteSchema, agentGuideWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, launchCheckSchema, planDatePatchSchema, planDateSchema, planDatesSchema, planReportSchema, projectActionSchema, runFollowupSchema, runTitleSchema } from '../../shared/schemas.ts'
-import { planScheduleChangeSchema } from '../../shared/schemas.ts'
+import { planScheduleChangeSchema, planScheduleCreateSchema, planTaskCandidatesSchema } from '../../shared/schemas.ts'
 import { approvalModes } from '../../shared/engines.ts'
 import { modelApiId } from '../../shared/prompt-optimizer.ts'
 import { storageCleanupKinds } from '../../shared/storage-management.ts'
@@ -127,6 +127,9 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
   if (section === 'plans' && id === 'tasks' && parts.length === 3 && req.method === 'GET') {
     return send(res, store.scheduledTasks(planDatesSchema.parse(Object.fromEntries(url.searchParams))))
   }
+  if (section === 'plans' && id === 'task-candidates' && parts.length === 3 && req.method === 'GET') {
+    return send(res, store.unscheduledProjectTasks(planTaskCandidatesSchema.parse(Object.fromEntries(url.searchParams))))
+  }
   if (section === 'plans' && id === 'task-brief' && parts.length === 3 && req.method === 'GET') {
     return send(res, store.scheduledTaskBrief())
   }
@@ -137,6 +140,15 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
         .refine(ids => new Set(ids).size === ids.length, '计划顺序有重复项') }).parse(await json(req))
       return send(res, { date, ids: store.saveCalendarPlanOrder(date, ids) })
     }
+  }
+  if (section === 'plans' && action && parts.length === 4 && req.method === 'POST' && (id === 'tasks' || id === 'iterations')) {
+    const { projectId, ...schedule } = planScheduleCreateSchema.parse(await json(req))
+    if (id === 'tasks') return send(res, publicRun(workflow.updateTaskPlan(action, schedule, projectId)), 201)
+    const iteration = store.getConfig('iterations', action)
+    if (!iteration) throw new HttpError(404, '找不到迭代')
+    if (iteration.projectId !== projectId) throw new HttpError(409, '迭代所属项目已变更，请重新选择')
+    if (iteration.schedule) throw new HttpError(409, '该迭代已有排期，请从月历打开后编辑')
+    return send(res, store.saveIteration({ ...iteration, schedule }, action), 201)
   }
   if (section === 'plans' && action && parts.length === 4 && req.method === 'PATCH') {
     if (id === 'tasks') return send(res, publicRun(workflow.updateTaskPlan(action, planScheduleChangeSchema.parse(await json(req)))))
