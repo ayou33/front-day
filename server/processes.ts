@@ -23,7 +23,7 @@ export class CommandProcess {
       execArgv: [], windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     })
     this.done = new Promise(resolve => {
-      let result: Omit<TestResult, 'ms'> | undefined
+      const finish = (result: Omit<TestResult, 'ms'>) => resolve({ ...result, ms: Math.round(performance.now() - started) })
       this.child.on('message', (message: WorkerMessage) => {
         if (message.type === 'output') onOutput(message.stream, message.text)
         if (message.type === 'stdin-written') {
@@ -31,13 +31,13 @@ export class CommandProcess {
           this.writes.delete(message.id)
           written?.()
         }
-        if (message.type === 'exit') result = { code: message.code, signal: message.signal, error: message.error }
+        if (message.type === 'exit') finish({ code: message.code, signal: message.signal, error: message.error })
       })
       this.child.once('error', error => {
-        resolve({ code: null, signal: null, error: errorMessage(error), ms: Math.round(performance.now() - started) })
+        finish({ code: null, signal: null, error: errorMessage(error) })
       })
       this.child.once('close', (code, signal) => {
-        resolve({ ...(result ?? { code, signal, error: '进程管理器意外退出' }), ms: Math.round(performance.now() - started) })
+        finish({ code, signal, error: '进程管理器意外退出' })
       })
     })
     void this.done.then(result => {

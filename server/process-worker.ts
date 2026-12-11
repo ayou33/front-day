@@ -7,24 +7,31 @@ import { errorMessage } from './errors.ts'
 let child: ChildProcess | undefined
 let stopping = false
 let finished = false
+let drainTimer: NodeJS.Timeout | undefined
 
 function finish(result: { code: number | null; signal: string | null; error?: string }) {
   if (finished) return
   finished = true
+  clearTimeout(drainTimer)
   if (process.connected && process.send) {
     process.send({ type: 'exit', ...result }, () => { if (process.connected) process.disconnect() })
   }
 }
 
 function stop() {
-  if (stopping || !child?.pid || child.exitCode !== null || child.signalCode !== null) return
+  const target = child
+  if (stopping || !target?.pid || target.exitCode !== null || target.signalCode !== null) return
   stopping = true
   if (process.platform === 'win32') {
-    const tree = spawnProcess('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
-    tree.once('error', () => child?.kill())
-    tree.once('exit', code => { if (code !== 0) child?.kill() })
+    const killRoot = () => {
+      if (target.exitCode === null && target.signalCode === null) target.kill()
+    }
+    const tree = spawnProcess('taskkill.exe', ['/PID', String(target.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+    const timer = setTimeout(() => { tree.kill(); killRoot() }, 2500)
+    tree.once('error', () => { clearTimeout(timer); killRoot() })
+    tree.once('exit', code => { clearTimeout(timer); if (code !== 0) killRoot() })
   } else {
-    try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') }
+    try { process.kill(-target.pid, 'SIGKILL') } catch { target.kill('SIGKILL') }
   }
 }
 
@@ -49,10 +56,18 @@ process.on('message', (message: { type: 'launch'; launch: Launch } | { type: 'st
     launched.stdin?.on('error', () => {})
     for (const stream of ['stdout', 'stderr'] as const) {
       launched[stream]?.setEncoding('utf8').on('data', (text: string) => {
-        if (process.connected) process.send?.({ type: 'output', stream, text }, () => {})
+        if (!finished && process.connected) process.send?.({ type: 'output', stream, text }, () => {})
       })
     }
     launched.once('error', error => finish({ code: null, signal: null, error: errorMessage(error) }))
+    launched.once('exit', (code, signal) => {
+      // A descendant may keep the inherited pipes open after the command has exited.
+      drainTimer = setTimeout(() => {
+        launched.stdout?.destroy()
+        launched.stderr?.destroy()
+        finish({ code, signal })
+      }, 1000)
+    })
     launched.once('close', (code, signal) => finish({ code, signal }))
   } catch (error) {
     finish({ code: null, signal: null, error: errorMessage(error) })

@@ -233,7 +233,7 @@ export function HelpView() {
                   <thead><tr><th scope="col">状态</th><th scope="col">含义</th><th scope="col">需要你做什么</th></tr></thead>
                   <tbody>
                     <tr><td>待开始</td><td>已保存，尚未执行。</td><td>开始任务，或继续编辑。</td></tr>
-                    <tr><td>排队中</td><td>等待同一工作目录的其他任务结束。</td><td>无需操作；可以停止。</td></tr>
+                    <tr><td>排队中</td><td>等待同一或重叠工作目录的上一项执行释放目录。上一项已显示结果时，进程可能还在收尾。</td><td>目录释放后自动开始，也可以停止排队。</td></tr>
                     <tr><td>运行中</td><td>Agent 正在执行当前阶段。</td><td>实时查看输出；点红色「停止」按钮并确认后停止任务。</td></tr>
                     <tr><td>等待回复</td><td>Agent 提出了问题。</td><td>在任务详情回复。</td></tr>
                     <tr><td>等待审批</td><td>Agent 请求执行需要授权的操作。</td><td>批准或拒绝；也可以切换授权模式。</td></tr>
