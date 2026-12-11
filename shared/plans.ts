@@ -9,6 +9,7 @@ export type PlanDates = { startDate: string; endDate: string }
 export type PlanSchedule = PlanDates & { status: PlanStatus; notes?: string; postponementNote?: string }
 export type ScheduledTaskBrief = Pick<PlanSchedule, 'endDate' | 'status'> & { projectId: string }
 export type PlanScheduleChange = Partial<PlanSchedule & { name: string }>
+export type TaskPlanSnapshot = PlanDates & Partial<Omit<PlanSchedule, keyof PlanDates>>
 
 type PlanOrder = { name: string; endDate: string; order?: number; calendarOrder?: number }
 export const byPlanOrder = (a: PlanOrder, b: PlanOrder) => (a.calendarOrder ?? 0) - (b.calendarOrder ?? 0)
@@ -75,6 +76,12 @@ export function planDateError(dates: PlanDates) {
 
 export function taskPlanDates(startDate: string | null | undefined, dueDate: string): PlanDates {
   return { startDate: startDate ?? dueDate, endDate: dueDate }
+}
+
+export function taskPlanSnapshot(run: { dueDate?: string; taskPlan?: Partial<Omit<PlanSchedule, 'endDate'>> }): TaskPlanSnapshot | null {
+  if (!run.dueDate) return null
+  const { startDate, status, notes, postponementNote } = run.taskPlan ?? {}
+  return { ...taskPlanDates(startDate, run.dueDate), status, notes, postponementNote }
 }
 
 /** 只有进行中的计划在结束日期过去后才算逾期；未开始计划不进入逾期状态。 */

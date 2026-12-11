@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { CalendarRange, ChevronLeft, ChevronRight, Download, Plus, Settings2 } from 'lucide-react'
 import type { Catalog, Iteration, PlanCalendarData, PlanItem, RunGroup } from '../../shared/contracts.ts'
-import { isPlanOverdue, localPlanDate, planDateError, planCompleteBlockedReason, planPostponementNoteMax, planStartBlockedReason, planStatuses, planStatusLabels, scheduledPlanStatus } from '../../shared/plans.ts'
+import { isPlanOverdue, localPlanDate, planDateError, planCompleteBlockedReason, planPostponementNoteMax, planStartBlockedReason, planStatuses, planStatusLabels, scheduledPlanStatus, taskPlanSnapshot } from '../../shared/plans.ts'
 import type { PlanDates, PlanScheduleChange } from '../../shared/plans.ts'
 import { read, request, saveConfig, updateTaskSchedule } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
@@ -55,6 +55,7 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
     return [...calendar.items, ...iterations, ...calendar.tasks.map((task): CalendarPlan => ({
       id: `task:${task.rootId}`, taskId: task.rootId, runId: task.runId, startDate: task.plan?.startDate ?? task.dueDate, endDate: task.dueDate,
       status: scheduledPlanStatus(task), linkedName: task.title,
+      taskSchedule: taskPlanSnapshot({ dueDate: task.dueDate, taskPlan: task.plan }) ?? undefined,
       name: `${calendar.projects[task.projectId]} / ${task.title}`, notes: task.plan?.notes ?? '', postponementNote: task.plan?.postponementNote, sourceSummary: task.delivery,
     }))].map(item => {
       const order = calendar.order[item.startDate]
@@ -153,7 +154,7 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
 
   async function updatePlan(item: CalendarPlan, changes: PlanScheduleChange) {
     if (!Object.keys(changes).length) return
-    if (item.taskId) await updateTaskSchedule(item.taskId, changes)
+    if (item.taskId) await updateTaskSchedule(item.taskId, changes, item.taskSchedule)
     else if (item.iterationId) await request('/plans/iterations/' + encodeURIComponent(item.iterationId), 'PATCH', changes)
     else await saveConfig('plan-items', { ...item, ...changes })
     changed(!!item.iterationId)

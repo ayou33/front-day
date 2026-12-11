@@ -147,23 +147,23 @@ test('开始任务遇到不可用执行器时保留草稿，不读取在线要�
   assert.deepEqual(store.queuedRuns(), [])
 })
 
-test('续改记录使用原任务排期，改期同步到月历且保留任务状态和排期备注', async t => {
+test('续改记录设置、编辑和移除原任务排期，月历与总结随之更新', async t => {
   const store = new Store(':memory:')
   const workflow = new Workflow(store, () => defaultPreferences, () => '')
   t.after(async () => { await workflow.close(); store.close() })
   const configured = store.saveConfig('projects', project)
-  const root = run('scheduled-root', { project: configured, dueDate: '2024-04-08',
-    taskPlan: { notes: '保留原备注', status: 'done' } })
-  const child = run('scheduled-child', { project: configured,
+  const createdAt = '2024-04-01T00:00:00.000Z'
+  const root = run('scheduled-root', { project: configured, createdAt })
+  const child = run('scheduled-child', { project: configured, createdAt,
     continuation: { parentId: root.id, parentTitle: root.title, mode: 'handoff' } })
   store.saveRun(root)
   store.saveRun(child)
   const deps = { store: () => store, workflow: () => workflow } as ApiDeps
 
-  async function call<T>(path: string, patch?: object) {
+  async function call<T>(path: string, method = 'GET', body?: object) {
     const url = new URL(path, 'http://localhost')
-    const req = Object.assign(Readable.from(patch ? [Buffer.from(JSON.stringify(patch))] : []),
-      { method: patch ? 'PATCH' : 'GET', headers: { 'content-type': 'application/json' } }) as unknown as IncomingMessage
+    const req = Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []),
+      { method, headers: { 'content-type': 'application/json' } }) as unknown as IncomingMessage
     let result: T | undefined
     const res = { writeHead() {}, end(body: string) { result = JSON.parse(body) } } as unknown as ServerResponse
     await api(deps, req, res, url, url.pathname.slice(1).split('/'))
@@ -171,21 +171,45 @@ test('续改记录使用原任务排期，改期同步到月历且保留任务�
     return result
   }
 
-  const before = await call<Conversation>('/api/runs/scheduled-child/conversation?compact=1')
+  const conversationUrl = '/api/runs/scheduled-child/conversation?compact=1'
+  const before = await call<Conversation>(conversationUrl)
   assert.equal(before.id, root.id)
-  assert.deepEqual(before.taskSchedule, { startDate: '2024-04-08', endDate: '2024-04-08' })
+  assert.equal(before.taskSchedule, null)
+  const scheduleUrl = `/api/plans/tasks/${before.id}`
+  const initial = { startDate: '2024-04-08', endDate: '2024-04-08' }
+  await call(scheduleUrl, 'POST', { ...initial, projectId: configured.id })
+  assert.deepEqual((await call<Conversation>(conversationUrl)).taskSchedule, initial)
+  await assert.rejects(call(scheduleUrl, 'POST', { ...initial, projectId: configured.id }), /已有排期/)
   const changes = { startDate: '2024-04-03', endDate: '2024-04-05' }
-  await assert.rejects(call('/api/plans/tasks/scheduled-child', changes), /原始会话/)
-  await assert.rejects(call(`/api/plans/tasks/${before.id}`, { ...changes, endDate: '2024-04-02' }), /日期/)
-  await call(`/api/plans/tasks/${before.id}`, changes)
-
-  const after = await call<Conversation>('/api/runs/scheduled-child/conversation?compact=1')
-  assert.deepEqual(after.taskSchedule, changes)
-  assert.equal(store.getRun(root.id)?.status, root.status)
+  await assert.rejects(call('/api/plans/tasks/scheduled-child', 'PATCH', changes), /原始会话/)
+  await assert.rejects(call(scheduleUrl, 'PATCH', { ...changes, endDate: '2024-04-02' }), /日期/)
+  await call(scheduleUrl, 'PATCH', { ...changes, expectedSchedule: initial })
+  const metadata = { status: 'done', notes: '月历更新备注', postponementNote: '延期原因' }
+  await call(scheduleUrl, 'PATCH', metadata)
+  const after = await call<Conversation>(conversationUrl)
+  assert.deepEqual(after.taskSchedule, { ...changes, ...metadata })
+  await assert.rejects(call(scheduleUrl, 'PATCH', { endDate: '2024-04-09', expectedSchedule: changes }), /排期已变更/)
+  await assert.rejects(call(scheduleUrl, 'DELETE', changes), /排期已变更/)
   assert.equal(store.getRun(child.id)?.dueDate, undefined)
-  const calendar = store.scheduledTasks({ startDate: '2024-04-01', endDate: '2024-04-30' })
-  assert.deepEqual(calendar.map(task => [task.rootId, task.plan?.startDate, task.dueDate, task.plan?.status, task.plan?.notes]),
-    [[root.id, changes.startDate, changes.endDate, root.taskPlan?.status, root.taskPlan?.notes]])
+  const range = { startDate: '2024-04-01', endDate: '2024-04-30' }
+  const report = () => store.planReportRuns([], '2024-04-01T00:00:00.000Z', '2024-05-01T00:00:00.000Z', range)
+  assert.deepEqual(store.scheduledTasks(range).map(task => task.rootId), [root.id])
+  assert.ok(report().some(task => task.rootId === root.id))
+  store.saveCalendarPlanOrder(changes.startDate, [`task:${root.id}`])
+  await call(scheduleUrl, 'DELETE', after.taskSchedule!)
+  await call(scheduleUrl, 'DELETE', after.taskSchedule!)
+  assert.equal((await call<Conversation>(conversationUrl)).taskSchedule, null)
+  assert.equal(store.getRun(root.id)?.dueDate, undefined)
+  assert.equal(store.getRun(root.id)?.taskPlan, undefined)
+  assert.equal(store.getRun(root.id)?.status, root.status)
+  assert.equal(store.getRun(child.id)?.status, child.status)
+  assert.deepEqual(store.scheduledTasks(range), [])
+  assert.deepEqual(store.calendarPlanOrder(range)[changes.startDate], [])
+  assert.deepEqual(report(), [])
+  assert.deepEqual(store.unscheduledProjectTasks({ projectId: configured.id }).items.map(task => task.id), [root.id])
+  await call(scheduleUrl, 'POST', { ...initial, projectId: configured.id })
+  await assert.rejects(call(scheduleUrl, 'DELETE', after.taskSchedule!), /排期已变更/)
+  assert.deepEqual((await call<Conversation>(conversationUrl)).taskSchedule, initial)
 })
 
 test('最近任务接口返回同范围内最新一轮，保留历史归并、排序与分支数', async t => {

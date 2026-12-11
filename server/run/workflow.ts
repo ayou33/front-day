@@ -15,8 +15,8 @@ import { sharing, usesProjectFiles } from '../../shared/task-context.ts'
 import { approvalLabels } from '../../shared/engines.ts'
 import type { ApprovalMode } from '../../shared/engines.ts'
 import type { Preferences } from '../../shared/preferences.ts'
-import { planDateError, taskPlanDates } from '../../shared/plans.ts'
-import type { PlanScheduleChange } from '../../shared/plans.ts'
+import { planDateError, taskPlanDates, taskPlanSnapshot } from '../../shared/plans.ts'
+import type { PlanScheduleChange, TaskPlanSnapshot } from '../../shared/plans.ts'
 import { findExecutable } from '../executors/local/discovery.ts'
 import { compatibleSession, saveHandoff, stamp } from './continuation-context.ts'
 import { forkSource } from './conversation-branches.ts'
@@ -121,16 +121,30 @@ export class Workflow {
     if (title !== run.title) this.store.saveRunTitle(run, title)
   }
 
-  updateTaskPlan(id: string, patch: PlanScheduleChange, createForProject?: string) {
+  private taskPlanOwner(id: string) {
     const stored = this.requireUnarchivedRun(id)
     const run = this.active.get(id)?.run ?? stored
-    if (run.iteration || this.store.runRootId(id) !== id) throw new HttpError(409, '请选择项目直属任务的原始会话')
-    if (createForProject !== undefined) {
-      if (run.project.id !== createForProject) throw new HttpError(409, '任务所属项目已变更，请重新选择')
-      if (run.dueDate) throw new HttpError(409, '该任务已有排期，请从月历打开后编辑')
-    } else if (!run.dueDate) throw new HttpError(409, '任务没有可编辑的项目排期')
+    if (run.iteration || run.continuation || this.store.runRootId(id) !== id) throw new HttpError(409, '请选择项目直属任务的原始会话')
     const project = this.store.getConfig('projects', run.project.id)
     if (!project || project.archivedAt) throw new HttpError(409, '请先恢复任务所属项目')
+    return run
+  }
+
+  private requireCurrentTaskPlan(run: Run, expected: TaskPlanSnapshot) {
+    const current = taskPlanSnapshot(run)
+    if (!current || current.startDate !== expected.startDate || current.endDate !== expected.endDate ||
+      current.status !== expected.status || current.notes !== expected.notes || current.postponementNote !== expected.postponementNote) {
+      throw new HttpError(409, '排期已变更，请关闭弹窗并重新查看')
+    }
+  }
+
+  updateTaskPlan(id: string, patch: PlanScheduleChange, createForProject?: string, expected?: TaskPlanSnapshot) {
+    const run = this.taskPlanOwner(id)
+    if (expected) this.requireCurrentTaskPlan(run, expected)
+    if (createForProject !== undefined) {
+      if (run.project.id !== createForProject) throw new HttpError(409, '任务所属项目已变更，请重新选择')
+      if (run.dueDate) throw new HttpError(409, '该任务已有排期，请重新查看后编辑')
+    } else if (!run.dueDate) throw new HttpError(409, '任务没有可编辑的项目排期')
     const { name, startDate, endDate, ...metadata } = patch
     const selectedStart = startDate ?? run.taskPlan?.startDate ?? (endDate && endDate !== run.dueDate ? run.dueDate : undefined)
     const dueDate = endDate ?? run.dueDate
@@ -139,8 +153,16 @@ export class Workflow {
     validateTaskPlan(dates.endDate, dates.startDate)
     this.store.saveRunPlan(run, {
       title: name ?? run.title, hasCustomTitle: name ? true : run.hasCustomTitle, dueDate: dates.endDate,
-      taskPlan: { ...run.taskPlan, ...metadata, startDate: selectedStart },
+      taskPlan: { ...(createForProject === undefined && run.taskPlan), ...metadata, startDate: selectedStart },
     })
+    return run
+  }
+
+  removeTaskPlan(id: string, expected: TaskPlanSnapshot) {
+    const run = this.taskPlanOwner(id)
+    if (!run.dueDate && !run.taskPlan) return run
+    this.requireCurrentTaskPlan(run, expected)
+    this.store.saveRunPlan(run, { title: run.title, hasCustomTitle: run.hasCustomTitle, dueDate: undefined, taskPlan: undefined })
     return run
   }
 

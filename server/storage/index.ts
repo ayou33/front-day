@@ -834,6 +834,15 @@ export class Store {
     Object.assign(run, fields, { revision: updated.revision })
   }
 
+  private removeTaskCalendarRank(id: string) {
+    const previous = this.db.prepare(`SELECT ${taskPlanStart} AS start_date FROM runs AS root WHERE id = ?
+      AND json_extract(root.json, '$.dueDate') IS NOT NULL`).get(id)?.start_date
+    if (typeof previous !== 'string') return
+    this.db.prepare(`UPDATE settings SET value = (SELECT json_group_array(value) FROM json_each(settings.value) WHERE value <> ?)
+      WHERE key = ? AND EXISTS (SELECT 1 FROM json_each(settings.value) WHERE value = ?)`)
+      .run(`task:${id}`, `calendar-plan-order:${previous}`, `task:${id}`)
+  }
+
   private persistRun(run: Run, contextChanged: boolean, taskChanged: boolean, images?: Dispatch['goalImages'],
     reviewImage?: { itemId: string; content?: GoalImageContent | null }) {
     this.flushOutput()
@@ -847,6 +856,7 @@ export class Store {
         if (previous !== next) this.db.prepare('DELETE FROM task_attention_item_resolutions WHERE run_id = ? AND item_id = ?')
           .run(run.id, reviewAttentionId(run.id, itemId))
       }
+      if (taskChanged && !run.dueDate && !run.continuation) this.removeTaskCalendarRank(run.id)
       const event = this.writeRun(run, contextChanged, taskChanged, images)
       if (reviewImage?.content) this.writeImage(run.id, reviewImageId(reviewImage.itemId), reviewImage.content)
       if (reviewImage?.content === null) this.db.prepare('DELETE FROM goal_images WHERE run_id = ? AND id = ?').run(run.id, reviewImageId(reviewImage.itemId))

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, CircleCheck, CircleDashed, FlaskConical, Hourglass, MessageSquare, Pencil, Play, RotateCcw, Square, Terminal } from 'lucide-react'
+import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, CircleCheck, CircleDashed, FlaskConical, Hourglass, MessageSquare, Pencil, Play, Plus, RotateCcw, Square, Terminal } from 'lucide-react'
 import { canArchiveTask, canEditTask, executionStatusLabels, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { Catalog, ContextDifference, Conversation, Run, RunRecord } from '../../shared/contracts.ts'
-import { taskPlanDates } from '../../shared/plans.ts'
-import type { PlanDates } from '../../shared/plans.ts'
+import { taskPlanSnapshot } from '../../shared/plans.ts'
+import type { PlanDates, TaskPlanSnapshot } from '../../shared/plans.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
-import { read, request, runAction, updateTaskSchedule } from '../api.ts'
+import { createTaskSchedule, read, removeTaskSchedule, request, runAction, updateTaskSchedule } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
 import { approvalLabels, engineCapabilities } from '../../shared/engines.ts'
 import { ApprovalOptions, Check, dateTime, Dialog, EditForm, Empty, ErrorLine, Field, formatDuration, message, Status } from '../components/ui.tsx'
@@ -110,7 +110,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const stageGate = useRef<HTMLElement>(null)
   const [difference, setDifference] = useState<ContextDifference>()
   const [conversation, setConversation] = useState<Conversation>()
-  const [scheduleEditor, setScheduleEditor] = useState<{ id: string; dates: PlanDates }>()
+  const [scheduleEditor, setScheduleEditor] = useState<{ id: string; schedule: TaskPlanSnapshot | null }>()
   const [scheduleVersion, setScheduleVersion] = useState(0)
   const [delivery, setDelivery] = useState<TaskDelivery | null>()
   const [conversationLoaded, setConversationLoaded] = useState(false)
@@ -321,19 +321,34 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const title = run.continuation ? conversation?.title ?? run.title : run.title
   const titleId = run.continuation ? conversation?.id : id
   const canRename = !!titleId && !projectArchived && !iterationArchived
-  const taskSchedule = run.iteration ? undefined : run.continuation ? conversation?.taskSchedule
-    : run.dueDate ? taskPlanDates(run.taskPlan?.startDate, run.dueDate) : undefined
+  const taskSchedule = run.iteration ? undefined : run.continuation ? conversation?.taskSchedule : taskPlanSnapshot(run)
+  const canManageSchedule = !!titleId && taskSchedule !== undefined
+    && catalog.projects.some(project => project.id === run.project.id && !project.archivedAt)
+  const editedSchedule = scheduleEditor?.schedule
 
-  async function saveSchedule(sourceId: string, changes: Partial<PlanDates>) {
-    if (!changes.startDate && !changes.endDate) return
-    const updated = await updateTaskSchedule(sourceId, changes)
-    if (sourceId === id) accept(updated)
-    else {
-      setConversation(current => current?.id === sourceId && updated.dueDate
-        ? { ...current, taskSchedule: taskPlanDates(updated.taskPlan?.startDate, updated.dueDate) } : current)
-      setScheduleVersion(version => version + 1)
+  async function changeSchedule(change: () => Promise<Run>) {
+    try {
+      const updated = await change()
+      if (updated.id === id) accept(updated)
+      else setConversation(current => current?.id === updated.id
+        ? { ...current, taskSchedule: taskPlanSnapshot(updated) } : current)
+      onScheduleSaved()
+    } finally {
+      if (run?.continuation) setScheduleVersion(version => version + 1)
     }
-    onScheduleSaved()
+  }
+
+  async function saveSchedule(sourceId: string, projectId: string, previous: TaskPlanSnapshot | null, dates: PlanDates) {
+    if (!previous) return changeSchedule(() => createTaskSchedule(sourceId, projectId, dates))
+    const changes = {
+      ...(dates.startDate !== previous.startDate && { startDate: dates.startDate }),
+      ...(dates.endDate !== previous.endDate && { endDate: dates.endDate }),
+    }
+    if (changes.startDate || changes.endDate) await changeSchedule(() => updateTaskSchedule(sourceId, changes, previous))
+  }
+
+  function openScheduleEditor() {
+    if (titleId && taskSchedule !== undefined) setScheduleEditor({ id: titleId, schedule: taskSchedule })
   }
 
   async function saveTitle(value: string) {
@@ -515,11 +530,18 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
             </>}>
             {activeTab === 'overview' && <section className="run-overview-page" aria-label="任务概览">
               {taskSchedule && <ScheduleDates {...taskSchedule}>
-                {titleId && !projectArchived && <button type="button" className="button compact"
-                  onClick={() => setScheduleEditor({ id: titleId, dates: taskSchedule })}><Pencil size={14} aria-hidden="true" />编辑排期</button>}
+                {canManageSchedule && <button type="button" className="button compact"
+                  onClick={openScheduleEditor}><Pencil size={14} aria-hidden="true" />编辑排期</button>}
               </ScheduleDates>}
-              {scheduleEditor && !projectArchived && <TaskScheduleDialog dates={scheduleEditor.dates}
-                close={() => setScheduleEditor(undefined)} save={changes => saveSchedule(scheduleEditor.id, changes)} />}
+              {taskSchedule === null && <div className="schedule-dates">
+                <span className="caption">未排期</span>
+                {canManageSchedule && <button type="button" className="button compact"
+                  onClick={openScheduleEditor}><Plus size={14} aria-hidden="true" />设置排期</button>}
+              </div>}
+              {scheduleEditor && canManageSchedule && <TaskScheduleDialog dates={scheduleEditor.schedule}
+                close={() => setScheduleEditor(undefined)}
+                save={dates => saveSchedule(scheduleEditor.id, run.project.id, scheduleEditor.schedule, dates)}
+                remove={editedSchedule ? () => changeSchedule(() => removeTaskSchedule(scheduleEditor.id, editedSchedule)) : undefined} />}
               {delivery && <DeliverySummary delivery={delivery} runId={id} />}
               <RunReview run={run} focus={focusReview} reviewItemId={reviewItemId} followups={conversation?.reviewFollowups} editable={status === 'succeeded' && !projectArchived && !iterationArchived} onSaved={accept}
                 onInspect={inspectReview} onContinue={status === 'succeeded' && !projectArchived && !iterationArchived ? continueRun : undefined} />

@@ -1,5 +1,5 @@
 import type { ConfigKind, Entity, Run, RunRecord } from '../shared/contracts.ts'
-import type { PlanScheduleChange } from '../shared/plans.ts'
+import type { PlanDates, PlanScheduleChange, TaskPlanSnapshot } from '../shared/plans.ts'
 
 export async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -23,6 +23,14 @@ export function runAction(id: string, action: string, body: unknown = {}) {
   return request<RunRecord>(`/runs/${encodeURIComponent(id)}/${action}`, 'POST', body)
 }
 
-export function updateTaskSchedule(id: string, changes: PlanScheduleChange) {
-  return request<Run>(`/plans/tasks/${encodeURIComponent(id)}`, 'PATCH', changes)
+export function updateTaskSchedule(id: string, changes: PlanScheduleChange, expectedSchedule?: TaskPlanSnapshot) {
+  return request<Run>(`/plans/tasks/${encodeURIComponent(id)}`, 'PATCH', { ...changes, expectedSchedule })
+}
+
+export function createTaskSchedule(id: string, projectId: string, dates: PlanDates) {
+  return request<Run>(`/plans/tasks/${encodeURIComponent(id)}`, 'POST', { projectId, ...dates })
+}
+
+export function removeTaskSchedule(id: string, expectedSchedule: TaskPlanSnapshot) {
+  return request<Run>(`/plans/tasks/${encodeURIComponent(id)}`, 'DELETE', expectedSchedule)
 }

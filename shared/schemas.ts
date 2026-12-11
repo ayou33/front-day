@@ -45,6 +45,13 @@ const postponementNote = z.string().trim().max(planPostponementNoteMax).optional
 const planScheduleFields = { status: z.enum(planStatuses), notes: notes.optional(), postponementNote }
 export const planScheduleChangeSchema = planDateFields.extend({ ...planScheduleFields, name }).partial().strict()
 export const planScheduleCreateSchema = planDatesSchema.safeExtend({ ...planScheduleFields, projectId: id }).strict()
+export const taskScheduleSnapshotSchema = planDateFields.extend({
+  ...planScheduleFields, status: planScheduleFields.status.optional(),
+}).strict()
+export const taskScheduleCreateSchema = planDatesSchema.safeExtend({
+  ...planScheduleFields, status: planScheduleFields.status.optional(), projectId: id,
+}).strict()
+export const taskScheduleChangeSchema = planScheduleChangeSchema.extend({ expectedSchedule: taskScheduleSnapshotSchema.optional() })
 export const planTaskCandidatesSchema = z.object({
   projectId: id, query: z.string().trim().max(200).optional(),
   cursor: z.string().regex(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z\|[a-z0-9-]{1,100}$/i).optional(),

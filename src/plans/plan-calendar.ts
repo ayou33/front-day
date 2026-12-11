@@ -1,8 +1,11 @@
 import type { PlanItem } from '../../shared/contracts.ts'
-import type { PlanDates } from '../../shared/plans.ts'
+import type { PlanDates, TaskPlanSnapshot } from '../../shared/plans.ts'
 export { byPlanOrder } from '../../shared/plans.ts'
 
-export type CalendarPlan = PlanItem & { iterationId?: string; runId?: string; taskId?: string; linkedName?: string; calendarOrder?: number; sourceSummary?: string }
+export type CalendarPlan = PlanItem & {
+  iterationId?: string; runId?: string; taskId?: string; taskSchedule?: TaskPlanSnapshot
+  linkedName?: string; calendarOrder?: number; sourceSummary?: string
+}
 export const isDerivedPlan = (item: CalendarPlan) => !!(item.iterationId || item.runId)
 
 export const earliestDate = '0001-01-01'

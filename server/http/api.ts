@@ -9,6 +9,7 @@ import { isApiExecutor, statusLabels } from '../../shared/contracts.ts'
 import type { Config, ConfigKind, WorkspaceStatus } from '../../shared/contracts.ts'
 import { accountWriteSchema, agentGuideWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, launchCheckSchema, planDatePatchSchema, planDateSchema, planDatesSchema, planReportSchema, projectActionSchema, runFollowupSchema, runTitleSchema } from '../../shared/schemas.ts'
 import { planScheduleChangeSchema, planScheduleCreateSchema, planTaskCandidatesSchema } from '../../shared/schemas.ts'
+import { taskScheduleChangeSchema, taskScheduleCreateSchema, taskScheduleSnapshotSchema } from '../../shared/schemas.ts'
 import { approvalModes } from '../../shared/engines.ts'
 import { modelApiId } from '../../shared/prompt-optimizer.ts'
 import { storageCleanupKinds } from '../../shared/storage-management.ts'
@@ -142,8 +143,12 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     }
   }
   if (section === 'plans' && action && parts.length === 4 && req.method === 'POST' && (id === 'tasks' || id === 'iterations')) {
-    const { projectId, ...schedule } = planScheduleCreateSchema.parse(await json(req))
-    if (id === 'tasks') return send(res, publicRun(workflow.updateTaskPlan(action, schedule, projectId)), 201)
+    const input = await json(req)
+    if (id === 'tasks') {
+      const { projectId, ...schedule } = taskScheduleCreateSchema.parse(input)
+      return send(res, publicRun(workflow.updateTaskPlan(action, schedule, projectId)), 201)
+    }
+    const { projectId, ...schedule } = planScheduleCreateSchema.parse(input)
     const iteration = store.getConfig('iterations', action)
     if (!iteration) throw new HttpError(404, '找不到迭代')
     if (iteration.projectId !== projectId) throw new HttpError(409, '迭代所属项目已变更，请重新选择')
@@ -151,7 +156,10 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     return send(res, store.saveIteration({ ...iteration, schedule }, action), 201)
   }
   if (section === 'plans' && action && parts.length === 4 && req.method === 'PATCH') {
-    if (id === 'tasks') return send(res, publicRun(workflow.updateTaskPlan(action, planScheduleChangeSchema.parse(await json(req)))))
+    if (id === 'tasks') {
+      const { expectedSchedule, ...schedule } = taskScheduleChangeSchema.parse(await json(req))
+      return send(res, publicRun(workflow.updateTaskPlan(action, schedule, undefined, expectedSchedule)))
+    }
     if (id === 'iterations') {
       const patch = planScheduleChangeSchema.parse(await json(req))
       const iteration = store.getConfig('iterations', action)
@@ -161,6 +169,10 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       planDatesSchema.parse(schedule)
       return send(res, store.saveIteration({ ...iteration, name: name ?? iteration.name, schedule }, action))
     }
+  }
+  if (section === 'plans' && id === 'tasks' && action && parts.length === 4 && req.method === 'DELETE') {
+    const expected = taskScheduleSnapshotSchema.parse(await json(req))
+    return send(res, publicRun(workflow.removeTaskPlan(action, expected)))
   }
   if (section === 'plans' && id === 'report' && parts.length === 3 && req.method === 'POST') {
     return send(res, await buildPlanReport(store, planReportSchema.parse(await json(req)), deps.workbenchOrigin()))
