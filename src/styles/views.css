@@ -3,6 +3,7 @@
    ========================================================================== */
 
 .projects-layout { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 16px; align-items: start; }
+.projects-layout > .project-navigation-toggle { display: none; }
 .projects-menu { padding: 6px; }
 .archived-projects { margin: 10px 8px 12px; }
 .archived-projects > summary { color: var(--ink-3); font-weight: 600; }
@@ -38,7 +39,7 @@
 .iteration-menu-group .project-choice > svg { flex: none; }
 .iteration-menu-group .chip { margin-left: auto; flex: none; white-space: nowrap; }
 
-.project-overview { container-type: inline-size; }
+.project-overview { container-type: inline-size; overflow: visible; }
 .project-overview-list, .project-overview-activity { margin: 0; list-style: none; }
 .project-overview-list { padding: 0 16px; }
 .project-overview-row { padding: 14px 0; }
@@ -82,7 +83,24 @@
   .project-overview-actions { grid-column: 1 / -1; justify-content: flex-start; padding-left: 28px; }
 }
 
-.project-summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 14px; padding: 20px; }
+.project-summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 14px; padding: 20px; overflow: visible; }
+.project-current-iteration { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; margin-top: 10px; font-size: 12.5px; overflow-wrap: anywhere; }
+.project-current-iteration a { color: var(--brand-ink); font-weight: 600; }
+.new-task-actions { display: inline-flex; align-items: center; gap: 2px; }
+.new-task-actions > .button { border-start-end-radius: 3px; border-end-end-radius: 3px; }
+.new-task-options { position: relative; }
+.new-task-options[open] { z-index: 3; }
+.new-task-options > .button { padding-inline: 7px; border-start-start-radius: 3px; border-end-start-radius: 3px; }
+.new-task-options-panel {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto auto;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+.new-task-options-panel > .button { white-space: nowrap; border: none; box-shadow: none; }
 .project-info { min-width: 0; }
 .project-summary-actions { display: grid; justify-items: end; gap: 8px; min-width: 0; }
 .project-summary-actions > .action-row { justify-content: flex-end; }

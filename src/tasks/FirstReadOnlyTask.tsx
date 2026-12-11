@@ -52,7 +52,7 @@ export function FirstReadOnlyTask({ project, iteration, directory, engines, clos
     }))
   }
 
-  return <Dialog title="运行首个只读任务" onClose={close}>
+  return <Dialog title="运行只读任务" onClose={close}>
     <EditForm onClose={close} onSubmit={start} submitLabel="开始只读任务" submitDisabled={!ready || !goal.text.trim() && !goal.images.length}>
       <div className="task-project">
         <div className="list-icon"><Folder size={18} /></div>

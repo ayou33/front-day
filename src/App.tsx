@@ -1,5 +1,5 @@
-import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import { ChevronRight, Inbox, Layers3, LoaderCircle } from 'lucide-react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useState } from 'react'
+import { ChevronDown, ChevronRight, Inbox, LoaderCircle, Settings2 } from 'lucide-react'
 import type { Iteration, Project, Run } from '../shared/contracts.ts'
 import type { ReviewItem } from '../shared/task-review.ts'
 import type { WorkspaceOption } from '../shared/workspaces.ts'
@@ -28,9 +28,16 @@ const HelpView = lazy(() => import('./HelpView.tsx').then(module => ({ default: 
 const TaskDialog = lazy(() => import('./tasks/TaskDialog.tsx').then(module => ({ default: module.TaskDialog })))
 const FirstReadOnlyTask = lazy(() => import('./tasks/FirstReadOnlyTask.tsx').then(module => ({ default: module.FirstReadOnlyTask })))
 const ContinueTaskDialog = lazy(() => import('./tasks/TaskDialog.tsx').then(module => ({ default: module.ContinueTaskDialog })))
+const workspacePages: Page[] = ['projects', 'runs', 'plans', 'experiences', 'help']
+const configurationPages: Page[] = ['settings', 'templates', 'accounts', 'preferences']
 
 export function App() {
   const [route, setRoute] = useState(() => readRoute(window.location.hash))
+  const [configurationOpen, setConfigurationOpen] = useState(() => configurationPages.includes(route.page))
+  const configurationId = useId()
+  useEffect(() => {
+    if (configurationPages.includes(route.page)) setConfigurationOpen(true)
+  }, [route.page])
   const { historyScope } = route
   const { catalog, preferences, running, pendingExperiences, service, serviceError, briefing, taskPlanBrief,
     catalogError, preferencesError, experienceError, activityError, planError, refresh, refreshStatus, acceptPreferences, markRunning } = useWorkspaceData()
@@ -110,18 +117,29 @@ export function App() {
     ...(route.page === 'runs' && route.id ? [{ label: '任务详情' }] : []),
   ]
 
+  function navLink(page: Page) {
+    const { label, icon: Icon } = pages[page]
+    const live = page === 'runs' && running
+    const active = route.page === page
+    const pending = page === 'experiences' ? pendingExperiences : 0
+    return <a key={page} href={pageHash(page)} aria-current={active ? 'page' : undefined}
+      aria-label={pending ? `${label}，${pending} 条待确认经验` : undefined} className={active ? 'active' : ''}>
+      {live ? <LoaderCircle size={18} strokeWidth={1.8} className="nav-spinner" /> : <Icon size={18} strokeWidth={1.8} />}
+      <span>{label}{pending > 0 && <span className="nav-badge" title={`${pending} 条待确认经验`}>+{pending}</span>}</span>
+      {active && <ChevronRight size={15} className="nav-chevron" />}</a>
+  }
+
   return <div className="app">
-    <aside className="sidebar"><a className="brand" href="#/projects"><span className="brand-mark"><Layers3 size={23} strokeWidth={1.8} /></span><span><strong>OctoDay<span className="brand-dot" aria-hidden="true">.</span></strong><small>星期八</small></span></a>
-      <nav aria-label="工作区"><div className="nav-label">工作区</div>{Object.entries(pages).map(([page, { label, icon: Icon }]) => {
-        const live = page === 'runs' && running
-        const active = route.page === page
-        const pending = page === 'experiences' ? pendingExperiences : 0
-        return <a key={page} href={`#/${page}`} aria-current={active ? 'page' : undefined}
-          aria-label={pending ? `${label}，${pending} 条待确认经验` : undefined} className={active ? 'active' : ''}>
-          {live ? <LoaderCircle size={18} strokeWidth={1.8} className="nav-spinner" /> : <Icon size={18} strokeWidth={1.8} />}
-          <span>{label}{pending > 0 && <span className="nav-badge" title={`${pending} 条待确认经验`}>+{pending}</span>}</span>
-          {active && <ChevronRight size={15} className="nav-chevron" />}</a>
-      })}</nav>
+    <aside className="sidebar"><a className="brand" href="#/projects"><img className="brand-logo" src="/octoday-logo.svg" alt="OctoDay 星期八" width={169} height={40} /></a>
+      <nav aria-label="工作区">
+        <div className="nav-label">工作区</div>
+        <div className="workbench-links">{workspacePages.map(navLink)}</div>
+        <button type="button" className="nav-config-toggle" aria-expanded={configurationOpen} aria-controls={configurationId}
+          onClick={() => setConfigurationOpen(open => !open)}><Settings2 size={17} aria-hidden="true" />配置<ChevronDown className="nav-config-chevron" size={14} aria-hidden="true" /></button>
+        <div className="nav-config-links" id={configurationId} role="group" aria-label="配置" hidden={!configurationOpen}>
+          {configurationPages.map(navLink)}
+        </div>
+      </nav>
       <div className="sidebar-footer"><div className="service-indicator"><i data-status={service} aria-hidden="true" /><div><strong>{service === 'ready' ? '本机服务在线' : service === 'loading' ? '正在连接' : '本机服务未连接'}</strong><small>本地数据</small></div></div></div>
     </aside>
     <div className="workspace"><header className="topbar"><div className="crumbs">{crumbs.map((crumb, index) =>
