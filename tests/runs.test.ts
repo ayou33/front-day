@@ -514,14 +514,19 @@ test('任务可以只保存不执行，并可在重启后开始', async t => {
   const text = '自定义 Agent 提示词\n逐条校验空数据返回'
   const customized = await app.api<Run>(path, 'PUT', { text, revision: edited.revision })
   await assert.rejects(() => app.api(path, 'PUT', { text: '过期的编辑', revision: edited.revision }), /任务已变更/)
-  assert.deepEqual(await app.api<AgentPromptPreview>(path), { text, edited: true })
+  const customPreview: AgentPromptPreview = {
+    text,
+    edited: true,
+    context: { mode: 'custom', items: [{ id: 'project:name', label: '项目名称', link: true, status: 'omitted' }] },
+  }
+  assert.deepEqual(await app.api<AgentPromptPreview>(path), customPreview)
   assert.equal((await app.api<Run>(path, 'PUT', { text: null, revision: customized.revision })).stages[0].promptOverride, undefined)
   assert.deepEqual(await app.api<AgentPromptPreview>(path), automatic)
   await app.api(path, 'PUT', { text })
   await app.stop()
   app = await serve(h.dir)
   assert.equal((await app.api<Run>(`/runs/${run.id}`)).goal, '保存后修改的目标')
-  assert.deepEqual(await app.api<AgentPromptPreview>(path), { text, edited: true })
+  assert.deepEqual(await app.api<AgentPromptPreview>(path), customPreview)
   await app.api(`/runs/${run.id}/start`, 'POST', {})
   const done = await waitForRun(app.api, run.id, 'succeeded')
   assert.match(done.goal ?? '', /保存后修改的目标/)

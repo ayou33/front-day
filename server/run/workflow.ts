@@ -173,7 +173,8 @@ export class Workflow {
 
   private async savedLaunchTarget(run: Run) {
     const latest = latestContext(this.store, run)
-    if (latest.project.archivedAt || latest.iteration?.archivedAt) throw new HttpError(409, '请先恢复归档项目或迭代')
+    if (latest.project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
+    if (latest.iteration?.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
     const directory = run.workspaceDirectory ? await resolveWorkspace(this.store.getConfig('projects', run.project.id)!, run.workspaceDirectory)
       : await projectDirectory(latest.project.directory)
     return { latest, project: { ...latest.project, directory } }
