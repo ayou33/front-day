@@ -232,7 +232,9 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
               setForm({ ...form, dueDate, planStartDate: dueDate ? form.planStartDate : null })
             }} /></Field>
         </div>
-        <DeliveryShortcuts value={form.dueDate} earliest={form.planStartDate ?? undefined} onSelect={dueDate => setForm({ ...form, dueDate })} />
+        <DeliveryShortcuts value={form.dueDate} earliest={form.planStartDate ?? undefined} onSelect={dueDate => setForm(current => ({
+          ...current, dueDate, ...(dueDate === today && !current.planStartDate && { planStartDate: dueDate }),
+        }))} />
         {scheduleError && <ErrorLine text={scheduleError} />}
       </>}
       <RichTextInput autoFocus label="任务目标" value={goal} placeholder="例如：修复报名页重复提交的问题"
