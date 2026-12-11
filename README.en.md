@@ -2,8 +2,6 @@
 
 <p><img src="public/octoday-logo.svg" alt="OctoDay" width="240"></p>
 
-**星期八**
-
 OctoDay is a local AI workbench for organizing project context, planning iterations, assigning tasks to local agents or provider APIs, and reviewing deliverables. Use **Task History** to review results, follow up, and capture reusable lessons.
 
 ## Starting the Workbench

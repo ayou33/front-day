@@ -2,8 +2,6 @@
 
 <p><img src="public/octoday-logo.svg" alt="OctoDay" width="240"></p>
 
-**星期八**
-
 OctoDay 是一个本地 AI 工作台。你可以集中整理项目资料和迭代排期，将任务交给本机 Agent 或厂商 API，跟进执行并验收结果。任务记录可用于回看、继续修改和提炼经验。
 
 ## 启动工作台
