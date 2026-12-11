@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isAbsolute, relative } from 'node:path'
 import { z } from 'zod'
 import { isApiExecutor, statusLabels } from '../../shared/contracts.ts'
-import type { Config, ConfigKind } from '../../shared/contracts.ts'
+import type { Config, ConfigKind, WorkspaceStatus } from '../../shared/contracts.ts'
 import { accountWriteSchema, agentGuideWriteSchema, agentPromptWriteSchema, configSchemas, dispatchSchema, iterationActionSchema, iterationWriteSchema, launchCheckSchema, planDatePatchSchema, planDateSchema, planDatesSchema, planReportSchema, projectActionSchema, runFollowupSchema, runTitleSchema } from '../../shared/schemas.ts'
 import { localPlanDate, pastPlanDateError } from '../../shared/plans.ts'
 import { planScheduleChangeSchema } from '../../shared/schemas.ts'
@@ -53,6 +53,14 @@ export type ApiDeps = {
   experienceLearning?: ExperienceLearning
 }
 
+function statusResult<T>(read: () => T) {
+  try { return { data: read() } }
+  catch (error) {
+    console.error('读取工作台状态失败', error)
+    return { error: '暂时无法刷新，请稍后重试' }
+  }
+}
+
 const storageAction = z.discriminatedUnion('action', [
   z.object({ action: z.literal('clean'), dataDirectory: z.string().min(1).max(4096),
     kinds: z.array(z.enum(storageCleanupKinds)).min(1).max(storageCleanupKinds.length) }),
@@ -77,6 +85,23 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
   const workflow = deps.workflow()
   const { automaticMcp, taskNotifications, eventStreams } = deps
   const [, section, id, action, requestId] = parts
+  if (section === 'workspace-status' && req.method === 'GET' && parts.length === 2) {
+    const status: WorkspaceStatus = {
+      dataDirectory: deps.preferences().dataDirectory,
+      activity: statusResult(() => store.hasActiveRuns()),
+      experiences: statusResult(() => pendingExperienceCount(store)),
+      plans: statusResult(() => {
+        const projects = new Set(store.listConfig('projects').filter(project => !project.archivedAt).map(project => project.id))
+        const iterations = store.listConfig('iterations').flatMap(({ projectId, archivedAt, schedule }) =>
+          projects.has(projectId) && !archivedAt && schedule ? [schedule] : [])
+        return {
+          items: [...store.listConfig('plan-items'), ...iterations].map(({ endDate, status }) => ({ endDate, status })),
+          tasks: store.scheduledTaskBrief(),
+        }
+      }),
+    }
+    return send(res, status)
+  }
   if (section === 'storage' && req.method === 'POST' && parts.length === 3 && (id === 'backup' || id === 'restore-copy')) {
     const path = z.string().min(1).max(4096).refine(value => isAbsolute(value) && !value.includes('\0'), '请选择本机目录')
     const input = z.object({ dataDirectory: path, destination: path, source: path.optional() }).parse(await json(req, 32_000))

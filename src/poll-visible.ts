@@ -1,4 +1,4 @@
-export function pollVisible(update: (signal: AbortSignal) => Promise<void>, initialDelay = 0) {
+export function pollVisible(update: (signal: AbortSignal) => Promise<void>, initialDelay = 0, interval = 5000) {
   const controller = new AbortController()
   const { signal } = controller
   let timer: number | undefined
@@ -12,7 +12,7 @@ export function pollVisible(update: (signal: AbortSignal) => Promise<void>, init
     } finally {
       pending = false
       if (!signal.aborted && !document.hidden) {
-        timer = window.setTimeout(() => void refresh(), 5000)
+        timer = window.setTimeout(() => void refresh(), interval)
       }
     }
   }

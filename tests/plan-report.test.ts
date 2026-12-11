@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import ExcelJS from 'exceljs'
-import type { PlanCalendarData, PlanItem, Run } from '../shared/contracts.ts'
+import type { PlanCalendarData, PlanItem, Run, WorkspaceStatus } from '../shared/contracts.ts'
 import { deliveryDates, localPlanDate, planReportDates, scheduledPlanStatus } from '../shared/plans.ts'
 import { defaultPreferences } from '../shared/preferences.ts'
 import { dispatchSchema, planReportSchema } from '../shared/schemas.ts'
@@ -203,6 +203,21 @@ test('任务表单和月历共享日期校验，日期变更保留排期元数�
   assert.equal(workflow.updateTaskPlan(run.id, { endDate: tomorrow }).taskPlan?.startDate, oldDate)
 })
 
+test('工作台状态读取失败的模块不会阻断其他模块', async t => {
+  const store = new Store(':memory:')
+  const workflow = new Workflow(store, () => defaultPreferences, () => '')
+  t.after(async () => { await workflow.close(); store.close() })
+  t.mock.method(store, 'scheduledTaskBrief', () => { throw new Error('排期查询失败') })
+  t.mock.method(console, 'error', () => {})
+  const deps = { store: () => store, workflow: () => workflow, preferences: () => defaultPreferences } as ApiDeps
+  const req = { method: 'GET' } as IncomingMessage
+  let response: WorkspaceStatus | undefined
+  const res = { writeHead(status: number) { assert.equal(status, 200) }, end(body: string) { response = JSON.parse(body) } } as unknown as ServerResponse
+  await api(deps, req, res, new URL('http://localhost/api/workspace-status'), ['api', 'workspace-status'])
+  assert.deepEqual(response?.activity, { data: false })
+  assert.deepEqual(response?.experiences, { data: 0 })
+  assert.match(response?.plans.error ?? '', /暂时无法刷新/)
+})
 
 test('按日期汇总相交迭代及关联会话，保留跨周进展和确定的验收结果', async t => {
   const store = new Store(':memory:')

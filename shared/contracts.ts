@@ -47,6 +47,15 @@ export type DirectoryBrowser = { entries: DirectoryEntry[]; shortcuts?: Director
 
 export type Dispatch = z.infer<typeof dispatchSchema>
 
+type WorkspaceStatusResult<T> = { data: T; error?: never } | { data?: never; error: string }
+type ScheduleBrief = Pick<import('./plans.ts').PlanSchedule, 'endDate' | 'status'>
+export type WorkspaceStatus = {
+  dataDirectory: string
+  activity: WorkspaceStatusResult<boolean>
+  experiences: WorkspaceStatusResult<number>
+  plans: WorkspaceStatusResult<{ items: ScheduleBrief[]; tasks: import('./plans.ts').ScheduledTaskBrief[] }>
+}
+
 export const runFollowupMaxLength = 100_000
 export type RunFollowupDelivery = 'current' | 'next'
 export type QueuedRunFollowup = { id: string; text: string }

@@ -33,8 +33,9 @@ export function App() {
   const [route, setRoute] = useState(() => readRoute(window.location.hash))
   const { historyScope } = route
   const { catalog, preferences, running, pendingExperiences, service, serviceError, briefing, taskPlanBrief,
-    refresh, refreshPlans, acceptPreferences, markRunning } = useWorkspaceData()
+    catalogError, preferencesError, experienceError, activityError, planError, refresh, refreshStatus, acceptPreferences, markRunning } = useWorkspaceData()
   const attention = useTaskAttention(preferences.dataDirectory, service === 'ready')
+  const usesCatalog = route.page !== 'help'
   const projectId = route.page === 'projects' ? landingProjectId(catalog.projects, route.id) : ''
   const runs = useRecentRuns(projectId, route.iterationId, preferences.recentTaskLimit, preferences.dataDirectory)
   const overviewTasks = useRecentProjectTasks(route.page === 'projects' && !projectId && catalog.projects.some(project => !project.archivedAt),
@@ -94,6 +95,7 @@ export function App() {
     if (taskTarget?.edit) setRunVersion(value => value + 1)
     setTaskTarget(null)
     if (run.status !== 'saved') markRunning()
+    void refreshStatus()
     if (route.attention) window.location.hash = attentionHash(route.attention, pageHash('runs', run.id))
     else openRun(run.id)
   }
@@ -127,7 +129,8 @@ export function App() {
         {index > 0 && <ChevronRight size={14} />}
         {crumb.href && index < crumbs.length - 1 ? <a href={crumb.href}>{crumb.label}</a> : <strong>{crumb.label}</strong>}
       </Fragment>)}</div>
-      <div className="topbar-actions"><PlanBrief briefing={briefing} />
+      <div className="topbar-actions">{briefing ? <PlanBrief briefing={briefing} />
+        : planError && <a className="button compact plan-brief-fallback" href="#/plans" title={planError}>排期摘要暂不可用</a>}
         <a className="button compact" aria-current={route.attention && !route.id ? 'page' : undefined} href={attentionHash()}>
           <Inbox size={16} aria-hidden="true" />待我处理{attention?.items && <span className="chip">{attention.items.length}</span>}
         </a>
@@ -135,12 +138,23 @@ export function App() {
       </div></header>
       <main className={`main-content${route.page === 'runs' && route.id ? ' run-main' : ''}${route.page === 'preferences' ? ' preferences-main' : ''}`}>
         <ErrorLine text={error || serviceError} />
-        {service === 'loading' ? <div className="loading" role="status">正在连接工作台…</div> : <PageBoundary key={route.page} label={pages[route.page].label}>
+        {usesCatalog && catalogError && <ErrorLine text={`读取项目与配置失败。${catalogError}`} />}
+        {route.page === 'plans' && planError && <ErrorLine text={`刷新排期摘要失败。${planError}`} />}
+        {route.page === 'experiences' && experienceError && <ErrorLine text={`刷新待确认经验数失败。${experienceError}`} />}
+        {route.page === 'runs' && activityError && <ErrorLine text={`刷新工作台执行状态失败。${activityError}`} />}
+        {route.page === 'preferences' && preferencesError && <ErrorLine text={`读取偏好失败。${preferencesError}`} />}
+        {service === 'loading' ? <div className="loading" role="status">正在连接工作台…</div>
+          : usesCatalog && catalogError === undefined && service === 'ready' && route.page !== 'runs'
+            ? <div className="loading" role="status">正在读取项目与配置…</div>
+            : <PageBoundary key={route.page} label={pages[route.page].label}>
           {route.page === 'projects' && <ProjectsView catalog={catalog} refresh={refresh} projectId={projectId} projectLanding={!route.id} iterationId={route.iterationId}
             taskPlanBrief={taskPlanBrief} overviewTasks={overviewTasks} attention={attention.items} focusElements={route.focusElements} select={(id, iterationId) => go('projects', id, iterationId)}
             startTask={(project, iteration, firstReadOnly) => void newTask(project, iteration, firstReadOnly)} runs={runs} openRun={openRun} />}
           {route.page === 'plans' && <PlansView key={preferences.dataDirectory} catalog={catalog} openRun={openRun}
-            onChange={() => void Promise.allSettled([refreshPlans(), refresh()])} />}
+            onChange={iterationChanged => {
+              void refreshStatus()
+              if (iterationChanged) void refresh().catch(() => {})
+            }} />}
           {route.page === 'experiences' && <ExperiencesView key={preferences.dataDirectory} catalog={catalog} taskRunning={running} />}
           {route.page === 'runs' && <>
             {route.id && route.attention && <a className="button compact attention-return" href={attentionHash(route.attention)}>返回待我处理</a>}

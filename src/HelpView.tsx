@@ -704,7 +704,7 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
             </section>
             <section className="help-subsection">
               <h3>偏好</h3>
-              <p className="help-text">页面首次打开时按需读取数据。标签页切到后台后，项目资料和任务记录暂停定时刷新，回到前台后继续更新。任务详情仍会接收实时输出。</p>
+              <p className="help-text">前台合并刷新执行活动、待确认经验数和排期摘要。项目资料与偏好在首开、回到前台和定期刷新时读取，保存后更新相关数据。单个模块刷新失败时，该模块显示错误，已加载的内容仍可查看。切到后台后暂停定时刷新，任务详情仍接收实时输出。</p>
               <div className="help-table-wrap">
                 <table className="help-table">
                   <thead><tr><th scope="col">偏好</th><th scope="col">作用</th></tr></thead>

@@ -49,6 +49,6 @@
 
 @media (max-width: 760px) {
   .topbar { display: contents; }
-  .topbar .crumbs, .topbar .plan-brief { display: none; }
+  .topbar .crumbs, .topbar .plan-brief, .topbar .plan-brief-fallback { display: none; }
   .topbar-actions { position: fixed; z-index: 21; top: 8px; right: 12px; }
 }

@@ -1,4 +1,4 @@
-import type { Iteration, PlanItem } from '../../shared/contracts.ts'
+import type { Iteration } from '../../shared/contracts.ts'
 import { isPlanOverdue } from '../../shared/plans.ts'
 import type { PlanSchedule } from '../../shared/plans.ts'
 
@@ -24,7 +24,7 @@ function fifthWorkday(today: string) {
   return date
 }
 
-export function planBriefing(items: PlanItem[], today: string, iterations: readonly Pick<Iteration, 'schedule' | 'archivedAt'>[] = [],
+export function planBriefing(items: readonly Pick<PlanSchedule, 'endDate' | 'status'>[], today: string, iterations: readonly Pick<Iteration, 'schedule' | 'archivedAt'>[] = [],
   tasks: readonly Pick<PlanSchedule, 'endDate' | 'status'>[] = []): PlanBriefing {
   const tomorrow = addDays(today, 1)
   const monday = addDays(today, -((utcDate(today).getUTCDay() + 6) % 7))
