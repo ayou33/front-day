@@ -3,12 +3,15 @@ import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, CircleCheck, 
 import { canArchiveTask, canEditTask, executionStatusLabels, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { Catalog, ContextDifference, Conversation, Run, RunRecord } from '../../shared/contracts.ts'
+import { taskPlanDates } from '../../shared/plans.ts'
+import type { PlanDates } from '../../shared/plans.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
-import { read, request, runAction } from '../api.ts'
+import { read, request, runAction, updateTaskSchedule } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
 import { approvalLabels, engineCapabilities } from '../../shared/engines.ts'
 import { ApprovalOptions, Check, dateTime, Dialog, EditForm, Empty, ErrorLine, Field, formatDuration, message, Status } from '../components/ui.tsx'
 import { CopyButton } from '../components/CopyButton.tsx'
+import { ScheduleDates } from '../components/ScheduleDates.tsx'
 import { InteractionCard } from './InteractionCard.tsx'
 import { FileChanges } from './FileChanges.tsx'
 import { branchPath, ExecutionRecords } from './Conversation.tsx'
@@ -26,6 +29,7 @@ import { DeliverySummary, RunReview } from './RunReview.tsx'
 import type { ReviewEvidence, ReviewItem, TaskDelivery } from '../../shared/task-review.ts'
 import { RunRecovery } from './RunRecovery.tsx'
 import { RunMoreActions } from './RunMoreActions.tsx'
+import { TaskScheduleDialog } from './TaskScheduleDialog.tsx'
 import { LaunchCheck, LaunchSettingsLinks } from '../tasks/LaunchCheck.tsx'
 import { ToolLogs } from './ToolLogs.tsx'
 import { Transcript } from './Transcript.tsx'
@@ -73,11 +77,12 @@ function SessionWaitControl({ deadlineAt, disabled, reset }: { deadlineAt: numbe
   </button>
 }
 
-export function RunView({ id, back, followOutput, setArchived, onContinue, onEdit, optimizer, catalog, focusTurn, executionFocus, focusOverview, focusInteraction, focusReview, reviewItemId, evidence, focusRecovery }: {
+export function RunView({ id, back, followOutput, setArchived, onContinue, onEdit, onScheduleSaved, optimizer, catalog, focusTurn, executionFocus, focusOverview, focusInteraction, focusReview, reviewItemId, evidence, focusRecovery }: {
   id: string; back: (projectId?: string, iterationId?: string) => void; followOutput: boolean
   setArchived: (id: string, archived: boolean) => Promise<RunRecord>
   onContinue: (run: Run, reviewItem?: ReviewItem, handoffOnly?: boolean) => void
   onEdit: (run: Run) => void
+  onScheduleSaved: () => void
   optimizer?: PromptOptimizerSettings
   catalog: Catalog
   focusTurn?: string; executionFocus?: string; focusOverview?: boolean; focusInteraction?: string; focusReview?: boolean; focusRecovery?: boolean
@@ -105,6 +110,8 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const stageGate = useRef<HTMLElement>(null)
   const [difference, setDifference] = useState<ContextDifference>()
   const [conversation, setConversation] = useState<Conversation>()
+  const [scheduleEditor, setScheduleEditor] = useState<{ id: string; dates: PlanDates }>()
+  const [scheduleVersion, setScheduleVersion] = useState(0)
   const [delivery, setDelivery] = useState<TaskDelivery | null>()
   const [conversationLoaded, setConversationLoaded] = useState(false)
   const [wholeAttempt, setWholeAttempt] = useState('')
@@ -117,7 +124,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
       .then(result => { if (active) setConversation(result) }).catch(() => {})
       .finally(() => { if (active) setConversationLoaded(true) })
     return () => { active = false }
-  }, [id, unarchived, run?.status, run?.title, savedRevision, turnRevision, renaming])
+  }, [id, unarchived, run?.status, run?.title, savedRevision, turnRevision, renaming, scheduleVersion])
   const deliveryRevision = run?.reviewItems?.length ? run.revision : undefined
   const showDelivery = !!run && (tab === 'overview' || !tab && terminalStatuses.has(run.status))
   useEffect(() => {
@@ -314,6 +321,20 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const title = run.continuation ? conversation?.title ?? run.title : run.title
   const titleId = run.continuation ? conversation?.id : id
   const canRename = !!titleId && !projectArchived && !iterationArchived
+  const taskSchedule = run.iteration ? undefined : run.continuation ? conversation?.taskSchedule
+    : run.dueDate ? taskPlanDates(run.taskPlan?.startDate, run.dueDate) : undefined
+
+  async function saveSchedule(sourceId: string, changes: Partial<PlanDates>) {
+    if (!changes.startDate && !changes.endDate) return
+    const updated = await updateTaskSchedule(sourceId, changes)
+    if (sourceId === id) accept(updated)
+    else {
+      setConversation(current => current?.id === sourceId && updated.dueDate
+        ? { ...current, taskSchedule: taskPlanDates(updated.taskPlan?.startDate, updated.dueDate) } : current)
+      setScheduleVersion(version => version + 1)
+    }
+    onScheduleSaved()
+  }
 
   async function saveTitle(value: string) {
     if (!canRename || actionInFlight.current) return
@@ -493,6 +514,12 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
               </div>}
             </>}>
             {activeTab === 'overview' && <section className="run-overview-page" aria-label="任务概览">
+              {taskSchedule && <ScheduleDates {...taskSchedule}>
+                {titleId && !projectArchived && <button type="button" className="button compact"
+                  onClick={() => setScheduleEditor({ id: titleId, dates: taskSchedule })}><Pencil size={14} aria-hidden="true" />编辑排期</button>}
+              </ScheduleDates>}
+              {scheduleEditor && !projectArchived && <TaskScheduleDialog dates={scheduleEditor.dates}
+                close={() => setScheduleEditor(undefined)} save={changes => saveSchedule(scheduleEditor.id, changes)} />}
               {delivery && <DeliverySummary delivery={delivery} runId={id} />}
               <RunReview run={run} focus={focusReview} reviewItemId={reviewItemId} followups={conversation?.reviewFollowups} editable={status === 'succeeded' && !projectArchived && !iterationArchived} onSaved={accept}
                 onInspect={inspectReview} onContinue={status === 'succeeded' && !projectArchived && !iterationArchived ? continueRun : undefined} />

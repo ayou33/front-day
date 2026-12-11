@@ -121,6 +121,8 @@
 }
 .new-task-options-panel > .button { white-space: nowrap; border: none; box-shadow: none; }
 .project-info { min-width: 0; }
+.schedule-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.project-info > .schedule-dates { margin-top: 8px; }
 .project-summary-actions { display: grid; justify-items: end; gap: 8px; min-width: 0; }
 .project-summary-actions > .action-row { justify-content: flex-end; }
 .project-info h2 { font-size: 19px; letter-spacing: -.02em; }

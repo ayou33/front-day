@@ -4,9 +4,9 @@ import { CalendarRange, ChevronLeft, ChevronRight, Download, Plus, Settings2 } f
 import type { Catalog, Iteration, PlanCalendarData, PlanItem, RunGroup } from '../../shared/contracts.ts'
 import { isPlanOverdue, localPlanDate, planDateError, planCompleteBlockedReason, planPostponementNoteMax, planStartBlockedReason, planStatuses, planStatusLabels, scheduledPlanStatus } from '../../shared/plans.ts'
 import type { PlanDates, PlanScheduleChange } from '../../shared/plans.ts'
-import { read, request, saveConfig } from '../api.ts'
+import { read, request, saveConfig, updateTaskSchedule } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
-import { DeliveryShortcuts } from './DeliveryShortcuts.tsx'
+import { PlanDateFields } from './PlanDateFields.tsx'
 import { PlanCalendar } from './PlanCalendar.tsx'
 import { PlanContextMenu } from './PlanContextMenu.tsx'
 import type { PlanAction, PlanMenuPoint } from './PlanContextMenu.tsx'
@@ -153,10 +153,9 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
 
   async function updatePlan(item: CalendarPlan, changes: PlanScheduleChange) {
     if (!Object.keys(changes).length) return
-    if (item.taskId || item.iterationId) {
-      const source = item.taskId ? 'tasks' : 'iterations'
-      await request('/plans/' + source + '/' + encodeURIComponent((item.taskId ?? item.iterationId)!), 'PATCH', changes)
-    } else await saveConfig('plan-items', { ...item, ...changes })
+    if (item.taskId) await updateTaskSchedule(item.taskId, changes)
+    else if (item.iterationId) await request('/plans/iterations/' + encodeURIComponent(item.iterationId), 'PATCH', changes)
+    else await saveConfig('plan-items', { ...item, ...changes })
     changed(!!item.iterationId)
   }
 
@@ -448,21 +447,14 @@ function PlanItemEditor({ item, defaultEnd, today, catalog, close, onSave, onDel
         </select></Field>}
         {kind === 'manual' ? <Field label="名称"><input value={draft.name} onChange={event => set('name', event.target.value)} required maxLength={150} disabled={busy} /></Field>
           : <PlanLinkPicker key={kind} catalog={catalog} kind={kind} disabled={busy} onSelect={setTarget} />}
-        <div className="form-columns">
-          <Field label="开始日期"><input type="date" value={draft.startDate} onChange={event => {
-            const startDate = event.target.value
+        <PlanDateFields startDate={draft.startDate} endDate={draft.endDate} disabled={busy}
+          onStartChange={startDate => {
             setDraft(previous => ({ ...previous, startDate, ...(autoEnd && startDate && { endDate: nextPlanDate(startDate) }),
               ...(!item.id && !statusTouched && startDate && { status: startDate === today ? 'in-progress' : 'planned' }) }))
-          }} required min={earliestDate} max={latestDate} disabled={busy} /></Field>
-          <Field label="结束日期"><input type="date" value={draft.endDate} onChange={event => {
+          }} onEndChange={endDate => {
             setAutoEnd(false)
-            set('endDate', event.target.value)
-          }} required min={draft.startDate || earliestDate} max={latestDate} disabled={busy} /></Field>
-        </div>
-        <DeliveryShortcuts value={draft.endDate} earliest={draft.startDate} disabled={busy} onSelect={date => {
-          setAutoEnd(false)
-          set('endDate', date)
-        }} />
+            set('endDate', endDate)
+          }} />
         <Field label="状态"><select value={draft.status} onChange={event => { setStatusTouched(true); set('status', event.target.value as PlanItem['status']) }} disabled={busy}>
           {planStatuses.map(status => <option key={status} value={status}>{planStatusLabels[status]}</option>)}
         </select></Field>

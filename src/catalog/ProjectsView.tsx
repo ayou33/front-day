@@ -9,6 +9,7 @@ import { request } from '../api.ts'
 import { attentionHash, pageHash, taskHistoryHash } from '../routes.ts'
 import { DeliveryShortcuts } from '../plans/DeliveryShortcuts.tsx'
 import { DirectoryPicker } from '../components/DirectoryPicker.tsx'
+import { ScheduleDates } from '../components/ScheduleDates.tsx'
 import { ContextScope } from '../tasks/ContextScope.tsx'
 import { blankAccount, httpOrigin, ResourceAccountEditor } from './ResourceAccountEditor.tsx'
 import { Check, CommandFields, Dialog, DisclosureSummary, Empty, ErrorLine, ExternalLink, Field, SectionHeading, dateTime, message } from '../components/ui.tsx'
@@ -281,6 +282,7 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
               <h2>{iteration.name}</h2><span className="chip">{archived ? '已归档' : projectArchived ? '项目已归档' : iteration.active ? '已激活' : '未激活'}</span>
               {iteration.schedule && <ScheduleDeadline schedule={iteration.schedule} today={today} />}
             </div><p>{project.name}</p>
+            {iteration.schedule && <ScheduleDates {...iteration.schedule} />}
             {iteration.description.trim() && <p className="iteration-description">{iteration.description}</p>}
           </div>
             <div className="project-summary-actions">

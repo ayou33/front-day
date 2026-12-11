@@ -1,4 +1,5 @@
-import type { ConfigKind, Entity, RunRecord } from '../shared/contracts.ts'
+import type { ConfigKind, Entity, Run, RunRecord } from '../shared/contracts.ts'
+import type { PlanScheduleChange } from '../shared/plans.ts'
 
 export async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -20,4 +21,8 @@ export function saveConfig<K extends ConfigKind>(kind: K, value: Entity<K>) {
 
 export function runAction(id: string, action: string, body: unknown = {}) {
   return request<RunRecord>(`/runs/${encodeURIComponent(id)}/${action}`, 'POST', body)
+}
+
+export function updateTaskSchedule(id: string, changes: PlanScheduleChange) {
+  return request<Run>(`/plans/tasks/${encodeURIComponent(id)}`, 'PATCH', changes)
 }

@@ -2,6 +2,7 @@ import { isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import { engineCapabilities } from '../../shared/engines.ts'
 import type { Conversation, ConversationBranch, ConversationTurn, Run, StageSnapshot } from '../../shared/contracts.ts'
 import { continuationSession, splitHandoff } from '../../shared/continuations.ts'
+import { taskPlanDates } from '../../shared/plans.ts'
 import { sameSessionEngine } from './continuation-context.ts'
 import { object, string } from '../rpc.ts'
 import type { Store } from '../storage/index.ts'
@@ -121,7 +122,11 @@ export function conversation(store: Store, id: string, compact = false): Convers
     inserted.add(run.id)
   }
   for (const run of [...runs.values()].reverse()) append(run)
-  return { id: group.source.id, title: group.source.title, activeBranchId: branchIds.get(id) ?? group.source.id, branches: [...branches.values()] }
+  const source = runs.get(group.source.id)
+  const taskSchedule = source && !source.iteration && source.dueDate
+    ? taskPlanDates(source.taskPlan?.startDate, source.dueDate) : undefined
+  return { id: group.source.id, title: group.source.title, activeBranchId: branchIds.get(id) ?? group.source.id,
+    branches: [...branches.values()], taskSchedule }
 }
 
 export function forkSource(store: Store, parent: Run, directory: string, stage: StageSnapshot, seq: number | undefined) {

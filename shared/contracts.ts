@@ -190,6 +190,7 @@ export type ConversationBranch = {
 }
 export type Conversation = {
   id: string; title: string; activeBranchId: string; branches: ConversationBranch[]
+  taskSchedule?: import('./plans.ts').PlanDates
   reviewFollowups?: Record<string, string>
 }
 
