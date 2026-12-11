@@ -37,6 +37,26 @@
 .iteration-menu-group .project-choice > svg { flex: none; }
 .iteration-menu-group .chip { margin-left: auto; flex: none; white-space: nowrap; }
 
+.project-overview-list { margin: 0; padding: 0 16px; list-style: none; }
+.project-overview-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 150px) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 0;
+}
+.project-overview-row + .project-overview-row { border-top: 1px solid var(--line); }
+.project-overview-name { display: flex; align-items: flex-start; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.project-overview-name > svg { flex: none; margin-top: 2px; color: var(--muted); }
+.project-overview-project { font-weight: 650; color: var(--ink); }
+.project-overview-create { padding: 0; border: 0; background: transparent; color: var(--brand-ink); font: inherit; text-decoration: underline; }
+.project-overview-deadline time { color: var(--ink-3); white-space: nowrap; }
+@media (max-width: 620px) {
+  .project-overview-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  .project-overview-deadline { grid-area: 2 / 1; padding-left: 28px; }
+  .project-overview-row > .button { grid-area: 1 / 2 / span 2; }
+}
+
 .project-summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 14px; padding: 20px; }
 .project-info { min-width: 0; }
 .project-summary-actions { display: grid; justify-items: end; gap: 8px; min-width: 0; }

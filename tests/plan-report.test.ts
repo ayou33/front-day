@@ -40,6 +40,7 @@ test('月历写回任务和迭代的计划属性，延期说明和混合排序�
   const historyEntry = (id: string) => store.runPage({ archived: false, limit: 10 }).records.find(group => group.source.id === id)
   assert.equal(historyEntry(task.id)?.planStatus, 'planned')
   assert.equal(historyEntry(iterationTask.id)?.planStatus, 'planned')
+  assert.deepEqual(store.scheduledTaskBrief(), [{ projectId: project.id, endDate: tomorrow, status: 'planned' }])
   const deps = { store: () => store, workflow: () => workflow } as ApiDeps
   const request = async (path: string, method: string, value: object) => {
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(value))]), {
@@ -68,6 +69,7 @@ test('月历写回任务和迭代的计划属性，延期说明和混合排序�
   assert.equal(updated.taskPlan?.postponementNote, '完成前补充验证')
   const scheduled = store.scheduledTasks({ startDate: today, endDate: today })[0]
   assert.equal(scheduledPlanStatus(scheduled), 'done')
+  assert.deepEqual(store.scheduledTaskBrief(), [])
   assert.equal(scheduled.complete, false)
   assert.equal(historyEntry(task.id)?.planStatus, 'done')
   assert.equal(historyEntry(task.id)?.runs[0].status, 'saved')

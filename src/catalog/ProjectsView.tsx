@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronDown, ChevronUp, Folder, FolderOpen, KeyRound, Link2, Milestone, Pencil, Plus, Terminal } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronDown, ChevronUp, Folder, FolderOpen, Inbox, KeyRound, Link2, Milestone, Pencil, Plus, Terminal } from 'lucide-react'
 import { elementTypeGroups, elementTypeHints, projectFields, taskElements, taskTypeLabel } from '../../shared/context.ts'
 import type { Account, Iteration, IterationAction, Project, ProjectAction, Resource, RunGroup } from '../../shared/contracts.ts'
 import { localPlanDate, planPostponementNoteMax, planStatuses, planStatusLabels } from '../../shared/plans.ts'
-import type { PlanStatus } from '../../shared/plans.ts'
+import type { PlanStatus, ScheduledTaskBrief } from '../../shared/plans.ts'
+import type { TaskAttention } from '../../shared/task-review.ts'
 import { request } from '../api.ts'
-import { attentionHash, taskHistoryHash } from '../routes.ts'
+import { attentionHash, pageHash, taskHistoryHash } from '../routes.ts'
 import { DeliveryShortcuts } from '../plans/DeliveryShortcuts.tsx'
 import { DirectoryPicker } from '../components/DirectoryPicker.tsx'
 import { ContextScope } from '../tasks/ContextScope.tsx'
@@ -16,13 +17,15 @@ import { Editor, ItemActions, blankProject, commandOrNull, filePickerStart, proj
 import type { Props } from './common.tsx'
 import { WorkspaceSharingButton } from './WorkspaceSharing.tsx'
 import { AgentGuidePanel } from './AgentGuidePanel.tsx'
+import { projectOverview } from './project-overview.ts'
 
 const resourceKinds = { url: 'URL', file: '本地路径', text: '文本' }
 const builtInCategories = new Set(elementTypeGroups.flatMap(group => group.types))
 const combinedCategories = new Set(['模板（参考）', '模板(参考)'])
 
-export function ProjectsView({ catalog, refresh, projectId, iterationId, focusElements, select, startTask, runs, openRun }: Props & {
-  projectId: string; iterationId: string; focusElements: boolean; select: (id: string, iterationId?: string) => void
+export function ProjectsView({ catalog, refresh, projectId, projectLanding, iterationId, taskPlanBrief, attention, focusElements, select, startTask, runs, openRun }: Props & {
+  projectId: string; projectLanding: boolean; iterationId: string; taskPlanBrief: ScheduledTaskBrief[]; attention?: TaskAttention[]
+  focusElements: boolean; select: (id: string, iterationId?: string) => void
   startTask: (project: Project, iteration?: Iteration, firstReadOnly?: boolean) => void; runs: RunGroup[]; openRun: (id: string) => void
 }) {
   const [projectEdit, setProjectEdit] = useState<Project | null>(null)
@@ -113,6 +116,9 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
     setNewProjectAutoMcp(false)
     setProjectEdit(blankProject)
   }
+  function createIteration(projectId: string) {
+    setIterationEdit({ id: '', projectId, name: '', description: '' })
+  }
   const firstTask = !iteration && runs.length === 0
   const taskActions = project && !frozen && <>
     <button type="button" className={`button compact${firstTask ? ' primary' : ''}`} onClick={() => startTask(project, iteration, true)}>
@@ -123,8 +129,8 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
     </button>
   </>
   return <>
-    <SectionHeading title={iteration ? '迭代' : project ? '项目' : '项目与迭代'} description={iteration ? undefined : '集中维护项目背景、要素和迭代。'}>
-      <button type="button" className={`button${!catalog.projects.length ? ' primary' : ''}`} onClick={registerProject}><Plus size={17} />登记项目</button>
+    <SectionHeading title={iteration ? '迭代' : project && !projectLanding ? '项目' : '项目与迭代'} description={iteration ? undefined : '集中维护项目背景、要素和迭代。'}>
+      <button type="button" className={`button${!openProjects.length ? ' primary' : ''}`} onClick={registerProject}><Plus size={17} />登记项目</button>
     </SectionHeading>
     {!catalog.projects.length ? <section className="panel project-welcome"><Empty icon={Folder} title="从一个本地项目开始" action={<button className="button" onClick={registerProject}><Plus size={16} />登记第一个项目</button>}>登记目录后，可以先用 Codex 运行一个只读任务。项目背景、迭代和要素都可以稍后补充。</Empty></section> :
       <div className="projects-layout">
@@ -151,7 +157,28 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
             </div>) : <p className="iteration-menu-empty caption">暂无开放的迭代</p>}
           </section>
         </div>
-        {!project ? <section className="panel project-welcome"><Empty icon={Folder} title="选择一个项目">选择项目后，查看它的工作目录、背景资料和任务。</Empty></section>
+        {!project ? projectLanding && openProjects.length ? <section className="panel project-overview" aria-labelledby="project-overview-title">
+          <div className="panel-header"><h2 id="project-overview-title">项目总览</h2></div>
+          <ul className="project-overview-list">{projectOverview(openProjects, catalog.iterations, taskPlanBrief, attention).map(({ project, iteration, deadline, pending }) =>
+            <li key={project.id} className="project-overview-row">
+              <div className="project-overview-name">
+                <Folder size={18} aria-hidden="true" />
+                <div><a className="project-overview-project" href={pageHash('projects', project.id)}>{project.name}</a>
+                  <div className="caption">{iteration ? <>当前迭代 <a href={pageHash('projects', project.id, iteration.id)}>{iteration.name}</a></> :
+                    <>暂无激活迭代 <button className="project-overview-create" type="button" onClick={() => createIteration(project.id)}>新建迭代</button></>}</div>
+                </div>
+              </div>
+              <div className="project-overview-deadline caption">{deadline ? <>最近截止 <time dateTime={deadline}>{deadline}</time></> : '暂无排期'}</div>
+              <a className="button compact" href={attentionHash({ projectId: project.id })}
+                aria-label={`${project.name}待我处理${pending ? `，${pending} 项` : ''}`}>
+                <Inbox size={15} aria-hidden="true" />待我处理{pending > 0 && <span className="chip">{pending}</span>}
+              </a>
+            </li>)}</ul>
+        </section> : <section className="panel project-welcome"><Empty icon={Folder} title={projectLanding ? '暂无未归档项目' : '找不到此项目'}
+          action={projectLanding ? <button type="button" className="button primary" onClick={registerProject}><Plus size={16} />登记项目</button>
+            : <a className="button" href={pageHash('projects')}>返回项目与迭代</a>}>
+          {projectLanding ? '登记新的工作目录，或从左侧打开已归档的项目。' : '可以从左侧打开现有项目。'}
+        </Empty></section>
           : iterationId && !iteration ? <section className="panel"><Empty icon={Milestone} title="找不到此迭代"
             action={<button type="button" className="button" onClick={() => select(project.id)}>返回项目</button>} /></section>
           : <div className="stack">
@@ -236,7 +263,7 @@ export function ProjectsView({ catalog, refresh, projectId, iterationId, focusEl
           {iteration && <ContextScope project={project} iteration={iteration} resources={taskElements(catalog.resources, project.id, iteration.id)}
             stages={[{ name: '迭代任务', api: false, allResources: true, resourceIds: [] }]} task={{}} />}
           {!iteration && <section className="panel"><div className="panel-header"><h2>项目迭代</h2>
-            {!projectArchived && <button className="button" onClick={() => setIterationEdit({ id: '', projectId: project.id, name: '', description: '' })}><Plus size={16} />新建迭代</button>}</div>
+            {!projectArchived && <button className="button" onClick={() => createIteration(project.id)}><Plus size={16} />新建迭代</button>}</div>
             {openIterations.length ? openIterations.map(iterationRow) : <div className="panel-note">还没有开放的迭代。</div>}
             {!!archivedIterations.length && <div className="scope-body"><details className="resource-detail">
               <DisclosureSummary>已归档迭代 · {archivedIterations.length}</DisclosureSummary>{archivedIterations.map(iterationRow)}

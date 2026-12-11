@@ -10,6 +10,7 @@ import { useTaskAttention } from './tasks/TaskAttentionList.tsx'
 import { useRecentRuns } from './tasks/useRecentRuns.ts'
 import { useWorkspaceData } from './useWorkspaceData.ts'
 import { PageBoundary } from './components/PageBoundary.tsx'
+import { landingProjectId } from './catalog/project-overview.ts'
 import { ErrorLine, message } from './components/ui.tsx'
 import { attentionHash, pageHash, pages, readRoute, taskHistoryHash } from './routes.ts'
 import type { Page } from './routes.ts'
@@ -31,10 +32,11 @@ const ContinueTaskDialog = lazy(() => import('./tasks/TaskDialog.tsx').then(modu
 export function App() {
   const [route, setRoute] = useState(() => readRoute(window.location.hash))
   const { historyScope } = route
-  const { catalog, preferences, running, pendingExperiences, service, serviceError, briefing,
+  const { catalog, preferences, running, pendingExperiences, service, serviceError, briefing, taskPlanBrief,
     refresh, refreshPlans, acceptPreferences, markRunning } = useWorkspaceData()
   const attention = useTaskAttention(preferences.dataDirectory, service === 'ready')
-  const runs = useRecentRuns(route.page === 'projects' ? route.id : '', route.iterationId, preferences.recentTaskLimit, preferences.dataDirectory)
+  const projectId = route.page === 'projects' ? landingProjectId(catalog.projects, route.id) : ''
+  const runs = useRecentRuns(projectId, route.iterationId, preferences.recentTaskLimit, preferences.dataDirectory)
   const [error, setError] = useState('')
   const [runVersion, setRunVersion] = useState(0)
   const [taskTarget, setTaskTarget] = useState<{ projectId: string; iterationId?: string; workspaceDirectory?: string; chooseProjectScope?: boolean
@@ -52,7 +54,7 @@ export function App() {
   }, [])
   const go = (page: Page, id?: string, iterationId?: string) => { window.location.hash = pageHash(page, id, iterationId) }
   const openRun = (id: string) => go('runs', id)
-  const project = catalog.projects.find(project => project.id === route.id && route.page === 'projects')
+  const project = catalog.projects.find(project => project.id === projectId)
   const iteration = catalog.iterations.find(item => item.id === route.iterationId && item.projectId === project?.id)
   const taskProject = catalog.projects.find(project => project.id === taskTarget?.projectId)
   const taskIteration = catalog.iterations.find(item => item.id === taskTarget?.iterationId && item.projectId === taskProject?.id)
@@ -132,7 +134,8 @@ export function App() {
       <main className={`main-content${route.page === 'runs' && route.id ? ' run-main' : ''}${route.page === 'preferences' ? ' preferences-main' : ''}`}>
         <ErrorLine text={error || serviceError} />
         {service === 'loading' ? <div className="loading" role="status">正在连接工作台…</div> : <PageBoundary key={route.page} label={pages[route.page].label}>
-          {route.page === 'projects' && <ProjectsView catalog={catalog} refresh={refresh} projectId={route.id} iterationId={route.iterationId} focusElements={route.focusElements} select={(id, iterationId) => go('projects', id, iterationId)}
+          {route.page === 'projects' && <ProjectsView catalog={catalog} refresh={refresh} projectId={projectId} projectLanding={!route.id} iterationId={route.iterationId}
+            taskPlanBrief={taskPlanBrief} attention={attention.items} focusElements={route.focusElements} select={(id, iterationId) => go('projects', id, iterationId)}
             startTask={(project, iteration, firstReadOnly) => void newTask(project, iteration, firstReadOnly)} runs={runs} openRun={openRun} />}
           {route.page === 'plans' && <PlansView key={preferences.dataDirectory} catalog={catalog} openRun={openRun}
             onChange={() => void Promise.allSettled([refreshPlans(), refresh()])} />}

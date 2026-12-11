@@ -469,7 +469,7 @@ export class Store {
       const delivery = !override && status === 'succeeded' ? this.taskDelivery(String(row.run_id)) : undefined
       const counts = delivery && deliveryCounts(delivery)
       const planStatus = override ?? scheduledPlanStatus({ status, complete: !!counts && !counts.remaining && !counts.blockedStages })
-      return planStatus === 'done' ? [] : [{ endDate: String(row.due_date), status: planStatus }]
+      return planStatus === 'done' ? [] : [{ projectId: String(row.project_id), endDate: String(row.due_date), status: planStatus }]
     })
   }
 
