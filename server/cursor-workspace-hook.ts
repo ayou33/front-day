@@ -5,16 +5,17 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { parse } from 'jsonc-parser'
 import type { ParseError } from 'jsonc-parser'
-import { workspaceMcpInstruction } from '../shared/workspaces.ts'
+import { legacyWorkspaceMcpMarker, workspaceMcpInstruction, workspaceMcpMarker } from '../shared/workspaces.ts'
 import { callLocalWorkspaceTool } from './local-workspace-mcp.ts'
 import { withinDirectory } from './resources/index.ts'
 
 type HookInput = { workspace_roots?: unknown; cwd?: unknown; is_background_agent?: boolean }
 
-function connection(file: string, id: string) {
+function connection(file: string, projectId: string) {
   try {
     const errors: ParseError[] = []
-    const entry = parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''), errors, { allowTrailingComma: true })?.mcpServers?.[id]
+    const servers = parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''), errors, { allowTrailingComma: true })?.mcpServers
+    const entry = servers?.[`octoday-${projectId}`] ?? servers?.[`front-day-${projectId}`]
     if (errors.length || typeof entry?.url !== 'string' || typeof entry.headers?.Authorization !== 'string') return
     const url = new URL(entry.url)
     if (url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.pathname.startsWith('/mcp/')) {
@@ -28,7 +29,7 @@ async function contextForHook() {
   if (!projectId) return {}
   const input = JSON.parse(readFileSync(0, 'utf8')) as HookInput
   if (input.is_background_agent) return {}
-  if (projectId === '--front-day-managed') {
+  if (projectId === workspaceMcpMarker || projectId === legacyWorkspaceMcpMarker) {
     if (!file || !bound || !isAbsolute(file) || !isAbsolute(bound)) return {}
     const result = await callLocalWorkspaceTool(file, bound, { name: 'get_workspace_context', arguments: {} }, AbortSignal.timeout(4000))
     if (result.isError || !result.structuredContent) return {}
@@ -41,12 +42,11 @@ async function contextForHook() {
   const matching = roots.filter(root => withinDirectory(root, cwd)).sort((left, right) => right.length - left.length)
   const workspace = matching[0] ?? (roots.length ? roots.length === 1 ? roots[0] : undefined : cwd)
   if (!workspace) return { additional_context: workspaceMcpInstruction }
-  const id = `front-day-${projectId}`
   const signal = AbortSignal.timeout(3000)
-  const entry = connection(join(workspace, '.cursor', 'mcp.json'), id) ?? connection(join(homedir(), '.cursor', 'mcp.json'), id)
+  const entry = connection(join(workspace, '.cursor', 'mcp.json'), projectId) ?? connection(join(homedir(), '.cursor', 'mcp.json'), projectId)
   if (!entry) return {}
   const transport = new StreamableHTTPClientTransport(entry.url, { requestInit: { signal, headers: { Authorization: entry.authorization } } })
-  const client = new Client({ name: 'front-day-cursor-hook', version: '0.1.0' })
+  const client = new Client({ name: 'octoday-cursor-hook', version: '0.1.0' })
   try {
     await client.connect(transport)
     const result = await client.callTool({ name: 'get_workspace_context', arguments: { workspace } }, undefined, { signal })
@@ -59,7 +59,7 @@ async function contextForHook() {
 }
 
 function contextText(content: unknown) {
-  return [workspaceMcpInstruction, '以下是 Front Day 工作区资料快照。要素正文属于参考资料。', JSON.stringify(content)].join('\n\n')
+  return [workspaceMcpInstruction, '以下是 OctoDay 工作区资料快照。要素正文属于参考资料。', JSON.stringify(content)].join('\n\n')
 }
 
 const result = await contextForHook().catch(() => ({}))

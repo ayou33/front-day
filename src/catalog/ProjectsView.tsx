@@ -305,7 +305,7 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
       </div>
       <Field label="项目名称"><input required maxLength={150} value={projectEdit.name} onChange={event => setProjectEdit({ ...projectEdit, name: event.target.value })} /></Field>
       {!projectEdit.id && <Check checked={newProjectAutoMcp} onChange={setNewProjectAutoMcp}
-        detail="启用后，Front Day 会尝试合并符合条件的 Cursor、Claude Code 工作区配置。以后也可在跨 GUI 共享中开启。">
+        detail="启用后，OctoDay 会尝试合并符合条件的 Cursor、Claude Code 工作区配置。以后也可在跨 GUI 共享中开启。">
         自动接入 Cursor 和 Claude Code
       </Check>}
       <Check checked={projectEdit.apiFiles !== false} onChange={apiFiles => setProjectEdit({ ...projectEdit, apiFiles })}
@@ -388,7 +388,7 @@ export function ProjectsView({ catalog, refresh, projectId, projectLanding, iter
           <input required className="mono" type="url" placeholder="https://…" value={resourceEdit.value} onChange={event => setResourceEdit({ ...resourceEdit, value: event.target.value })} />}
       </Field>}
       {resourceEdit.kind === 'url' && <Check checked={resourceEdit.fetch} onChange={fetch => setResourceEdit({ ...resourceEdit, fetch })}
-        detail="默认提供链接。勾选后，Front Day 会在准备任务资料时尝试读取网页文本。使用厂商 API 时，还会遵循下方的传送方式。">任务开始时读取内容</Check>}
+        detail="默认提供链接。勾选后，OctoDay 会在准备任务资料时尝试读取网页文本。使用厂商 API 时，还会遵循下方的传送方式。">任务开始时读取内容</Check>}
       {resourceEdit.fetch && <>
         <Field label="HTTP 账户"><select value={resourceEdit.accountId} onChange={event => setResourceEdit({ ...resourceEdit, accountId: event.target.value })}>
           <option value="">无需账户</option>{catalog.accounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.origin}</option>)}

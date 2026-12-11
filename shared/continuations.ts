@@ -48,7 +48,7 @@ function handoffField(value: unknown) {
 
 export function splitHandoff(text: string): { text: string; handoff?: Handoff } {
   let handoff: Handoff | undefined
-  const body = text.replace(/<front-day-handoff>\s*([\s\S]*?)\s*<\/front-day-handoff>/gi, (block, json: string) => {
+  const body = text.replace(/<(octoday-handoff|front-day-handoff)>\s*([\s\S]*?)\s*<\/\1>/gi, (block, _tag: string, json: string) => {
     try {
       const payload = json.trim().replace(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i, '$1')
       const parsed = JSON.parse(payload) as Record<string, unknown>

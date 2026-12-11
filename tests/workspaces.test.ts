@@ -19,12 +19,12 @@ import { harness, root, serve, waitForRun } from './support.ts'
 type Connection = { config: { mcpServers: Record<string, { url: string; headers: Record<string, string> }> } }
 const exec = promisify(execFile)
 
-test('工作区通过 MCP 共享最新要素，Front Day 使用同一个 worktree 和迭代', async t => {
+test('工作区通过 MCP 共享最新要素，OctoDay 使用同一个 worktree 和迭代', async t => {
   const h = await harness()
   const worktree = join(h.dir, '报名 worktree')
   const git = (...args: string[]) => exec('git', args, { cwd: h.project, windowsHide: true })
   await git('init', '-b', 'main')
-  await git('-c', 'user.name=Front Day Test', '-c', 'user.email=fixture@example.com', 'commit', '--allow-empty', '-m', 'fixture workspace')
+  await git('-c', 'user.name=OctoDay Test', '-c', 'user.email=fixture@example.com', 'commit', '--allow-empty', '-m', 'fixture workspace')
   await git('worktree', 'add', '-b', 'registration', worktree)
   const selected = await realpath(worktree)
   const primary = await realpath(h.project)
@@ -196,7 +196,7 @@ test('登记项目和新增 worktree 自动配置 MCP，保留现有配置并通
   const h = await harness()
   const git = (...args: string[]) => exec('git', args, { cwd: h.project, windowsHide: true })
   await git('init', '-b', 'main')
-  await git('-c', 'user.name=Front Day Test', '-c', 'user.email=fixture@example.com', 'commit', '--allow-empty', '-m', 'workspace')
+  await git('-c', 'user.name=OctoDay Test', '-c', 'user.email=fixture@example.com', 'commit', '--allow-empty', '-m', 'workspace')
   const cursor = join(h.project, '.cursor')
   await mkdir(cursor)
   const cursorFile = join(cursor, 'mcp.json')
@@ -225,7 +225,7 @@ test('登记项目和新增 worktree 自动配置 MCP，保留现有配置并通
     name: '报名接口', kind: 'text', category: '接口', value: '版本一', prompt: '', fetch: false, accountId: '' })
 
   const connect = async (config: string, directory: string) => {
-    const entry = parse(await readFile(config, 'utf8')).mcpServers['front-day']
+    const entry = parse(await readFile(config, 'utf8')).mcpServers.octoday
     assert.equal(entry.type, 'stdio')
     const client = new Client({ name: 'workspace-test', version: '1.0.0' })
     await client.connect(new StdioClientTransport({ command: entry.command, args: entry.args, cwd: directory, stderr: 'ignore' }))

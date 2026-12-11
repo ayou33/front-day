@@ -76,7 +76,7 @@ test('资源凭据按来源使用，阶段按目录排队，重启后可从失�
   const env = { FRONT_DAY_TEST_TOKEN: secret }
   let app = await serve(h.dir, env)
   t.after(async () => { await app.stop(); await h.cleanup() })
-  await assert.rejects(() => serve(h.dir, env), /已有 Front Day 服务使用此数据目录/)
+  await assert.rejects(() => serve(h.dir, env), /已有 OctoDay 服务使用此数据目录/)
   const { api } = app
   const engine = await api<Engine>('/config/engines', 'POST', { name: 'fixture', provider: 'cursor', executable: h.wrappers.cursor, model: '', mode: 'agent' })
   const project = await api<Project>('/config/projects', 'POST', { name: '本地项目', directory: h.project, description: '', testCommand: {

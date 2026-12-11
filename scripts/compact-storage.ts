@@ -1,13 +1,12 @@
 import { statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadPreferences } from '../server/preferences.ts'
+import { loadPreferences, workbenchPaths } from '../server/preferences.ts'
 import { Store } from '../server/storage/index.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const defaultDirectory = resolve(process.env.FRONT_DAY_DATA_DIR || resolve(root, '.front-day'))
-const preferencesFile = resolve(process.env.FRONT_DAY_PREFERENCES_FILE || resolve(root, '.front-day.preferences.json'))
-const { dataDirectory } = loadPreferences(preferencesFile, defaultDirectory)
+const { defaultDataDirectory, preferencesFile } = workbenchPaths(root)
+const { dataDirectory } = loadPreferences(preferencesFile, defaultDataDirectory)
 const filename = resolve(dataDirectory, 'workbench.sqlite')
 
 function diskSize() {

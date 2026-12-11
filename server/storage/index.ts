@@ -48,7 +48,7 @@ function lockDatabase(file: string) {
   try { lock.exec('BEGIN EXCLUSIVE'); return lock }
   catch (error) {
     lock.close()
-    if (error instanceof Error && /database is locked/i.test(error.message)) throw new HttpError(409, '已有 Front Day 服务使用此数据目录')
+    if (error instanceof Error && /database is locked/i.test(error.message)) throw new HttpError(409, '已有 OctoDay 服务使用此数据目录')
     throw error
   }
 }
@@ -93,7 +93,7 @@ export class Store {
     let target: Store | undefined
     try {
       if (['', '.key', ...sidecars].some(suffix => lstatSync(filename + suffix, { throwIfNoEntry: false }))) {
-        throw new HttpError(409, '目标目录已有 Front Day 数据，请选择其他目录')
+        throw new HttpError(409, '目标目录已有 OctoDay 数据，请选择其他目录')
       }
       const destination = openSync(filename, 'wx', 0o600)
       ownsDatabase = true

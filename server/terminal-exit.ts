@@ -41,7 +41,7 @@ export function terminalExitConfirmation(hasWork: () => boolean, exit: () => voi
 
   function cancel() {
     clear()
-    console.error('已取消退出，Front Day 继续运行。')
+    console.error('已取消退出，OctoDay 继续运行。')
   }
 
   function handle(key: TerminalExitKey) {

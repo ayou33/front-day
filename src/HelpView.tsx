@@ -51,9 +51,10 @@ export function HelpView() {
             <section className="help-subsection">
               <h3>运行工作台</h3>
               <ul className="help-list">
-                <li>本机需要 Node.js 24 或更高版本及 pnpm。首次使用时在 Front Day 仓库根目录运行 <code>pnpm install</code> 安装依赖。运行 <code>pnpm dev</code> 启动开发服务，或 <code>pnpm build</code> 后用 <code>pnpm start</code> 运行构建结果。</li>
+                <li>本机需要 Node.js 24 或更高版本及 pnpm。首次使用时在 OctoDay 仓库根目录运行 <code>pnpm install</code> 安装依赖。运行 <code>pnpm octoday dev</code> 启动开发服务，或 <code>pnpm build</code> 后用 <code>pnpm octoday start</code> 运行构建结果。</li>
                 <li>在交互式启动终端按 <kbd>Ctrl+C</kbd> 停止服务。若还有任务在执行、等待处理或排队，终端会提示确认。按 <kbd>Y</kbd> 中断任务并退出，按 <kbd>N</kbd> 或等待 10 秒可取消退出。没有待处理任务时会直接退出。</li>
-                <li>工作台默认运行在 <code>http://127.0.0.1:4317</code>，只接受本机访问；需要换端口时设置环境变量 <code>FRONT_DAY_PORT</code>。</li>
+                <li>工作台默认运行在 <code>http://127.0.0.1:4317</code>，只接受本机访问；需要换端口时设置环境变量 <code>OCTODAY_PORT</code>。</li>
+                <li>升级后会继续读取已有的本地数据库、偏好与 MCP 连接。新安装默认使用 <code>.octoday/</code> 和 <code>.octoday.preferences.json</code>。旧版启动脚本和 <code>FRONT_DAY_*</code> 环境变量仍可使用。</li>
                 <li>首个只读任务需要本机 Codex。用启动工作台的同一个系统账户和终端环境登录，便于工作台找到 CLI 和认证。日常任务也可使用其他本机引擎或厂商 API，见「引擎与 API」。</li>
               </ul>
             </section>
@@ -110,8 +111,8 @@ export function HelpView() {
               <ul className="help-list">
                 <li>「项目要素」和「迭代要素」的标题后显示各自的要素数量，默认收起。点「展开」可查看四列要素卡片，区域较窄时会自动减少列数。添加要素并保存后，或从任务上下文打开要素时，卡片会自动展开显示。</li>
                 <li>在对应层级点「添加要素」，选择文本、URL 或本地路径。项目内文件与文件夹使用相对路径，项目外资料使用本机绝对路径。</li>
-                <li>URL 要素默认提供链接。勾选「任务开始时读取内容」后，Front Day 会在准备任务资料时提取网页正文。长文档会提供节选和章节入口，Agent 可通过资料索引分段读取。需要登录的地址可绑定「资源账户」。使用厂商 API 时，还会遵循该要素的「厂商 API 传送方式」。</li>
-                <li>本机 Agent 可通过终端读取任务资料索引和详情链接。你也可以在运行 Front Day 的电脑上点击链接，在浏览器标签页里查看 JSON；如果链接预览提示「请从本机工作台地址访问」，请将完整地址粘贴到浏览器地址栏打开。</li>
+                <li>URL 要素默认提供链接。勾选「任务开始时读取内容」后，OctoDay 会在准备任务资料时提取网页正文。长文档会提供节选和章节入口，Agent 可通过资料索引分段读取。需要登录的地址可绑定「资源账户」。使用厂商 API 时，还会遵循该要素的「厂商 API 传送方式」。</li>
+                <li>本机 Agent 可通过终端读取任务资料索引和详情链接。你也可以在运行 OctoDay 的电脑上点击链接，在浏览器标签页里查看 JSON；如果链接预览提示「请从本机工作台地址访问」，请将完整地址粘贴到浏览器地址栏打开。</li>
                 <li>要素卡片最多预览两行内容。点击卡片可在编辑窗口查看完整内容，已归档的项目或迭代会打开只读详情。要素类型显示在卡片底部，可自定义。填写说明后，将鼠标悬停在名称右侧的书形图标上，或用键盘聚焦图标，即可预览说明。</li>
               </ul>
               <div className="help-table-wrap">
@@ -257,7 +258,7 @@ export function HelpView() {
                 <li>当前轮还在执行或等待审批、回复时，提交到下一轮的消息会在输入区上方显示「等待下一轮」。新一轮开始前可以逐条撤销。输入区为空时会恢复原文；已有草稿时，可从「已撤销」记录恢复，两份草稿都会保留。</li>
                 <li>提交到下一轮后，任务详情会切到「执行过程」。开启减少动态效果时，执行彩带会静止显示。</li>
                 <li>「任务执行」栏显示当前状态、引擎和耗时，也会提示错误、验收失败或受阻原因。悬停长提示可查看全文。</li>
-                <li>执行面板标题旁显示会话 ID 的后 8 位。点击可复制完整 ID，切换阶段或尝试会显示对应的 ID。厂商 API 的会话 ID 由 Front Day 生成。</li>
+                <li>执行面板标题旁显示会话 ID 的后 8 位。点击可复制完整 ID，切换阶段或尝试会显示对应的 ID。厂商 API 的会话 ID 由 OctoDay 生成。</li>
                 <li>Cursor 在任务阶段只返回 <code>resource_exhausted</code> 等可重试的执行错误时，阶段和任务会标为「失败」，「任务执行」栏显示原始错误。服务启动时也会修正末阶段已有同类错误的历史任务。</li>
                 <li>使用模板的任务在左侧显示阶段列表，点击可以切换查看每个阶段的过程、结果和文件变更。</li>
                 <li>「工具与日志」会合并同一工具的流式输出、连续思考摘要与最新计划快照，展示命令、变更文件、思考内容和命令输出，并支持按分类或关键词筛选以及批量展开/收起；「测试结果」显示退出码、日志和 Agent 解读；「原始事件」保留引擎返回的未加工事件，默认合并连续流式分片并支持按分类、关键词筛选和逐条查看原始载荷，排查问题时可以使用。</li>
@@ -270,9 +271,9 @@ export function HelpView() {
                 <li>执行已结束的异常事项可点「标为已处理」，适用于已经通过后续对话或其他途径解决的情况。测试、文件核对和人工验收按具体事项处理，原执行和验收记录仍可查看。可在提示中点「撤销」，也可切到「已处理」点「恢复待办」。新的失败、中断或需要核对的验收会重新进入待办。</li>
                 <li>任务仍在等待审批、回复或放行，但已无需继续时，可在待办行点「结束本次执行」并确认。停止后保留已记录的输出，工作目录在进程收尾后释放。</li>
                 <li>自动授权只处理工具权限请求。Agent 提问、方案确认和阶段放行仍需人工处理。</li>
-                <li>任务等待授权、回复或放行，以及失败、中断或结束时，会出现在顶部铃铛的「任务通知」。Front Day 标签页在前台时显示站内提醒。切到其他窗口或关闭所有标签页时，只要服务仍在已登录的 Windows、macOS 或 Linux 桌面会话中运行，就会尝试发送系统通知。待处理请求解决后会从通知列表移除。</li>
+                <li>任务等待授权、回复或放行，以及失败、中断或结束时，会出现在顶部铃铛的「任务通知」。OctoDay 标签页在前台时显示站内提醒。切到其他窗口或关闭所有标签页时，只要服务仍在已登录的 Windows、macOS 或 Linux 桌面会话中运行，就会尝试发送系统通知。待处理请求解决后会从通知列表移除。</li>
                 <li>顶部铃铛右上角的数字是待处理和未读通知的合计，超过 99 条时显示 99+。点击铃铛可查看所有待处理通知和最近 50 条历史通知。点击弹窗外或按 Escape 可关闭通知列表。</li>
-                <li>Windows 通知可点击打开任务。macOS 使用系统通知中心，服务能找到 <code>terminal-notifier</code> 时可点击打开任务。Linux 需要 <code>notify-send</code> 和正在运行的桌面通知服务，支持通知操作的桌面会显示「打开任务」。系统通知受桌面通知设置影响，也可在 Front Day 的铃铛中回看。</li>
+                <li>Windows 通知可点击打开任务。macOS 使用系统通知中心，服务能找到 <code>terminal-notifier</code> 时可点击打开任务。Linux 需要 <code>notify-send</code> 和正在运行的桌面通知服务，支持通知操作的桌面会显示「打开任务」。系统通知受桌面通知设置影响，也可在 OctoDay 的铃铛中回看。</li>
               </ul>
             </section>
             <section className="help-subsection">
@@ -284,7 +285,7 @@ export function HelpView() {
                     <li>「{promptContextLabels.included}」表示提示词带了这份资料的正文。「{promptContextLabels.excerpt}」表示提示词只带了节选。</li>
                     <li>「{promptContextLabels.reference}」表示提示词里给了打开资料的入口。「{promptContextLabels['on-demand']}」表示 Agent 可以在需要时从可用的资料索引或工具查阅。</li>
                     <li>「{promptContextLabels.inherited}」表示这次继续原会话，沿用原会话里的资料，无需重发。</li>
-                    <li>「{promptContextLabels.excluded}」表示资料被本阶段范围或发送权限排除。「{promptContextLabels.unavailable}」表示 Front Day 没有读到正文。</li>
+                    <li>「{promptContextLabels.excluded}」表示资料被本阶段范围或发送权限排除。「{promptContextLabels.unavailable}」表示 OctoDay 没有读到正文。</li>
                     <li>「{promptContextLabels.omitted}」表示系统没有自动把这份资料加进提示词。「{promptContextLabels.removed}」表示提示词已提醒 Agent，先前可用的资料现在已移除或无法使用。</li>
                     <li>预览里的「{promptContextLabels.pending}」表示要等执行时才能确认，例如上一阶段结果是否会随提示词附上。</li>
                   </ul>
@@ -465,7 +466,7 @@ export function HelpView() {
               <h3>厂商 API</h3>
               <ul className="help-list">
                 <li>厂商 API 保存模型、用途和加密的 API Key；每行提供编辑、检查连接和删除入口。用途决定它可以用于任务执行、提示词优化，或两者。</li>
-                <li>使用厂商 API 时，Front Day 自己驱动多轮工具调用，因此有固定限制：每阶段最多 16 轮，用量预算 120,000 tokens，输入上限 280,000 字符；单个文件不超过 2 MB，每次读取 16 KB，单次补丁 8 KB。任务详情的「API 用量与执行限制」会显示已用量。</li>
+                <li>使用厂商 API 时，OctoDay 自己驱动多轮工具调用，因此有固定限制：每阶段最多 16 轮，用量预算 120,000 tokens，输入上限 280,000 字符；单个文件不超过 2 MB，每次读取 16 KB，单次补丁 8 KB。任务详情的「API 用量与执行限制」会显示已用量。</li>
                 <li>项目上的「允许厂商 API 访问项目工作区」控制 API 能否读写工作目录。每个要素可以单独设置「厂商 API 传送方式」：按来源自动处理、仅按需读取，或排除敏感要素。</li>
                 <li>资料发送范围控制系统如何选取要素。手动填写的任务目标和自定义提示词正文会随请求发送，提交前请核对其中的敏感内容。</li>
                 <li>删除的 API 如果正在被提示词优化使用，会自动关闭提示词优化并清空执行器。</li>
@@ -572,7 +573,7 @@ export function HelpView() {
                 <li>点「配置自动总结」，选择默认 Agent 或 API 后，可以点右侧「检测」。检测与「引擎与 API」使用同一套检查，本机 Agent 使用默认的工作台目录检查连接和认证，厂商 API 检查模型响应。默认回看 30 天、每 24 小时扫描一次。关闭自动总结后，已启用经验继续生效。</li>
                 <li>保存可用的默认执行器和扫描范围后，可以点「配置自动总结」旁的「执行」，立即扫描一批新增任务。执行与自动总结共用配置和扫描进度。自动总结关闭时也可执行，任务或扫描进行中时按钮不可用。</li>
                 <li>扫描结果格式异常时会自动重试一次。若仍无法读取结果，检查默认执行器或更换模型后再执行。</li>
-                <li>Front Day 有空闲时分批处理新增的已结束任务。不同会话的用户纠正可以互相佐证。规则明确且无已识别的指引冲突时，项目内经验可以自动启用。跨项目建议和需要判断的经验在「待确认」中审核。</li>
+                <li>OctoDay 有空闲时分批处理新增的已结束任务。不同会话的用户纠正可以互相佐证。规则明确且无已识别的指引冲突时，项目内经验可以自动启用。跨项目建议和需要判断的经验在「待确认」中审核。</li>
                 <li>自动扫描和任务内提炼共用 Agent 过程消息、总结和凭据过滤规则。单次结果和 Agent 自报的验证可生成待确认经验，彼此独立的证据才能支持自动启用。每个项目已有的云端扫描授权也适用于使用过普通经验的历史任务。发送前会过滤疑似凭据，明确仅本地或受限的资料及其相关 Agent 消息仅用于本地推理。</li>
               </ul>
             </section>
@@ -580,7 +581,7 @@ export function HelpView() {
               <h3>经验如何进入任务与共享</h3>
               <ul className="help-list">
                 <li>本机 Agent 启动阶段时按适用范围和反馈挑选经验，使用提示词总字数和条数预算。「任务上下文」保留本次使用的版本，可反馈「有帮助」或「不适用」。反馈优先影响当前项目与任务类型。自定义提示词仍按保存的正文执行。</li>
-                <li>新旧引擎默认按「云端推理或去向未知」处理。确认引擎的模型和工具都在本机处理数据时，可在「引擎与 API」编辑引擎，将「经验提炼的推理去向」设为「本地推理」。这个设置决定 Front Day 为经验提炼和扫描准备哪些资料。</li>
+                <li>新旧引擎默认按「云端推理或去向未知」处理。确认引擎的模型和工具都在本机处理数据时，可在「引擎与 API」编辑引擎，将「经验提炼的推理去向」设为「本地推理」。这个设置决定 OctoDay 为经验提炼和扫描准备哪些资料。</li>
                 <li>经验随工作台本机 Agent 的任务上下文使用。厂商 API 阶段和共享工作区读取任务时会省略相关交接内容；手动导出交接 Markdown 时可选择包含相关执行产出。</li>
               </ul>
             </section>
@@ -594,29 +595,29 @@ export function HelpView() {
             <section className="help-subsection">
               <h3>接入外部 GUI</h3>
               <ol className="help-steps">
-                <li><div><strong>登记项目并保持 Front Day 服务运行</strong><p>新项目登记时可选择「自动接入 Cursor 和 Claude Code」，默认关闭，也可在「共享上下文」开启。启用后，Front Day 会为项目和符合条件的 Git worktree 检查配置，只合并自己的连接和钩子。连接密钥保存在本机。已有项目沿用当前设置。</p></div></li>
+                <li><div><strong>登记项目并保持 OctoDay 服务运行</strong><p>新项目登记时可选择「自动接入 Cursor 和 Claude Code」，默认关闭，也可在「共享上下文」开启。启用后，OctoDay 会为项目和符合条件的 Git worktree 检查配置，只合并自己的连接和钩子。连接密钥保存在本机。已有项目沿用当前设置。</p></div></li>
                 <li><div><strong>查看项目级配置状态</strong><p>在「项目 → 共享上下文」选择对应的工作区。Cursor 使用 <code>.cursor/mcp.json</code> 和 <code>.cursor/hooks.json</code>。Claude Code 使用 <code>.mcp.json</code> 和 <code>.claude/settings.local.json</code>。</p></div></li>
-                <li><div><strong>打开对应工作区并启用连接</strong><p>在 GUI 中打开相同目录，首次按客户端提示信任工作区或启用 Front Day 连接。会话钩子会读取背景简报和要素索引。</p></div></li>
+                <li><div><strong>打开对应工作区并启用连接</strong><p>在 GUI 中打开相同目录，首次按客户端提示信任工作区或启用 OctoDay 连接。会话钩子会读取背景简报和要素索引。</p></div></li>
               </ol>
               <p className="help-text">其他支持 MCP 的本机客户端可以在「共享上下文」点「生成 MCP 配置」，将内容合并到客户端的用户级配置，再按提示启用。界面同时提供项目指令，可引导 Agent 在新任务开始时读取最新资料。</p>
             </section>
             <section className="help-subsection">
               <h3>手动接入 Codex</h3>
-              <p className="help-text">Codex 需要手动注册 MCP，打开工作区时暂不会自动加载 Front Day 简报。Front Day 内置的 Codex 执行器用于派发任务，外部 Codex 要读取共享资料需单独配置。</p>
+              <p className="help-text">Codex 需要手动注册 MCP，打开工作区时暂不会自动加载 OctoDay 简报。OctoDay 内置的 Codex 执行器用于派发任务，外部 Codex 要读取共享资料需单独配置。</p>
               <ol className="help-steps">
-                <li><div><strong>生成工作区连接</strong><p>在 Front Day 的「项目 → 共享上下文」选择工作区和共享迭代，点「生成 MCP 配置」。复制生成的完整 <code>url</code> 和 <code>Authorization</code> 请求头值。</p></div></li>
+                <li><div><strong>生成工作区连接</strong><p>在 OctoDay 的「项目 → 共享上下文」选择工作区和共享迭代，点「生成 MCP 配置」。复制生成的完整 <code>url</code> 和 <code>Authorization</code> 请求头值。</p></div></li>
                 <li><div><strong>写入 Codex 配置</strong><p>在本机 <code>~/.codex/config.toml</code> 加入 Streamable HTTP 服务配置，替换示例中的两处占位内容。多个项目可各用一个服务名。</p></div></li>
               </ol>
-              <pre className="console"><code>{`[mcp_servers.front-day]
+              <pre className="console"><code>{`[mcp_servers.octoday]
 url = "替换为生成的完整 URL"
 http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</code></pre>
               <p className="help-text">受信任项目也可用项目级 <code>.codex/config.toml</code>。采用项目级配置时，将示例里的 <code>http_headers</code> 换成 <code>bearer_token_env_var</code>，值填写 Codex 能读取的本机环境变量名。该变量只保存密钥，省略 <code>Bearer</code> 前缀。</p>
-              <p className="help-text">重新打开 Codex 的对应工作区，在会话中用 <code>/mcp</code> 检查连接。接入后可让 Codex 读取当前工作区的项目、迭代和要素，也可以请它查找并继续 Front Day 中的任务。{' '}<a href="https://learn.chatgpt.com/docs/extend/mcp?surface=cli#connect-codex-to-an-mcp-server" target="_blank" rel="noreferrer">Codex MCP 配置文档</a></p>
+              <p className="help-text">重新打开 Codex 的对应工作区，在会话中用 <code>/mcp</code> 检查连接。接入后可让 Codex 读取当前工作区的项目、迭代和要素，也可以请它查找并继续 OctoDay 中的任务。{' '}<a href="https://learn.chatgpt.com/docs/extend/mcp?surface=cli#connect-codex-to-an-mcp-server" target="_blank" rel="noreferrer">Codex MCP 配置文档</a></p>
               <p className="help-text">MCP 的任务列表和任务详情会分别给出执行状态与交付摘要，包括人工待验数量、需核对的阶段和工作台任务链接。结果限于当前共享工作区及迭代。修复任务执行结束后，仍需在工作台复验。</p>
             </section>
             <section className="help-subsection">
               <h3>为工作区选择共享迭代</h3>
-              <p className="help-text">在「共享上下文」选择「工作区」和「共享迭代」，点「保存工作区设置」。这个工作区也会用于从 Front Day 项目页新建的任务。</p>
+              <p className="help-text">在「共享上下文」选择「工作区」和「共享迭代」，点「保存工作区设置」。这个工作区也会用于从 OctoDay 项目页新建的任务。</p>
               <div className="help-table-wrap">
                 <table className="help-table help-table--sharing">
                   <thead><tr><th scope="col">共享迭代设置</th><th scope="col">GUI 读取范围</th></tr></thead>
@@ -648,24 +649,24 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
             <section className="help-subsection">
               <h3>来回切换时会用到哪些资料</h3>
               <ul className="help-list">
-                <li>在 Front Day 修改项目背景或要素后，GUI 下一次调用 MCP 会读取新版。两边打开同一个 worktree，也能看到对方保存的代码。</li>
+                <li>在 OctoDay 修改项目背景或要素后，GUI 下一次调用 MCP 会读取新版。两边打开同一个 worktree，也能看到对方保存的代码。</li>
                 <li>GUI 的已有会话仍保留此前读过的内容。切换迭代后，可让当前 Agent 重新读取工作区上下文，或打开新会话加载当前简报。</li>
               </ul>
             </section>
             <section className="help-subsection">
-              <h3>在外部 GUI 继续 Front Day 任务</h3>
+              <h3>在外部 GUI 继续 OctoDay 任务</h3>
               <ul className="help-list">
-                <li>在 GUI 中说「继续 Front Day 的报名页任务」即可。Agent 会通过 MCP 搜索当前工作区和共享迭代中的未归档任务，合并同一任务的多轮记录。只有一个匹配时直接读取，多个匹配时会请你选择。</li>
+                <li>在 GUI 中说「继续 OctoDay 的报名页任务」即可。Agent 会通过 MCP 搜索当前工作区和共享迭代中的未归档任务，合并同一任务的多轮记录。只有一个匹配时直接读取，多个匹配时会请你选择。</li>
                 <li>选择「只使用项目资料」时，只能找到当前工作区未关联迭代的任务。找不到任务时，确认 GUI 打开的 worktree 和「共享迭代」与任务一致。</li>
-                <li>Agent 按需读取任务目标、最新保存的阶段结果、交接摘要、文件变更和验证结果。下一步根据执行状态与交付证据给出，例如在 Front Day 回复问题或放行下个阶段。执行已结束时会显示结果。长篇任务文本会截取，完整内容和目标附件可在任务详情查看。要素全文可继续按索引读取。</li>
+                <li>Agent 按需读取任务目标、最新保存的阶段结果、交接摘要、文件变更和验证结果。下一步根据执行状态与交付证据给出，例如在 OctoDay 回复问题或放行下个阶段。执行已结束时会显示结果。长篇任务文本会截取，完整内容和目标附件可在任务详情查看。要素全文可继续按索引读取。</li>
                 <li>需要发送给别人或留存快照时，在任务详情使用「导出交接」，可复制或下载 Markdown。</li>
-                <li>项目归档后，MCP 仍可读取该项目工作区的资料和任务，但 Front Day 不会再接受该项目的新任务。</li>
+                <li>项目归档后，MCP 仍可读取该项目工作区的资料和任务，但 OctoDay 不会再接受该项目的新任务。</li>
               </ul>
             </section>
             <section className="help-subsection">
               <h3>共享问题排查</h3>
               <div className="help-faq">
-                <details><DisclosureSummary>GUI 没有显示 Front Day 工具</DisclosureSummary><p>确认 Front Day 本机服务在线，GUI 打开的是登记目录或关联的 worktree。在「共享上下文」检查配置状态，必要时点「重新检查」。如果提示配置格式有误或已有同名连接，先核对该配置，再重新打开工作区并按客户端提示启用。</p></details>
+                <details><DisclosureSummary>GUI 没有显示 OctoDay 工具</DisclosureSummary><p>确认 OctoDay 本机服务在线，GUI 打开的是登记目录或关联的 worktree。在「共享上下文」检查配置状态，必要时点「重新检查」。如果提示配置格式有误或已有同名连接，先核对该配置，再重新打开工作区并按客户端提示启用。</p></details>
                 <details><DisclosureSummary>只能看到项目要素，或迭代与预期不符</DisclosureSummary><p>核对「工作区」与「共享迭代」，确认迭代仍可用。使用自动模式时，到迭代详情点「激活迭代」。需要查看恢复入口时，展开项目页的「已归档迭代」或左侧的「已归档项目」。</p></details>
                 <details><DisclosureSummary>怎样停止外部客户端访问</DisclosureSummary><p>在「共享上下文」点「停用自动接入」即可停止自动连接提供资料。若曾生成手动配置，可再点「撤销手动 MCP 连接」。</p></details>
               </div>
@@ -683,18 +684,18 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
                 <li>workbench.sqlite 保存项目、迭代、要素、任务和事件；workbench.sqlite.key 保存账户与 API Key 的加密密钥。</li>
                 <li>服务运行时，可在「存储管理」创建一致性备份。手动复制数据时，请先停止服务并保留数据库和对应密钥；需要保留界面偏好时，一并复制偏好文件。</li>
                 <li>在「设置」可以切换数据目录：当前数据会复制到新目录，旧目录原样保留，可以当作备份。切换会等待运行中的任务结束。</li>
-                <li>一个数据目录同一时间只能被一个 Front Day 服务使用。</li>
+                <li>一个数据目录同一时间只能被一个 OctoDay 服务使用。</li>
                 <li>已结束任务的原始事件、Agent 正文分片和工具事件会分块无损压缩。升级后打开数据目录会处理旧记录，任务详情仍可回看完整输出和原始载荷。</li>
               </ul>
             </section>
             <section className="help-subsection">
               <h3>存储管理</h3>
               <ul className="help-list">
-                <li>在「设置 → 存储管理」点「创建备份」并选择存放位置。Front Day 会生成独立目录，保存数据库、已有的凭据密钥、偏好和校验清单。备份包含本机凭据，请存放在私人目录。</li>
-                <li>点「准备恢复副本」，依次选择备份目录和恢复副本的存放位置。通过校验后，会显示项目、任务、流水线模板和凭据的数量。需要使用副本时，将 <code>FRONT_DAY_PREFERENCES_FILE</code> 指向提示的偏好文件，再由你启动 Front Day。恢复准备期间，当前数据目录继续使用。</li>
+                <li>在「设置 → 存储管理」点「创建备份」并选择存放位置。OctoDay 会生成独立目录，保存数据库、已有的凭据密钥、偏好和校验清单。备份包含本机凭据，请存放在私人目录。</li>
+                <li>点「准备恢复副本」，依次选择备份目录和恢复副本的存放位置。通过校验后，会显示项目、任务、流水线模板和凭据的数量。需要使用副本时，将 <code>OCTODAY_PREFERENCES_FILE</code> 指向提示的偏好文件，再由你启动 OctoDay。恢复准备期间，当前数据目录继续使用。</li>
                 <li>打开「设置」里的「存储管理」，查看当前数据库、写入日志和库内可复用空间。勾选要删除的类别，点「清理所选」并确认。清理仅涉及已结束任务，确认后无法恢复。</li>
                 <li>「原始调试日志」清理后仍可查看任务正文、工具与日志、会话轮次和用量。「文件差异预览」清理后仍保留文件变更列表，文本差异将无法查看。</li>
-                <li>SQLite 会优先复用清理腾出的空间。任务结束后点「回收磁盘空间」可整理数据库并缩小文件。也可以退出 Front Day，在项目目录运行 <code>pnpm storage:compact</code>，命令会输出整理前后的占用。</li>
+                <li>SQLite 会优先复用清理腾出的空间。任务结束后点「回收磁盘空间」可整理数据库并缩小文件。也可以退出 OctoDay，在项目目录运行 <code>pnpm octoday storage:compact</code>，命令会输出整理前后的占用。</li>
               </ul>
             </section>
             <section className="help-subsection">
@@ -718,7 +719,7 @@ http_headers = { Authorization = "替换为完整的 Bearer 请求头值" }`}</c
               <h3>运行维护与开发检查</h3>
               <div className="help-faq">
                 <details><DisclosureSummary>如何复跑真实执行器的发布检查？</DisclosureSummary><p>在已启动的工作台服务上，从项目目录运行 <code>node scripts/release-smoke.ts</code> 检查 Codex 和 Cursor 连接。追加 <code>--execute</code> 可用合成资料执行完整检查。要包含厂商 API，可追加 <code>--api</code> 和配置 ID。成功的回归项目会自动归档。</p><p>运行 <code>node scripts/release-baseline.ts</code> 可用临时数据测量备份和恢复。追加 <code>--run</code> 和任务 ID 可读取真实历史的规模，追加 <code>--workspace</code> 和目录可测量实际文件核对耗时。浏览器首开使用 <code>--browser</code>，需要服务已加载待发布版本。</p></details>
-                <details><DisclosureSummary>开发时保存代码后，页面会自动更新吗？</DisclosureSummary><p>用 <code>pnpm dev</code> 启动时，前端由 Vite 热更新。保存 <code>server/</code> 或 <code>shared/</code> 下的 TypeScript 后，开发服务会等正在执行和排队的任务结束再自动重启，浏览器随后重新加载。用 <code>pnpm start</code> 运行时，更新代码后请重新构建并重启服务。</p></details>
+                <details><DisclosureSummary>开发时保存代码后，页面会自动更新吗？</DisclosureSummary><p>用 <code>pnpm octoday dev</code> 启动时，前端由 Vite 热更新。保存 <code>server/</code> 或 <code>shared/</code> 下的 TypeScript 后，开发服务会等正在执行和排队的任务结束再自动重启，浏览器随后重新加载。用 <code>pnpm octoday start</code> 运行时，更新代码后请重新构建并重启服务。</p></details>
               </div>
             </section>
           </div>

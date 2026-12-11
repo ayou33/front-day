@@ -14,7 +14,7 @@ test('项目页支持迭代激活归档，最近任务按会话归并并打开�
   const h = await harness()
   const app = await serve(h.dir)
   t.after(async () => { await app.stop(); await h.cleanup() })
-  const browserPath = process.env.FRONT_DAY_BROWSER || [
+  const browserPath = process.env.OCTODAY_BROWSER || process.env.FRONT_DAY_BROWSER || [
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -93,7 +93,7 @@ test('项目页配置上下文共享后，新建任务自动沿用当前迭代',
   const h = await harness()
   const app = await serve(h.dir)
   t.after(async () => { await app.stop(); await h.cleanup() })
-  const browserPath = process.env.FRONT_DAY_BROWSER || [
+  const browserPath = process.env.OCTODAY_BROWSER || process.env.FRONT_DAY_BROWSER || [
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -117,7 +117,7 @@ test('项目页配置上下文共享后，新建任务自动沿用当前迭代',
   await dialog.getByRole('button', { name: '生成 MCP 配置' }).click()
   const config = dialog.getByLabel('本机 MCP 配置')
   await config.waitFor()
-  const connection = JSON.parse(await config.inputValue()).mcpServers[`front-day-${project.id}`]
+  const connection = JSON.parse(await config.inputValue()).mcpServers[`octoday-${project.id}`]
   assert.equal(new URL(connection.url).searchParams.get('workspace'), await realpath(h.project))
   assert.match(connection.headers.Authorization, /^Bearer [A-Za-z0-9_-]{43}$/)
   await dialog.getByText('配置自动加载', { exact: true }).click()
@@ -132,7 +132,7 @@ test('任务文字回复保留草稿并支持重试，执行中可以发送引�
   const h = await harness()
   const app = await serve(h.dir, { CODEX_HOME: h.dir })
   t.after(async () => { await app.stop(); await h.cleanup() })
-  const browserPath = process.env.FRONT_DAY_BROWSER || [
+  const browserPath = process.env.OCTODAY_BROWSER || process.env.FRONT_DAY_BROWSER || [
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -223,7 +223,7 @@ test('任务文字回复保留草稿并支持重试，执行中可以发送引�
 test('在项目和迭代中配置资料、启动任务并使用流水线', { timeout: 90_000 }, async t => {
   const h = await harness()
   const app = await serve(h.dir, { CODEX_HOME: h.dir, FRONT_DAY_FIXTURE_UNIQUE_CODEX_SESSIONS: '1' })
-  const browserPath = process.env.FRONT_DAY_BROWSER || [
+  const browserPath = process.env.OCTODAY_BROWSER || process.env.FRONT_DAY_BROWSER || [
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -946,7 +946,7 @@ test('在项目和迭代中配置资料、启动任务并使用流水线', { tim
 test('保存和编辑任务提示词后启动，并在浏览器批准 API 写入', { timeout: 60_000 }, async t => {
   const h = await harness()
   const app = await serve(h.dir, {}, new URL('./fixtures/model-fetch.ts', import.meta.url))
-  const browserPath = process.env.FRONT_DAY_BROWSER || [
+  const browserPath = process.env.OCTODAY_BROWSER || process.env.FRONT_DAY_BROWSER || [
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -1104,7 +1104,7 @@ test('保存和编辑任务提示词后启动，并在浏览器批准 API 写入
 test('月历保留日期标记和已有计划操作，隐藏新建入口', { timeout: 30_000 }, async t => {
   const h = await harness()
   const app = await serve(h.dir)
-  const browserPath = process.env.FRONT_DAY_BROWSER || [
+  const browserPath = process.env.OCTODAY_BROWSER || process.env.FRONT_DAY_BROWSER || [
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',

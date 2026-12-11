@@ -300,7 +300,7 @@ export class ModelApiSession implements Session {
       throw new HttpError(403, '本次写入未获授权')
     }
     await check()
-    const temporary = join(parent, `.front-day-write-${randomUUID()}.tmp`)
+    const temporary = join(parent, `.octoday-write-${randomUUID()}.tmp`)
     const file = await open(temporary, 'wx', before ? before.mode & 0o777 : 0o666)
     try {
       try { await file.writeFile(content, { signal: this.signal }) }

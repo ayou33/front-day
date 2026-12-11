@@ -217,6 +217,7 @@ button:disabled { cursor: default; opacity: .5; }
 }
 .brand-mark {
   display: grid;
+  flex: none;
   place-items: center;
   width: 40px;
   height: 40px;
@@ -227,7 +228,7 @@ button:disabled { cursor: default; opacity: .5; }
 }
 .brand strong { display: block; font-size: 18px; font-weight: 750; line-height: 1.12; letter-spacing: -.04em; }
 .brand-dot { color: var(--brand-500); }
-.brand small { display: block; margin-top: 5px; font-size: 10.5px; letter-spacing: .18em; color: var(--muted-2); }
+.brand small { display: block; margin-top: 5px; font-size: 10.5px; line-height: 1.35; color: var(--muted-2); }
 
 .sidebar nav { display: grid; gap: 3px; margin-top: 34px; }
 .nav-label {

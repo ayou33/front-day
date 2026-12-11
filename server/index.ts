@@ -4,7 +4,7 @@ import { relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { Preferences } from '../shared/preferences.ts'
-import { loadPreferences, preferencesSchema, savePreferences } from './preferences.ts'
+import { loadPreferences, preferencesSchema, savePreferences, workbenchPaths } from './preferences.ts'
 import { projectDirectory, withinDirectory } from './resources/index.ts'
 import { Store } from './storage/index.ts'
 import { createDesktopNotifier } from './desktop-notifications.ts'
@@ -29,13 +29,13 @@ const server = createServer()
 const vite = dev ? await (await import('vite')).createServer({ root, server: {
   middlewareMode: true, hmr: { server }, watch: {
     // The dev launcher reloads shared code together with the backend.
-    ignored: ['**/.front-day/**', '**/workbench.sqlite*', ...(managedDev ? ['**/shared/**'] : [])],
+    ignored: ['**/.octoday/**', '**/.front-day/**', '**/workbench.sqlite*', ...(managedDev ? ['**/shared/**'] : [])],
   },
-  fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.front-day/**', '**/workbench.sqlite*', '**/.front-day.preferences.json*'] },
+  fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.octoday/**', '**/.front-day/**', '**/workbench.sqlite*',
+    '**/.octoday.preferences.json*', '**/.front-day.preferences.json*'] },
 }, appType: 'spa' }) : null
 
-const defaultDataDirectory = resolve(process.env.FRONT_DAY_DATA_DIR || resolve(root, '.front-day'))
-const preferencesFile = resolve(process.env.FRONT_DAY_PREFERENCES_FILE || resolve(root, '.front-day.preferences.json'))
+const { defaultDataDirectory, preferencesFile } = workbenchPaths(root)
 let preferences = loadPreferences(preferencesFile, defaultDataDirectory)
 let store = new Store(resolve(preferences.dataDirectory, 'workbench.sqlite'))
 let workflow = new Workflow(store, () => preferences, workbenchOrigin)
@@ -46,7 +46,7 @@ let pendingWrites = 0
 let closing = false
 const experienceLearning = new ExperienceLearning(() => store, () => switchingDirectory || closing || workflow.hasWork())
 const eventStreams = new Set<ServerResponse>()
-const port = Number(process.env.FRONT_DAY_PORT ?? '4317')
+const port = Number(process.env.OCTODAY_PORT ?? process.env.FRONT_DAY_PORT ?? '4317')
 let desktopNoticeQueue = Promise.resolve()
 const desktopNotification = createDesktopNotifier()
 const taskNotifications = new TaskNotificationDelivery(notice => {
@@ -182,7 +182,7 @@ server.listen(port, '127.0.0.1', () => {
   workspaceScan = setInterval(() => { if (!switchingDirectory && !closing) void refreshWorkspaceMcp(true) }, 5000)
   workspaceScan.unref()
   const address = server.address()
-  if (address && typeof address !== 'string') console.log(`Front Day · http://127.0.0.1:${address.port}`)
+  if (address && typeof address !== 'string') console.log(`OctoDay · http://127.0.0.1:${address.port}`)
   if (managedDev && process.connected) process.send?.('ready', () => {})
 })
 

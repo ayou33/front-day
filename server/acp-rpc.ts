@@ -45,7 +45,7 @@ export class AcpRpc implements EngineRpc {
         this.child.write(text, () => { timing.stdinWrittenMs = Math.round(performance.now() - timing.startedAt) })
       },
     })
-    this.connection = client({ name: 'front-day' })
+    this.connection = client({ name: 'octoday' })
       .onRequest('*', ctx => this.request(ctx, receive, cancelled))
       .onNotification('*', ({ method, params }) => { receive(method, object(params)) })
       .connect(ndJsonStream(output, input, { maxMessageBytes }))

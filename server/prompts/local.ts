@@ -10,7 +10,7 @@ export async function generateLocalText(engine: Engine, excludedEnv: string[], i
   const executable = await findExecutable(engine, false, signal)
   signal?.throwIfAborted()
   if (!executable) throw new HttpError(409, `未找到 ${engine.name} 的 CLI，请检查引擎与 API 配置`)
-  const directory = await mkdtemp(join(tmpdir(), 'front-day-optimize-'))
+  const directory = await mkdtemp(join(tmpdir(), 'octoday-optimize-'))
   const timeout = AbortSignal.timeout(60_000)
   const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout
   let session: EngineSession | undefined

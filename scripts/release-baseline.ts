@@ -93,7 +93,7 @@ async function browserBaseline(runId: string) {
     await probe.body?.cancel().catch(() => {})
     throw new Error('当前服务尚未加载按需读取接口，浏览器首开基线需要由你重启服务后复跑')
   }
-  const executablePath = process.env.FRONT_DAY_BROWSER || [
+  const executablePath = process.env.OCTODAY_BROWSER || process.env.FRONT_DAY_BROWSER || [
     'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   ].find(existsSync)
@@ -138,7 +138,7 @@ async function workspaceBaseline(directory: string) {
 
 async function recoveryBaseline() {
   const parent = await realpath(tmpdir())
-  const directory = await mkdtemp(join(parent, 'front-day-baseline-'))
+  const directory = await mkdtemp(join(parent, 'octoday-baseline-'))
   const backupMs: number[] = []
   const restoreMs: number[] = []
   let databaseBytes = 0
@@ -170,7 +170,7 @@ async function recoveryBaseline() {
     return { databaseBytes, syntheticEvents: 4000, backup: distribution(backupMs), restore: distribution(restoreMs) }
   } finally {
     // Only remove the fresh directory owned by this command.
-    if (dirname(directory) === parent && basename(directory).startsWith('front-day-baseline-')) {
+    if (dirname(directory) === parent && basename(directory).startsWith('octoday-baseline-')) {
       await rm(directory, { recursive: true, force: true, maxRetries: 4 })
     }
   }

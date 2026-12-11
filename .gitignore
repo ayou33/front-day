@@ -1,5 +1,9 @@
 node_modules/
 dist/
+.octoday/
+.octoday.preferences.json*
+.octoday-backup-*/
+.octoday-restore-*/
 .front-day/
 .front-day.preferences.json*
 .front-day-backup-*/

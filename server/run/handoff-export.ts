@@ -48,7 +48,7 @@ function reference(resource: Resource) {
     const href = url.href.replaceAll('<', '%3C').replaceAll('>', '%3E')
     return `[打开原始资料](<${href}>)${resource.accountId ? '。请使用目标环境中有权访问该资料的账户。' : ''}`
   } catch {
-    return '请在 Front Day 中核对原地址。'
+    return '请在 OctoDay 中核对原地址。'
   }
 }
 

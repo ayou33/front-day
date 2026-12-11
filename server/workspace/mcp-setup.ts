@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { applyEdits, modify, parse } from 'jsonc-parser'
 import type { JSONPath, ParseError } from 'jsonc-parser'
 import type { WorkspaceMcpSetup } from '../../shared/workspaces.ts'
+import { legacyWorkspaceMcpMarker, workspaceMcpMarker } from '../../shared/workspaces.ts'
 import { errorMessage, HttpError } from '../errors.ts'
 import { localMcpAuthorized } from '../local-workspace-mcp.ts'
 import { projectDirectory, withinDirectory } from '../resources/index.ts'
@@ -15,7 +16,6 @@ import { samePath } from './util.ts'
 
 const stdio = fileURLToPath(new URL('../workspace-stdio.ts', import.meta.url))
 const hook = fileURLToPath(new URL('../cursor-workspace-hook.ts', import.meta.url))
-const marker = '--front-day-managed'
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
 function atomicWrite(path: string, text: string, mode = 0o600) {
@@ -56,24 +56,27 @@ function mergeConfig(path: string, edit: (config: Record<string, unknown>) => Ed
 }
 
 function serverEntry(manifest: string, directory: string) {
-  return { type: 'stdio', command: process.execPath, args: [stdio, manifest, directory, marker] }
+  return { type: 'stdio', command: process.execPath, args: [stdio, manifest, directory, workspaceMcpMarker] }
 }
 
 function mcpEdit(entry: ReturnType<typeof serverEntry>, data: Record<string, unknown>): Edit | undefined {
   const servers = data.mcpServers
   if (servers !== undefined && !isRecord(servers)) throw new Error('mcpServers 需为对象')
-  const previous = servers?.['front-day']
-  if (previous !== undefined && !(isRecord(previous) && Array.isArray(previous.args) && previous.args.includes(marker))) {
-    throw new Error('已存在名为 front-day 的手动连接')
+  // Keep an existing connection's ID so client trust and references remain valid.
+  const id = servers?.octoday === undefined && servers?.['front-day'] !== undefined ? 'front-day' : 'octoday'
+  const previous = servers?.[id]
+  if (previous !== undefined && !(isRecord(previous) && Array.isArray(previous.args)
+    && previous.args.some(arg => arg === workspaceMcpMarker || arg === legacyWorkspaceMcpMarker))) {
+    throw new Error(`已存在名为 ${id} 的手动连接`)
   }
   const value = isRecord(previous) ? { ...previous, ...entry } : entry
   if (JSON.stringify(previous) === JSON.stringify(value)) return
-  return { path: ['mcpServers', 'front-day'], value }
+  return { path: ['mcpServers', id], value }
 }
 
 function hookCommand(manifest: string, directory: string, host: 'cursor' | 'claude') {
   const quote = (part: string) => process.platform === 'win32' ? `"${part}"` : `'${part.replaceAll("'", "'\\''")}'`
-  return [process.execPath, hook, marker, manifest, directory, host].map(quote).join(' ')
+  return [process.execPath, hook, workspaceMcpMarker, manifest, directory, host].map(quote).join(' ')
 }
 
 function hookEdit(data: Record<string, unknown>, event: string, command: string, claude: boolean): Edit[] {
@@ -82,7 +85,8 @@ function hookEdit(data: Record<string, unknown>, event: string, command: string,
   if (hooks !== undefined && !isRecord(hooks)) throw new Error('hooks 需为对象')
   const entries = hooks?.[event]
   if (entries !== undefined && !Array.isArray(entries)) throw new Error(`${event} 需为列表`)
-  const same = (entry: unknown) => isRecord(entry) && typeof entry.command === 'string' && entry.command.includes(marker)
+  const same = (entry: unknown) => isRecord(entry) && typeof entry.command === 'string'
+    && (entry.command.includes(workspaceMcpMarker) || entry.command.includes(legacyWorkspaceMcpMarker))
   const position = entries?.findIndex(entry => claude
     ? isRecord(entry) && Array.isArray(entry.hooks) && entry.hooks.length === 1 && same(entry.hooks[0]) : same(entry)) ?? -1
   const edits: Edit[] = []
@@ -125,7 +129,10 @@ export class AutomaticWorkspaceMcp {
   private stopped = false
 
   constructor(preferencesFile: string, store: () => Store) {
-    this.file = join(dirname(preferencesFile), '.front-day', `${basename(preferencesFile)}.mcp-local.json`)
+    const name = `${basename(preferencesFile)}.mcp-local.json`
+    const legacy = join(dirname(preferencesFile), '.front-day', name)
+    this.file = basename(preferencesFile) === '.front-day.preferences.json' || lstatSync(legacy, { throwIfNoEntry: false })
+      ? legacy : join(dirname(preferencesFile), '.octoday', name)
     this.store = store
   }
 
@@ -155,10 +162,10 @@ export class AutomaticWorkspaceMcp {
   }
 
   async resolve(requested: string | null, header?: string) {
-    if (!this.ready || !requested || !localMcpAuthorized(this.secret, requested, header)) throw new HttpError(401, '需要有效的 Front Day 本机连接')
+    if (!this.ready || !requested || !localMcpAuthorized(this.secret, requested, header)) throw new HttpError(401, '需要有效的 OctoDay 本机连接')
     const directory = await projectDirectory(requested)
     const [first, second] = preferredWorkspaces(this.mapping.filter(item => withinDirectory(item.directory, directory)))
-    if (!first) throw new HttpError(404, '该工作区未启用 Front Day 自动共享')
+    if (!first) throw new HttpError(404, '该工作区未启用 OctoDay 自动共享')
     if (second) throw new HttpError(409, '该工作区已登记为多个项目')
     if (this.store().workspaceSettings(first.projectId).autoMcp === false) throw new HttpError(403, '此项目的自动共享已停用')
     return first
@@ -202,7 +209,7 @@ export class AutomaticWorkspaceMcp {
         } else if (this.ready) {
           report.results.push(...this.provision(directory, background ? previous : undefined))
         } else {
-          report.results.push({ directory, file: '', issue: '无法保存本机 MCP 连接，请检查 Front Day 数据目录权限' })
+          report.results.push({ directory, file: '', issue: '无法保存本机 MCP 连接，请检查 OctoDay 数据目录权限' })
         }
       }
     }

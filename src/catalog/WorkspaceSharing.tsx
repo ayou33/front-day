@@ -92,7 +92,7 @@ function WorkspaceSharingDialog({ project, iterations, close }: { project: Proje
   const configs = automatic?.results.filter(item => item.directory === directory) ?? []
   const issues = configs.filter(item => item.issue)
 
-  return <Dialog wide title="共享上下文" note="为当前项目的各个工作区选择迭代。Front Day 和外部 GUI 会读取同一份项目资料。" onClose={close}>
+  return <Dialog wide title="共享上下文" note="为当前项目的各个工作区选择迭代。OctoDay 和外部 GUI 会读取同一份项目资料。" onClose={close}>
     <div className="dialog-body">
       {sharing ? <>
         <Field label="工作区"><select value={directory} disabled={busy} onChange={event => select(event.target.value)}>
@@ -104,7 +104,7 @@ function WorkspaceSharingDialog({ project, iterations, close }: { project: Proje
           {!availableIteration && <option value={iteration}>原关联迭代不可用</option>}
           {iterations.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
         </select></Field>
-        <p className="caption">保存后，Front Day 新建任务默认使用这个工作区。各工作区的迭代关联独立保存。</p>
+        <p className="caption">保存后，OctoDay 新建任务默认使用这个工作区。各工作区的迭代关联独立保存。</p>
         {automatic && <>
           <div className="action-row">
             <strong>项目级 MCP</strong>
@@ -115,7 +115,7 @@ function WorkspaceSharingDialog({ project, iterations, close }: { project: Proje
           </div>
           {automatic.enabled && <p className="caption">{configs.length && !issues.length
             ? '已配置 Cursor 和 Claude Code。首次打开工作区时，按客户端提示启用。'
-            : 'Front Day 会定期检查工作区配置。'}</p>}
+            : 'OctoDay 会定期检查工作区配置。'}</p>}
           {issues.map(item => <ErrorLine key={item.file} text={[item.file, item.issue].filter(Boolean).join(' · ')} />)}
         </>}
         {connection && <>

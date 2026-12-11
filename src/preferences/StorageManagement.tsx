@@ -56,7 +56,7 @@ function BackupActions({ dataDirectory, disabled }: { dataDirectory: string; dis
       <strong>{result.action === 'backup' ? '备份已创建并通过检查' : '恢复副本已通过检查'}</strong>
       <p className="mono path">{result.value.directory}</p>
       <p className="caption">{result.value.counts.projects} 个项目 · {result.value.counts.runs} 条任务 · {result.value.counts.templates} 个流水线模板 · {result.value.counts.credentials} 项凭据</p>
-      {result.action === 'restore-copy' && <p className="caption">要用此副本启动工作台，请将 FRONT_DAY_PREFERENCES_FILE 指向 <code>{result.value.preferencesFile}</code>。</p>}
+      {result.action === 'restore-copy' && <p className="caption">要用此副本启动工作台，请将 OCTODAY_PREFERENCES_FILE 指向 <code>{result.value.preferencesFile}</code>。</p>}
     </div>}
     {picker && <DirectoryPicker key={picker} initial={dataDirectory}
       title={picker === 'source' ? '选择要恢复的备份目录' : picker === 'backup' ? '选择备份存放位置' : '选择恢复副本存放位置'}

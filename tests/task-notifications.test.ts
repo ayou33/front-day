@@ -103,7 +103,7 @@ test('macOS 优先使用可打开任务的通知程序，缺少时使用系统 A
   const calls: Array<[string, string[]]> = []
   const installed = createDesktopNotifier('darwin', async (file, args) => { calls.push([file, args]); return '' })
   await installed(desktopNotice, desktopOrigin)
-  assert.deepEqual(calls, [['terminal-notifier', ['-title', 'Front Day · 等待授权', '-message', '--草稿 <代码> & 引号', '-open', desktopTaskUrl]]])
+  assert.deepEqual(calls, [['terminal-notifier', ['-title', 'OctoDay · 等待授权', '-message', '--草稿 <代码> & 引号', '-open', desktopTaskUrl]]])
 
   const builtIn = createDesktopNotifier('darwin', async (file, args) => {
     if (file === 'terminal-notifier') throw Object.assign(new Error(), { code: 'ENOENT' })
@@ -114,7 +114,7 @@ test('macOS 优先使用可打开任务的通知程序，缺少时使用系统 A
   const [program, args] = calls[1]
   assert.equal(program, '/usr/bin/osascript')
   assert.match(args[1], /display notification \(item 2 of argv\)/)
-  assert.deepEqual(args.slice(2), ['--', 'Front Day · 等待授权', '--草稿 <代码> & 引号'])
+  assert.deepEqual(args.slice(2), ['--', 'OctoDay · 等待授权', '--草稿 <代码> & 引号'])
 })
 
 test('Linux 在支持时附加打开任务操作，旧版 notify-send 仍可显示通知', async () => {
@@ -123,15 +123,15 @@ test('Linux 在支持时附加打开任务操作，旧版 notify-send 仍可显�
   const modern = createDesktopNotifier('linux', async (file, args) => {
     assert.equal(file, 'notify-send')
     calls.push(args)
-    return args[0] === '--help' ? '  -A, --action=TEXT\n  -a, --app-name=NAME' : 'front-day-open\n'
+    return args[0] === '--help' ? '  -A, --action=TEXT\n  -a, --app-name=NAME' : 'octoday-open\n'
   }, url => opened.push(url))
   await Promise.all([modern(desktopNotice, desktopOrigin), modern(desktopNotice, desktopOrigin)])
   assert.deepEqual(calls, [['--help'], ...Array.from({ length: 2 }, () => [
-    '--expire-time=10000', '--app-name=Front Day', '--action=front-day-open=打开任务', '--', 'Front Day · 等待授权', '--草稿 &lt;代码&gt; &amp; 引号',
+    '--expire-time=10000', '--app-name=OctoDay', '--action=octoday-open=打开任务', '--', 'OctoDay · 等待授权', '--草稿 &lt;代码&gt; &amp; 引号',
   ])])
   assert.deepEqual(opened, [desktopTaskUrl, desktopTaskUrl])
 
   const legacy = createDesktopNotifier('linux', async (_file, args) => { calls.push(args); return '' }, () => assert.fail('旧版不支持通知操作'))
   await legacy(desktopNotice, desktopOrigin)
-  assert.deepEqual(calls.at(-1), ['--expire-time=10000', '--', 'Front Day · 等待授权', '--草稿 &lt;代码&gt; &amp; 引号'])
+  assert.deepEqual(calls.at(-1), ['--expire-time=10000', '--', 'OctoDay · 等待授权', '--草稿 &lt;代码&gt; &amp; 引号'])
 })

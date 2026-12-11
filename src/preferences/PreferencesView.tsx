@@ -54,8 +54,8 @@ export function PreferencesView({ preferences, catalog, refresh, onSave, taskRun
     setSaved(false)
     try {
       const result = await request<Preferences>('/preferences', 'PUT', draft)
-      if (!result.theme) throw new Error('当前 Front Day 服务版本较旧，请重启服务后再保存主题。')
-      if (result.sessionWaitSeconds === undefined) throw new Error('当前 Front Day 服务版本较旧，请重启服务后再保存会话响应等待时间。')
+      if (!result.theme) throw new Error('当前 OctoDay 服务版本较旧，请重启服务后再保存主题。')
+      if (result.sessionWaitSeconds === undefined) throw new Error('当前 OctoDay 服务版本较旧，请重启服务后再保存会话响应等待时间。')
       setDraft(result)
       onSave(result)
       setSaved(true)
@@ -90,7 +90,7 @@ export function PreferencesView({ preferences, catalog, refresh, onSave, taskRun
               </button>
             })}
           </div>
-          {themeStale && <p className="caption">当前 Front Day 服务版本较旧，未返回主题设置。请重启服务后再保存主题。</p>}
+          {themeStale && <p className="caption">当前 OctoDay 服务版本较旧，未返回主题设置。请重启服务后再保存主题。</p>}
         </div>
       </section>
       <section className="panel"><div className="panel-header"><h2>默认偏好</h2></div>

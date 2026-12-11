@@ -20,7 +20,7 @@ export type WorkspaceToolCall =
   | { name: 'read_workspace_task'; arguments: { workspace?: string; id: string } }
 
 export function workspaceMcp(call: (request: WorkspaceToolCall, signal: AbortSignal) => Promise<CallToolResult>) {
-  const server = new McpServer({ name: 'front-day', version: '0.1.0' }, { instructions: workspaceMcpInstruction })
+  const server = new McpServer({ name: 'octoday', version: '0.1.0' }, { instructions: workspaceMcpInstruction })
   server.registerTool('get_workspace_context', {
     description: '在每轮开发或验证任务开始时读取当前工作区的项目与迭代 Agent 指引、背景和要素索引。',
     inputSchema: { workspace }, annotations: readOnly,

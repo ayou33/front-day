@@ -9,6 +9,13 @@ const handoff = { changes: '改完入口', constraints: '沿用旧接口', files
 const wrap = (value: unknown, before = '说明', after = '结束') =>
   `${before}\n\n<front-day-handoff>${JSON.stringify(value)}</front-day-handoff>\n\n${after}`
 
+test('交接块兼容新标记和历史标记，并要求起止标记配对', () => {
+  const legacy = wrap(handoff)
+  assert.deepEqual(splitHandoff(legacy.replaceAll('front-day-handoff', 'octoday-handoff')), splitHandoff(legacy))
+  const mismatched = legacy.replace('<front-day-handoff>', '<octoday-handoff>')
+  assert.deepEqual(splitHandoff(mismatched), { text: mismatched })
+})
+
 test('交接块支持文件数组并保留块外正文', () => {
   const result = splitHandoff(wrap({ ...handoff, files: ['src/a.ts', 'src/b.ts'] }))
   assert.deepEqual(result.handoff, { ...handoff, files: 'src/a.ts、src/b.ts' })

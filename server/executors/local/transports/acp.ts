@@ -9,7 +9,7 @@ import type { LocalTransport } from '../types.ts'
 
 const probeTimeout = 8_000
 const sessionSetupTimeout = 20_000
-const clientInfo = { name: 'front-day', title: 'Front Day', version: '0.1.0' }
+const clientInfo = { name: 'octoday', title: 'OctoDay', version: '0.1.0' }
 
 export const acpAuthRequired = (error: unknown) => error instanceof RpcError && error.code === -32000
 

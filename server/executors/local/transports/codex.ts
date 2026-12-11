@@ -5,7 +5,7 @@ import type { LocalTransport, OpenOptions } from '../types.ts'
 
 const probeTimeout = 8_000
 const sessionSetupTimeout = 20_000
-const clientInfo = { name: 'front-day', title: 'Front Day', version: '0.1.0' }
+const clientInfo = { name: 'octoday', title: 'OctoDay', version: '0.1.0' }
 
 export function codexAuth(account: JsonObject): EngineHealth['auth'] {
   if (string(object(account.account).type) || account.requiresOpenaiAuth === false) return 'ready'

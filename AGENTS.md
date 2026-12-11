@@ -1,14 +1,14 @@
-# Front Day 项目指引
+# OctoDay 项目指引
 
-本文件适用于整个仓库。Front Day 是本机项目知识库和 Agent 工作台。用户登记项目目录，维护项目和迭代的背景与要素，再通过本机 Agent 或厂商 API 执行任务，回看运行记录并继续修改。
+本文件适用于整个仓库。OctoDay 是本机项目知识库和 Agent 工作台。用户登记项目目录，维护项目和迭代的背景与要素，再通过本机 Agent 或厂商 API 执行任务，回看运行记录并继续修改。
 
-使用 Node.js 24+ 和 pnpm。前端是 React、TypeScript 和 Vite，使用 URL hash 路由。Node.js 服务通过 HTTP 提供页面和 API，通过 SSE 推送任务事件，默认只监听 `127.0.0.1:4317`。共用类型和 Zod 校验在 `shared/`。SQLite 数据默认保存在仓库的 `.front-day/`，本机偏好默认保存在 `.front-day.preferences.json`。
+使用 Node.js 24+ 和 pnpm。前端是 React、TypeScript 和 Vite，使用 URL hash 路由。Node.js 服务通过 HTTP 提供页面和 API，通过 SSE 推送任务事件，默认只监听 `127.0.0.1:4317`。共用类型和 Zod 校验在 `shared/`。SQLite 数据默认保存在仓库的 `.octoday/`，本机偏好默认保存在 `.octoday.preferences.json`。
 
 ## 开发与验证
 
-- **严禁私自新建或重启 front-day 服务**：任何任务都不得自行启动、重启 front-day 的开发或生产服务（包括 `pnpm dev`、`node server/index.ts`、后台任务或脚本拉起等任何方式）。如确实有必要启动/重启服务（例如验证服务端改动），只在结果中说明原因和需要的操作，交由用户自行处理。
+- **严禁私自新建或重启 OctoDay 服务**：任何任务都不得自行启动、重启 OctoDay 的开发或生产服务（包括 `pnpm octoday dev`、`pnpm dev`、`node server/index.ts`、后台任务或脚本拉起等任何方式）。如确实有必要启动/重启服务（例如验证服务端改动），只在结果中说明原因和需要的操作，交由用户自行处理。
 - 使用 `pnpm build` 检查类型和构建。可用 `node --test` 执行所改模块的纯逻辑测试，例如 `tests/run-summary.test.ts`、`tests/run-text.test.ts` 和 `tests/plan-summary.test.ts`。
-- `pnpm test` 和 `pnpm test:browser` 都包含通过 [测试辅助函数](tests/support.ts) 启动临时 Front Day 服务的集成测试。如需运行这类测试，在结果中说明验证目的和命令，交由用户执行。
+- `pnpm test` 和 `pnpm test:browser` 都包含通过 [测试辅助函数](tests/support.ts) 启动临时 OctoDay 服务的集成测试。如需运行这类测试，在结果中说明验证目的和命令，交由用户执行。
 
 ## 按功能定位代码
 

@@ -26,7 +26,7 @@ In development mode, Vite provides frontend HMR. After TypeScript files in `serv
 | `pnpm test` | API and workflow regression suite using mock CLIs to cover handshakes, auth, session config, and interactions |
 | `pnpm test:browser` | End-to-end UI verification using Playwright and a local browser |
 
-Server startup/restart and the two integration test commands are intended to be run by the user, since the test helpers spawn temporary Front Day servers. CI runs build and backend regression tests on Windows, macOS, and Ubuntu. [Test Helpers](../tests/support.ts) · [CI Workflow](../.github/workflows/engine-matrix.yml)
+Server startup/restart and the two integration test commands are intended to be run by the user, since the test helpers spawn temporary OctoDay servers. CI runs build and backend regression tests on Windows, macOS, and Ubuntu. [Test Helpers](../tests/support.ts) · [CI Workflow](../.github/workflows/engine-matrix.yml)
 
 ## HTTP API
 

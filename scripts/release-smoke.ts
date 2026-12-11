@@ -79,7 +79,7 @@ async function readEvent(id: string, accept: (event: RunEvent) => boolean, after
 type CheckTarget = { id: string; label: string; api?: true }
 
 async function exercise(target: CheckTarget, template: Template) {
-  const directory = await mkdtemp(join(await realpath(tmpdir()), 'front-day-release-'))
+  const directory = await mkdtemp(join(await realpath(tmpdir()), 'octoday-release-'))
   const marker = randomUUID()
   const followupMarker = randomUUID()
   await writeFile(join(directory, 'fixture.md'), '# 发布回归\n只使用此任务的合成资料。\n')
@@ -156,10 +156,10 @@ const version = await request('/runs/launch-check', 'POST', {})
 await version.body?.cancel()
 console.log(version.status === 400 ? '启动检查接口已加载' : `启动检查接口不可用 · HTTP ${version.status}`)
 if (options.execute) {
-  if (version.status !== 400) throw new Error('请在已加载待验收代码的 Front Day 服务上运行完整回归')
+  if (version.status !== 400) throw new Error('请在已加载待验收代码的 OctoDay 服务上运行完整回归')
   const stage = { mode: 'ask', engineId: '', prompt: '', allResources: true, resourceIds: [], analyzeTest: false }
   const template = await json<Template>('/config/templates', 'POST', {
-    name: `发布回归 · ${randomUUID().slice(0, 8)}`, description: 'Front Day 发布检查生成的临时模板',
+    name: `发布回归 · ${randomUUID().slice(0, 8)}`, description: 'OctoDay 发布检查生成的临时模板',
     stages: [{ ...stage, name: '读取合成资料', kind: 'agent', advance: 'manual', testCommand: null },
       { ...stage, name: '验证退出码', kind: 'test', advance: 'auto', testCommand: { program: process.execPath, args: ['-e', 'process.exit(0)'] } }],
   })

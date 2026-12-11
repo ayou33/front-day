@@ -72,7 +72,7 @@ function AgentGuideEditor({ guide, directory, title, save, close }: {
         <textarea rows={12} maxLength={agentGuideTextLimit} value={text} onChange={event => setText(event.target.value)} />
       </Field>}
       <Check checked={share === 'shared'} onChange={value => setShare(value ? 'shared' : 'local')}
-        detail="指引正文需要遵守其中引用资料的共享范围。关闭后仅由 Front Day 的本机执行器使用。">允许用于厂商 API 和共享工作区</Check>
+        detail="指引正文需要遵守其中引用资料的共享范围。关闭后仅由 OctoDay 的本机执行器使用。">允许用于厂商 API 和共享工作区</Check>
     </EditForm>
   </Dialog>
     {picking && <DirectoryPicker fileMode title="选择指引文件" initial={filePickerStart(directory, path)} projectDirectory={directory}

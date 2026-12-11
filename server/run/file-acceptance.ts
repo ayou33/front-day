@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import type { FileChange, FileCheckReason } from '../../shared/contracts.ts'
 import { maxPreviewTextBytes, previewText } from './file-preview.ts'
 
-const ignored = new Set(['.git', '.front-day', '.cache', 'node_modules', 'dist', 'coverage', '.next'])
+const ignored = new Set(['.git', '.octoday', '.front-day', '.cache', 'node_modules', 'dist', 'coverage', '.next'])
 const maxFiles = 4000
 const maxBytes = 512 * 1024 * 1024
 const snapshotTimeoutMs = 15_000
@@ -17,7 +17,7 @@ type WorkspaceContents = Map<string, { hash: string; text?: string; identity?: s
 type Snapshot = { files: WorkspaceContents; scope: 'git' | 'directory'; reason?: undefined }
 
 function ignoredName(name: string) {
-  return ignored.has(name) || /^\.front-day[.-]|^workbench\.sqlite(?:[.-]|$)/i.test(name)
+  return ignored.has(name) || /^\.(?:octoday|front-day)[.-]|^workbench\.sqlite(?:[.-]|$)/i.test(name)
 }
 
 async function gitPaths(directory: string, abort: AbortSignal) {

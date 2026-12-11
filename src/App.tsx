@@ -107,7 +107,7 @@ export function App() {
   ]
 
   return <div className="app">
-    <aside className="sidebar"><a className="brand" href="#/projects"><span className="brand-mark"><Layers3 size={23} strokeWidth={1.8} /></span><span><strong>Front Day<span className="brand-dot">.</span></strong><small>前端的一天</small></span></a>
+    <aside className="sidebar"><a className="brand" href="#/projects"><span className="brand-mark"><Layers3 size={23} strokeWidth={1.8} /></span><span><strong>OctoDay<span className="brand-dot" aria-hidden="true">.</span></strong><small>星期八</small></span></a>
       <nav aria-label="工作区"><div className="nav-label">工作区</div>{Object.entries(pages).map(([page, { label, icon: Icon }]) => {
         const live = page === 'runs' && running
         const active = route.page === page

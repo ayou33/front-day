@@ -17,7 +17,7 @@ export async function callLocalWorkspaceTool(file: string, directory: string, re
   const connection = JSON.parse(await readFile(file, 'utf8')) as LocalMcpConnection
   const url = new URL(connection.origin)
   if (url.origin !== connection.origin || url.protocol !== 'http:' || url.hostname !== '127.0.0.1'
-    || typeof connection.secret !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(connection.secret)) throw new Error('Front Day 本机连接配置无效')
+    || typeof connection.secret !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(connection.secret)) throw new Error('OctoDay 本机连接配置无效')
   url.pathname = '/mcp/workspace'
   url.searchParams.set('workspace', directory)
   const [{ Client }, { StreamableHTTPClientTransport }, { CallToolResultSchema }] = await Promise.all([
@@ -28,7 +28,7 @@ export async function callLocalWorkspaceTool(file: string, directory: string, re
   const transport = new StreamableHTTPClientTransport(url, {
     requestInit: { signal, headers: { Authorization: `Bearer ${authorization(connection.secret, directory)}` } },
   })
-  const client = new Client({ name: 'front-day-local', version: '0.1.0' })
+  const client = new Client({ name: 'octoday-local', version: '0.1.0' })
   try {
     await client.connect(transport)
     return CallToolResultSchema.parse(await client.callTool(request, CallToolResultSchema, { signal }))

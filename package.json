@@ -1,10 +1,12 @@
 {
-  "name": "front-day",
+  "name": "octoday",
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": { "octoday": "scripts/octoday.mjs" },
   "engines": { "node": ">=24" },
   "scripts": {
+    "octoday": "node scripts/octoday.mjs",
     "dev": "node scripts/dev.ts",
     "build": "tsc --noEmit && vite build",
     "start": "node server/index.ts",

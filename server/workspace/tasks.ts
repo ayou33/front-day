@@ -97,13 +97,13 @@ function nextStep(run: Run, delivery: TaskDelivery | undefined, origin?: string)
   const link = (kind: TaskAttentionKind, interactionId?: string) => taskLink(taskAttentionPath({ runId: run.id, kind, interactionId }), origin)
   switch (run.status) {
     case 'saved': return { action: 'start', stage, text: '任务尚未开始，可从首个阶段继续。' }
-    case 'queued': return { action: 'wait_for_run', stage, text: 'Front Day 正在排队执行此任务。' }
-    case 'running': return { action: 'wait_for_run', stage, text: 'Front Day 正在执行此任务。' }
-    case 'stopping': return { action: 'wait_for_run', stage, text: 'Front Day 正在停止此任务。' }
-    case 'waiting_input': return { action: 'answer', stage, text: '在 Front Day 回复当前阶段的问题。', href: link('reply', run.pending[0]?.id) }
-    case 'waiting_approval': return { action: 'review_approval', stage, text: '在 Front Day 查看当前阶段的审批请求。',
+    case 'queued': return { action: 'wait_for_run', stage, text: 'OctoDay 正在排队执行此任务。' }
+    case 'running': return { action: 'wait_for_run', stage, text: 'OctoDay 正在执行此任务。' }
+    case 'stopping': return { action: 'wait_for_run', stage, text: 'OctoDay 正在停止此任务。' }
+    case 'waiting_input': return { action: 'answer', stage, text: '在 OctoDay 回复当前阶段的问题。', href: link('reply', run.pending[0]?.id) }
+    case 'waiting_approval': return { action: 'review_approval', stage, text: '在 OctoDay 查看当前阶段的审批请求。',
       href: link('approval', run.pending.find(item => item.type === 'approval')?.id) }
-    case 'waiting_stage': return { action: 'review_stage', stage, nextStage: next, text: '检查当前阶段的结果并在 Front Day 放行后续阶段。', href: link('advance') }
+    case 'waiting_stage': return { action: 'review_stage', stage, nextStage: next, text: '检查当前阶段的结果并在 OctoDay 放行后续阶段。', href: link('advance') }
     case 'failed':
     case 'interrupted':
     case 'stopped': return { action: 'review_interruption', stage, text: '核对当前阶段记录，再决定如何继续。',

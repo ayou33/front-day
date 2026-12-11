@@ -7,7 +7,7 @@ const maxLineLength = 500
 
 export function protectedFilePath(path: string) {
   return path.replaceAll('\\', '/').split('/').some(part =>
-    /^(?:\.git|\.front-day(?:[.\-].*)?|\.ssh|\.aws|node_modules|\.env(?:\..*)?)$/i.test(part) || /\.(?:pem|key|pfx|p12)$/i.test(part))
+    /^(?:\.git|\.(?:octoday|front-day)(?:[.\-].*)?|\.ssh|\.aws|node_modules|\.env(?:\..*)?)$/i.test(part) || /\.(?:pem|key|pfx|p12)$/i.test(part))
 }
 
 export function previewText(path: string, bytes: Buffer) {

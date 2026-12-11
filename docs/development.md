@@ -26,11 +26,11 @@
 | `pnpm test` | 运行接口与工作流回归，使用模拟 CLI 覆盖握手、认证、会话配置和交互 |
 | `pnpm test:browser` | 使用 Playwright 和本机浏览器验证界面流程 |
 
-服务的启动和重启由用户操作。两条集成测试命令也由用户运行，因为测试辅助函数会启动临时 Front Day 服务。CI 在 Windows、macOS 和 Ubuntu 上执行构建与后端回归。[测试辅助函数](../tests/support.ts) · [CI 配置](../.github/workflows/engine-matrix.yml)
+服务的启动和重启由用户操作。两条集成测试命令也由用户运行，因为测试辅助函数会启动临时 OctoDay 服务。CI 在 Windows、macOS 和 Ubuntu 上执行构建与后端回归。[测试辅助函数](../tests/support.ts) · [CI 配置](../.github/workflows/engine-matrix.yml)
 
 ### 真实执行器发布回归
 
-在已启动并加载待验收代码的 Front Day 服务上运行。默认检查 Codex 和 Cursor 的连接及认证状态。通过 `--api` 选择实际配置的厂商 API 时，连接检查会向该厂商发送短测试消息。
+在已启动并加载待验收代码的 OctoDay 服务上运行。默认检查 Codex 和 Cursor 的连接及认证状态。通过 `--api` 选择实际配置的厂商 API 时，连接检查会向该厂商发送短测试消息。
 
 ```sh
 node scripts/release-smoke.ts --api api:deepseek

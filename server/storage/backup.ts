@@ -63,7 +63,7 @@ async function inNewDirectory(parent: string, prefix: string, task: (directory: 
 }
 
 export function createBackup(store: Store, parent: string, preferences: Preferences) {
-  return inNewDirectory(parent, '.front-day-backup-', async directory => {
+  return inNewDirectory(parent, '.octoday-backup-', async directory => {
     // copyTo takes a consistent SQLite snapshot and copies its matching key before the next request can write.
     const target = store.copyTo(join(directory, database), () => {})
     let counts: StorageBackupResult['counts']
@@ -86,7 +86,7 @@ export async function prepareRestore(source: string, parent: string) {
   let manifest: z.infer<typeof manifestSchema>
   try { manifest = manifestSchema.parse(JSON.parse(await readFile(path, 'utf8'))) }
   catch { throw new HttpError(400, '备份清单格式不正确或版本不受支持') }
-  return inNewDirectory(parent, '.front-day-restore-', async directory => {
+  return inNewDirectory(parent, '.octoday-restore-', async directory => {
     for (const file of files) {
       const expected = manifest.hashes[file]
       if (!expected) continue

@@ -6,31 +6,35 @@
 
 ## 启动方式
 
-在 Front Day 仓库根目录运行。两种方式都需要 Node.js 24+、pnpm 和已安装的依赖（`pnpm install`）。
+在 OctoDay 仓库根目录运行。两种方式都需要 Node.js 24+、pnpm 和已安装的依赖（`pnpm install`）。
 
 | 用途 | 命令 |
 | --- | --- |
-| 开发 | `pnpm dev` |
-| 运行构建结果 | 先运行 `pnpm build`，再运行 `pnpm start` |
+| 开发 | `pnpm octoday dev` |
+| 运行构建结果 | 先运行 `pnpm build`，再运行 `pnpm octoday start` |
 
 服务只监听 `127.0.0.1`，默认端口是 `4317`。工作台采用本机单用户模式，请在本机访问。使用构建结果时，更新代码后需重新构建并重启服务。
 
+使用 `pnpm octoday --help` 可查看命令。如果已把项目的可执行命令链接到 PATH，也可直接运行 `octoday`。已有的 `pnpm dev`、`pnpm start` 和 `pnpm storage:compact` 仍可使用。
+
 ### 环境变量
 
-在启动 Front Day 的终端中设置。
+在启动 OctoDay 的终端中设置。
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `FRONT_DAY_PORT` | `4317` | 本机 HTTP 端口 |
-| `FRONT_DAY_DATA_DIR` | 仓库的 `.front-day/` | 默认数据目录。偏好文件已有数据目录时，优先使用保存的值 |
-| `FRONT_DAY_PREFERENCES_FILE` | 仓库的 `.front-day.preferences.json` | 本机偏好文件路径 |
-| `FRONT_DAY_BROWSER` | 查找常见安装路径 | 浏览器测试使用的 Chrome、Chromium 或 Edge 可执行文件 |
+| `OCTODAY_PORT` | `4317` | 本机 HTTP 端口 |
+| `OCTODAY_DATA_DIR` | 仓库的 `.octoday/` | 默认数据目录。偏好文件已有数据目录时，优先使用保存的值 |
+| `OCTODAY_PREFERENCES_FILE` | 仓库的 `.octoday.preferences.json` | 本机偏好文件路径 |
+| `OCTODAY_BROWSER` | 查找常见安装路径 | 浏览器测试使用的 Chrome、Chromium 或 Edge 可执行文件 |
+
+从旧版原地升级时，会继续读取已有的 `.front-day/` 数据库、密钥和 `.front-day.preferences.json` 偏好。新文件和旧文件同时存在时，默认优先使用新路径，保存的 `dataDirectory` 仍优先于默认数据目录。旧版的 `FRONT_DAY_*` 环境变量继续兼容，同一选项使用新旧变量时以 `OCTODAY_*` 为准。已配置的 MCP 连接与浏览器偏好可以继续使用。
 
 ## 本机 Agent
 
-在「引擎与 API」管理本机 CLI。Front Day 从 `PATH` 和常见安装目录发现 CLI，也可填写可执行文件的绝对路径。使用启动工作台的同一系统账户登录 CLI，再点「检查连接」。需要检查项目内的模型和模式配置时，在「连接检查目录」选择已登记的项目。
+在「引擎与 API」管理本机 CLI。OctoDay 从 `PATH` 和常见安装目录发现 CLI，也可填写可执行文件的绝对路径。使用启动工作台的同一系统账户登录 CLI，再点「检查连接」。需要检查项目内的模型和模式配置时，在「连接检查目录」选择已登记的项目。
 
-| 引擎 | Front Day 使用的入口 | 登录命令 |
+| 引擎 | OctoDay 使用的入口 | 登录命令 |
 | --- | --- | --- |
 | Cursor | `agent acp` | `agent login` |
 | Codex | `codex app-server --listen stdio://` | `codex login` |
@@ -61,22 +65,22 @@ URL 要素开启「任务开始时读取内容」后，可读取 `text/*`、XHTM
 
 | 文件 | 默认位置与用途 |
 | --- | --- |
-| `workbench.sqlite` | `.front-day/`，保存配置、任务和事件，使用 SQLite WAL 模式 |
-| `workbench.sqlite.key` | `.front-day/`，保存用于 AES-256-GCM 的密钥，首次保存加密凭据时生成 |
-| `workbench.sqlite.lock` | `.front-day/`，限制同一数据目录由一个服务进程使用 |
-| `.front-day.preferences.json` | 仓库根目录，保存数据目录、默认执行器、默认任务类型、跟随输出、最近任务数量和主题等偏好 |
+| `workbench.sqlite` | `.octoday/`，保存配置、任务和事件，使用 SQLite WAL 模式 |
+| `workbench.sqlite.key` | `.octoday/`，保存用于 AES-256-GCM 的密钥，首次保存加密凭据时生成 |
+| `workbench.sqlite.lock` | `.octoday/`，限制同一数据目录由一个服务进程使用 |
+| `.octoday.preferences.json` | 仓库根目录，保存数据目录、默认执行器、默认任务类型、跟随输出、最近任务数量和主题等偏好 |
 
 「设置 → 默认偏好」中的「会话响应等待时间（秒）」默认为 60 秒。它用于本机任务创建、恢复或分支会话，保存后从下一次连接生效。任务详情的「执行过程」记录请求结果、耗时和 ACP 历史回放进度。
 
-切换数据目录前，等任务和写入操作结束。在「设置」选择一个尚无 Front Day 数据的目录并保存，Front Day 会复制数据库和密钥并启用新目录，旧目录可作为备份。手动备份时先停止服务，一起保留数据库与已有密钥文件。需要恢复界面偏好时，一并备份偏好文件。
+切换数据目录前，等任务和写入操作结束。在「设置」选择一个尚无 OctoDay 数据的目录并保存，OctoDay 会复制数据库和密钥并启用新目录，旧目录可作为备份。手动备份时先停止服务，一起保留数据库与已有密钥文件。需要恢复界面偏好时，一并备份偏好文件。
 
 在「设置 → 存储管理」选择「创建备份」，可把运行中的一致性快照写入指定位置下的新目录。备份包含数据库、已有的凭据密钥、偏好和校验清单。保存备份时请保留整个目录，存放位置只应对有权使用这些凭据的人开放。
 
-恢复前使用「准备恢复副本」，选择备份目录和副本的存放位置。Front Day 校验文件摘要、SQLite 完整性及本机保存的凭据，在新目录准备数据和偏好。可用结果里给出的 `preferences.json` 作为 `FRONT_DAY_PREFERENCES_FILE`，由你启动并打开副本。项目的工作区文件、本机引擎原生会话和环境变量在各自位置管理。
+恢复前使用「准备恢复副本」，选择备份目录和副本的存放位置。OctoDay 校验文件摘要、SQLite 完整性及本机保存的凭据，在新目录准备数据和偏好。可用结果里给出的 `preferences.json` 作为 `OCTODAY_PREFERENCES_FILE`，由你启动并打开副本。项目的工作区文件、本机引擎原生会话和环境变量在各自位置管理。
 
 ## 桌面任务通知
 
-Front Day 标签页在前台时显示站内提醒。切到其他窗口或关闭所有标签页后，运行在已登录桌面会话中的 Front Day 服务可发送系统通知。系统通知的显示受桌面通知设置影响。
+OctoDay 标签页在前台时显示站内提醒。切到其他窗口或关闭所有标签页后，运行在已登录桌面会话中的 OctoDay 服务可发送系统通知。系统通知的显示受桌面通知设置影响。
 
 - Windows 使用系统通知区域，点击通知打开对应任务。
 - macOS 使用系统自带的 `osascript`。如果服务的 `PATH` 中有 `terminal-notifier`，系统通知可以直接打开任务。

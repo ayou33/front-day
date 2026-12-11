@@ -475,11 +475,11 @@ test('后台 MCP 配置刷新识别外部修改与删除，并保留用户配置
   assert.equal(JSON.parse(await readFile(config, 'utf8')).mcpServers.user.command, 'custom')
   await writeFile(config, '{"mcpServers":{"custom":{"command":"external"}}}')
   await automatic.refresh(true)
-  assert.ok(JSON.parse(await readFile(config, 'utf8')).mcpServers['front-day'])
+  assert.ok(JSON.parse(await readFile(config, 'utf8')).mcpServers.octoday)
   assert.equal(JSON.parse(await readFile(config, 'utf8')).mcpServers.custom.command, 'external')
   await rm(config)
   await automatic.refresh(true)
-  assert.ok(JSON.parse(await readFile(config, 'utf8')).mcpServers['front-day'])
+  assert.ok(JSON.parse(await readFile(config, 'utf8')).mcpServers.octoday)
   store.saveWorkspaceSettings(registered.id, { tokenHashes: [], iterations: {}, autoMcp: false })
   await automatic.refresh(true)
   assert.deepEqual(automatic.status(registered.id), { enabled: false, results: [] })
@@ -494,7 +494,7 @@ test('同一 Git 仓库共用 worktree 探测，新增 worktree 会刷新缓存'
   await mkdir(child)
   await writeFile(join(child, 'file.txt'), 'fixture')
   await git('add', 'subproject')
-  await git('-c', 'user.name=Front Day Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture')
+  await git('-c', 'user.name=OctoDay Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture')
   const cache: WorktreeCache = new Map()
   const scan = { cache, pending: new Map<string, Promise<string>>(), background: true }
   const rootProject = { ...project, directory: h.project }

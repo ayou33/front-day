@@ -93,7 +93,7 @@ export async function createWorkspaceConnection(store: Store, projectId: string,
   url.searchParams.set('workspace', directory)
   const hook = fileURLToPath(new URL('../cursor-workspace-hook.ts', import.meta.url))
   return {
-    config: { mcpServers: { [`front-day-${projectId}`]: { url: url.href, headers: { Authorization: `Bearer ${token}` } } } },
+    config: { mcpServers: { [`octoday-${projectId}`]: { url: url.href, headers: { Authorization: `Bearer ${token}` } } } },
     cursorHooks: { version: 1, hooks: { sessionStart: [{ command: `"${process.execPath}" "${hook}" "${projectId}"` }] } },
   }
 }

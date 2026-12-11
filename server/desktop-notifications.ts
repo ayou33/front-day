@@ -40,12 +40,12 @@ $ErrorActionPreference = 'Stop'
 if (-not [Environment]::UserInteractive) { exit 2 }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-$payload = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:FRONT_DAY_NOTICE_PAYLOAD)) | ConvertFrom-Json
+$payload = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:OCTODAY_NOTICE_PAYLOAD)) | ConvertFrom-Json
 $icon = New-Object System.Windows.Forms.NotifyIcon
 $timer = New-Object System.Windows.Forms.Timer
 try {
   $icon.Icon = [System.Drawing.SystemIcons]::Information
-  $icon.Text = 'Front Day'
+  $icon.Text = 'OctoDay'
   $icon.add_BalloonTipClicked({ Start-Process -FilePath $payload.url; [System.Windows.Forms.Application]::ExitThread() })
   $icon.add_BalloonTipClosed({ [System.Windows.Forms.Application]::ExitThread() })
   $timer.Interval = 12000
@@ -65,7 +65,7 @@ function windowsTaskNotification(notice: DesktopPayload) {
   const root = process.env.SystemRoot
   const program = root ? join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : 'powershell.exe'
   const child = spawn(program, ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', windowsScript], {
-    env: { ...process.env, FRONT_DAY_NOTICE_PAYLOAD: payload }, windowsHide: true, stdio: 'ignore', timeout: 15_000,
+    env: { ...process.env, OCTODAY_NOTICE_PAYLOAD: payload }, windowsHide: true, stdio: 'ignore', timeout: 15_000,
   })
   child.once('error', error => console.error(`Windows 任务通知无法启动 · ${error.message}`))
   child.once('exit', code => { if (code) console.error(`Windows 任务通知未送达 · 退出码 ${code}`) })
@@ -75,7 +75,7 @@ function windowsTaskNotification(notice: DesktopPayload) {
 export function createDesktopNotifier(platform = process.platform, command: DesktopCommand = desktopCommand, openUrl = openDesktopUrl) {
   let linuxHelp: Promise<string> | undefined
   return async (notice: TaskNotification, origin: string) => {
-    const payload = { title: `Front Day · ${notice.label}`,
+    const payload = { title: `OctoDay · ${notice.label}`,
       body: [notice.title, notice.stage].filter(Boolean).join(' · ').replaceAll('\0', '').slice(0, 180).toWellFormed(),
       url: new URL(taskNotificationPath(notice), origin).href }
     try {
@@ -87,15 +87,15 @@ export function createDesktopNotifier(platform = process.platform, command: Desk
       const help = await linuxHelp
       const actions = /--action\b/.test(help)
       const args = ['--expire-time=10000']
-      if (/--app-name\b/.test(help)) args.push('--app-name=Front Day')
-      if (actions) args.push('--action=front-day-open=打开任务')
+      if (/--app-name\b/.test(help)) args.push('--app-name=OctoDay')
+      if (actions) args.push('--action=octoday-open=打开任务')
       args.push('--', payload.title, plainNotificationBody(payload.body))
       const picked = await command('notify-send', args, 12_000).catch(error => {
         // A desktop may keep a notification after notify-send stops waiting for its action.
         if (actions && error?.killed && error?.signal === 'SIGTERM') return ''
         throw error
       })
-      if (actions && picked.trim() === 'front-day-open') openUrl(payload.url)
+      if (actions && picked.trim() === 'octoday-open') openUrl(payload.url)
     } catch (error) {
       if (platform === 'linux' && isMissing(error)) throw new Error('Linux 系统通知需要可用的 notify-send')
       const result = error as NodeJS.ErrnoException & { signal?: string }
