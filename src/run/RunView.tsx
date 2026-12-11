@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, Archive, ArchiveRestore, ArrowLeft, ArrowRight, CircleCheck, CircleDashed, FlaskConical, Hourglass, MessageSquare, Pencil, Play, RotateCcw, Square, Terminal } from 'lucide-react'
-import { canArchiveTask, canEditTask, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
+import { canArchiveTask, canEditTask, executionStatusLabels, isApiExecutor, terminalStatuses } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { Catalog, ContextDifference, Conversation, Run, RunRecord } from '../../shared/contracts.ts'
 import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
@@ -454,7 +454,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
             {stage.engine && current?.sessionId && <SessionIdCopy key={current.sessionId} id={current.sessionId} api={isApiExecutor(stage.engine)} />}
           </div>
           <div className="run-exec-status">
-            <Status status={status} announce />
+            <Status status={status} label={executionStatusLabels[status]} announce />
             {sessionWait && <SessionWaitControl deadlineAt={sessionWait.deadlineAt} disabled={busy}
               reset={() => void action('reset-session-wait', { requestId: sessionWait.requestId })} />}
           </div>

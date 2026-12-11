@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Activity, Archive, ArchiveRestore, ArrowRight, ChevronRight, Search, Trash2 } from 'lucide-react'
-import { canArchiveTask } from '../../shared/contracts.ts'
+import { canArchiveTask, executionStatusLabels } from '../../shared/contracts.ts'
 import type { Catalog, RunPage, RunStatus, RunSummary } from '../../shared/contracts.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import { read, request } from '../api.ts'
@@ -10,7 +10,7 @@ import type { AttentionFilters, TaskHistoryScope } from '../routes.ts'
 import { dateTime, Empty, ErrorLine, formatDuration, message, SectionHeading } from '../components/ui.tsx'
 import { TaskAttentionList } from './TaskAttentionList.tsx'
 import type { useTaskAttention } from './TaskAttentionList.tsx'
-import { executionStatusLabels, LatestExecutionStatus, TaskScheduleStatus } from './TaskListStatus.tsx'
+import { LatestExecutionStatus, TaskScheduleStatus } from './TaskListStatus.tsx'
 
 const viewModes = { list: '列表', project: '按项目', iteration: '按迭代' } as const
 type ViewMode = keyof typeof viewModes

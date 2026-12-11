@@ -37,8 +37,6 @@
   font-size: 12px;
   font-weight: 550;
   background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
 }
 .run-scope-sep { color: var(--muted-2); }
 .run-scope a { color: inherit; text-decoration: none; transition: color var(--dur) var(--ease); }
@@ -95,15 +93,14 @@
 .run-stage small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
 .run-stage i { width: 6px; height: 6px; margin-left: auto; background: var(--brand-500); border-radius: 50%; box-shadow: 0 0 0 3px var(--brand-tint); }
 
-.event-panel { display: flex; flex: 1; flex-direction: column; min-height: 240px; }
+/* The run detail card stays borderless; only an abnormal result shows its border. */
+.event-panel { display: flex; flex: 1; flex-direction: column; min-height: 240px; border: 1px solid transparent; }
 .run-border-ribbon {
   position: absolute; z-index: 1; inset: -4px; display: block;
   width: calc(100% + 8px); height: calc(100% + 8px); pointer-events: none; filter: blur(.45px);
 }
-.event-panel[data-execution-state='failed'] { border-color: #f04452; }
-.event-panel[data-execution-state='succeeded'] { border-color: #12a756; }
+.event-panel[data-execution-state='failed'] { border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); }
 :root[data-theme='dark'] .event-panel[data-execution-state='failed'] { border-color: #ff6569; }
-:root[data-theme='dark'] .event-panel[data-execution-state='succeeded'] { border-color: #46e685; }
 
 .event-panel > :not(.output-viewport) { flex-shrink: 0; }
 .run-followup-queue {
@@ -350,7 +347,6 @@
 .conversation-branch-select select { width: auto; max-width: min(32vw, 230px); min-height: 32px; }
 .run-overview-page { display: grid; gap: var(--run-content-gap); min-width: 0; padding: 14px; }
 .run-overview-page > .execution-records {
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
 }
 .run-overview-page > .execution-records { background: var(--surface-2); }
@@ -469,7 +465,6 @@
   min-width: 0;
   padding: 12px 14px;
   background: var(--surface-2);
-  border: 1px solid var(--line-soft);
   border-radius: var(--radius-md);
 }
 .run-evidence-card header { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -567,7 +562,6 @@
   margin-top: 2px;
   padding: 0;
   overflow: hidden;
-  color: var(--muted);
   font-size: 12px;
   background: var(--surface);
   border: 1px solid var(--line-soft);
@@ -687,7 +681,7 @@
 .markdown a { font-weight: 550; }
 .agent-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--run-content-gap); }
 
-.event-item { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.event-item { background: var(--surface); border-radius: 12px; overflow: hidden; }
 .event-item summary {
   display: flex;
   align-items: center;

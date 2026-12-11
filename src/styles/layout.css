@@ -146,13 +146,19 @@ button:disabled { cursor: default; opacity: .5; }
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 8px;
-  border: 1px solid var(--line);
+  padding: 4px 9px;
+  border: 0;
   border-radius: 999px;
-  background: var(--surface-2);
+  background: var(--surface-3);
   color: var(--muted);
   text-decoration: none;
   white-space: nowrap;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.plan-brief-item .plan-brief-label {
+  color: inherit;
+  font-weight: inherit;
 }
 
 .plan-brief-item b {
@@ -162,20 +168,12 @@ button:disabled { cursor: default; opacity: .5; }
 }
 
 .plan-brief-item:hover {
-  border-color: var(--brand-500);
+  background: color-mix(in srgb, var(--ink) 7%, var(--surface-3));
   color: var(--ink-2);
 }
 
-.plan-brief-item.has-items {
-  border-color: var(--brand-tint-2);
-  background: var(--brand-tint);
-  color: var(--brand-ink);
-}
-
 .plan-brief-item.has-items b { color: var(--brand-ink); }
-.plan-brief-active.has-items { border-color: var(--info-line); background: var(--info-soft); color: var(--info); }
 .plan-brief-active.has-items b { color: var(--info); }
-.plan-brief-overdue.has-items { border-color: var(--danger-line); background: var(--danger-soft); color: var(--danger); }
 .plan-brief-overdue.has-items b { color: var(--danger); }
 .plan-brief-sep { width: 1px; height: 14px; background: var(--line); }
 
@@ -350,7 +348,7 @@ button:disabled { cursor: default; opacity: .5; }
   color: var(--on-brand);
   background-image: linear-gradient(180deg, var(--primary-hover-1), var(--primary-hover-2));
 }
-.button.compact { min-height: 32px; padding: 0 11px; font-size: 12.5px; border-radius: 9px; }
+.button.compact { min-height: 32px; padding: 0 11px; font-size: 12.5px; border-radius: 9px; text-decoration: none; }
 .button.plain { border-color: transparent; background: transparent; box-shadow: none; color: var(--brand-ink); }
 .copy-feedback { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .button.danger { border-color: var(--danger-line); background: var(--danger-soft); color: var(--danger); }
@@ -388,7 +386,6 @@ button:disabled { cursor: default; opacity: .5; }
   min-width: 0;
   overflow: hidden;
   background: var(--surface);
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
 }
@@ -460,7 +457,7 @@ input:not([type=checkbox], [type=radio]), select, textarea {
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
-  box-shadow: inset 0 1px 2px rgba(16, 32, 24, .04);
+  box-shadow: inset 0 1px 2px rgba(9, 15, 32, .04);
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 input:not([type=checkbox], [type=radio]):hover, select:hover, textarea:hover { border-color: var(--muted-2); }
@@ -503,7 +500,7 @@ select {
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
-  box-shadow: inset 0 1px 2px rgba(16, 32, 24, .04);
+  box-shadow: inset 0 1px 2px rgba(9, 15, 32, .04);
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 .search:focus-within { border-color: var(--brand-500); box-shadow: 0 0 0 3px var(--ring); }
@@ -674,7 +671,12 @@ th.history-group { color: var(--ink-3); text-align: left; }
 
 .status--queued { background: transparent; color: var(--ink-3); outline: 1px dashed var(--muted); outline-offset: -1px; }
 .status--saved { --st-soft: var(--violet-soft); --st-ink: var(--violet); --st-line: var(--violet-line); }
-.status--running { color: white; background: #55ef85; border-radius: 999px; box-shadow: 0 0 9px 2px #55ef8560; }
+.status--running {
+  color: var(--status-running-ink);
+  background: var(--status-running-bg);
+  border-radius: 999px;
+  box-shadow: 0 0 0 3px var(--status-running-halo);
+}
 .status--succeeded { background: transparent; color: var(--ok); }
 .status--waiting_approval, .status--waiting_input, .status--waiting_stage { --st-soft: var(--warn-soft); --st-ink: var(--warn); --st-line: var(--warn-line); }
 .status--failed { --st-soft: var(--danger-soft); --st-ink: var(--danger); --st-line: var(--danger-line); }

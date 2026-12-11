@@ -7,7 +7,7 @@
     var dark = mode === 'dark' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     var meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) meta.setAttribute('content', dark ? '#090f0c' : '#f2f4ee')
+    if (meta) meta.setAttribute('content', dark ? '#0e0f10' : '#f5f6f8')
   } catch (error) {
     /* localStorage can be unavailable; the app applies the saved theme after load. */
   }

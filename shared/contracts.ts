@@ -215,6 +215,11 @@ export const statusLabels: Record<RunStatus, string> = {
   stopped: '已停止', interrupted: '已中断',
 }
 
+/** Execution wording shared by the task list's 最近执行状态 column and the task detail status. */
+export const executionStatusLabels: Record<RunStatus, string> = {
+  ...statusLabels, saved: '尚未执行', succeeded: '执行成功', failed: '执行失败',
+}
+
 export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending' | 'started' | 'updatedAt' | 'revision' | 'approvalMode' | 'durationMs' | 'continuation' | 'sessionWait' | 'queuedFollowups' | 'recovery' | 'reviewItems'> & {
   error?: string | null; archivedAt?: string | null; context?: ContextSnapshot & Pick<Run, 'savedContext'>
   task?: Pick<Run, 'title' | 'hasCustomTitle' | 'goal' | 'goalImages' | 'brief' | 'details' | 'taskType' | 'apiFiles' | 'apiExcluded' | 'extraResourceIds' | 'workspaceDirectory' | 'dueDate' | 'taskPlan'>

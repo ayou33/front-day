@@ -12,7 +12,7 @@ export function applyTheme(theme: ThemeMode | undefined) {
   const resolved = resolveTheme(theme)
   document.documentElement.dataset.theme = resolved
   const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', resolved === 'dark' ? '#090f0c' : '#f2f4ee')
+  if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0e0f10' : '#f5f6f8')
   return resolved
 }
 
