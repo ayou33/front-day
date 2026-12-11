@@ -7,7 +7,7 @@ import { request, runAction } from './api.ts'
 import { PlanBrief } from './plans/PlanBrief.tsx'
 import { TaskNotifications } from './tasks/TaskNotifications.tsx'
 import { useTaskAttention } from './tasks/TaskAttentionList.tsx'
-import { useRecentRuns } from './tasks/useRecentRuns.ts'
+import { useRecentProjectTasks, useRecentRuns } from './tasks/useRecentRuns.ts'
 import { useWorkspaceData } from './useWorkspaceData.ts'
 import { PageBoundary } from './components/PageBoundary.tsx'
 import { landingProjectId } from './catalog/project-overview.ts'
@@ -37,6 +37,8 @@ export function App() {
   const attention = useTaskAttention(preferences.dataDirectory, service === 'ready')
   const projectId = route.page === 'projects' ? landingProjectId(catalog.projects, route.id) : ''
   const runs = useRecentRuns(projectId, route.iterationId, preferences.recentTaskLimit, preferences.dataDirectory)
+  const overviewTasks = useRecentProjectTasks(route.page === 'projects' && !projectId && catalog.projects.some(project => !project.archivedAt),
+    preferences.dataDirectory)
   const [error, setError] = useState('')
   const [runVersion, setRunVersion] = useState(0)
   const [taskTarget, setTaskTarget] = useState<{ projectId: string; iterationId?: string; workspaceDirectory?: string; chooseProjectScope?: boolean
@@ -135,7 +137,7 @@ export function App() {
         <ErrorLine text={error || serviceError} />
         {service === 'loading' ? <div className="loading" role="status">正在连接工作台…</div> : <PageBoundary key={route.page} label={pages[route.page].label}>
           {route.page === 'projects' && <ProjectsView catalog={catalog} refresh={refresh} projectId={projectId} projectLanding={!route.id} iterationId={route.iterationId}
-            taskPlanBrief={taskPlanBrief} attention={attention.items} focusElements={route.focusElements} select={(id, iterationId) => go('projects', id, iterationId)}
+            taskPlanBrief={taskPlanBrief} overviewTasks={overviewTasks} attention={attention.items} focusElements={route.focusElements} select={(id, iterationId) => go('projects', id, iterationId)}
             startTask={(project, iteration, firstReadOnly) => void newTask(project, iteration, firstReadOnly)} runs={runs} openRun={openRun} />}
           {route.page === 'plans' && <PlansView key={preferences.dataDirectory} catalog={catalog} openRun={openRun}
             onChange={() => void Promise.allSettled([refreshPlans(), refresh()])} />}

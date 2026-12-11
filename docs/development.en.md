@@ -49,6 +49,7 @@ The UI calls the local server via same-origin `/api`. Common routes are listed b
 | `GET/POST /api/runs`, `GET/PUT /api/runs/:id` | List, create, or save runs; archived runs return summary fields needed for restoration |
 | `GET /api/runs/page`, `GET /api/runs/:id/related` | Paginate task history and fetch the current follow-up chain |
 | `GET /api/runs/recent-groups?projectId=…&iterationId=…&limit=…` | List recent task groups for a project or iteration. Each group includes the source, the latest matching task, and the fork count. The iteration is optional and the default limit is five groups |
+| `GET /api/runs/recent-groups?scope=overview&limit=3` | Fetch recent tasks for all unarchived projects in one request, grouped by project ID. Entries contain the title and latest run ID. The default is three per project, with a maximum of five |
 | `POST /api/config/plan-items/reorder` | Save the order for all plan IDs sharing one start date. Returns 409 if the set of plans has changed |
 | `GET /api/runs/:id/context-difference` | Inspect context differences for an unstarted run |
 | `GET /api/runs/:id/context/:entryId?stage=N` | Fetch full context entry content on demand (`stage` is 0-indexed) |

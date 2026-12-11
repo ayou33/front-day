@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { GoalImageContent } from '../../shared/goal-images.ts'
 import { maxGoalImageBytes } from '../../shared/goal-images.ts'
 import { reviewAttentionId, reviewImageId } from '../../shared/task-review.ts'
-import type { Attempt, Dispatch, FileChangePreview } from '../../shared/contracts.ts'
+import type { Attempt, Dispatch, FileChangePreview, RecentProjectTasks } from '../../shared/contracts.ts'
 import { terminalStatuses } from '../../shared/contracts.ts'
 import type { Account, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunStatus, RunSummary, ScheduledTask } from '../../shared/contracts.ts'
 import { scheduledPlanStatus } from '../../shared/plans.ts'
@@ -41,6 +41,15 @@ function historyScope({ archived, projectId, iterationId }: HistoryFilters) {
   if (projectId !== undefined) { where.push('project_id = ?'); params.push(projectId) }
   if (iterationId !== undefined) { where.push('iteration_id = ?'); params.push(iterationId === 'unassigned' ? '' : iterationId) }
   return { sql: where.join(' AND '), params }
+}
+
+function recentHistoryScope(filters: HistoryFilters) {
+  const scope = historyScope(filters)
+  if (filters.iterationId !== undefined) return scope
+  return { ...scope, sql: `${scope.sql} AND NOT EXISTS (
+    SELECT 1 FROM configs AS iteration WHERE iteration.kind = 'iterations' AND iteration.id = run_summaries.iteration_id
+      AND json_extract(iteration.json, '$.archivedAt') IS NOT NULL
+  )` }
 }
 const taskNoticeEvent = Symbol('task-notifications')
 
@@ -592,7 +601,7 @@ export class Store {
     return source && { source, runs: rows }
   }
 
-  private runGroups(filters: HistoryFilters, paginate: boolean): Pick<RunPage, 'records' | 'next'> {
+  private runGroups(filters: HistoryFilters): Pick<RunPage, 'records' | 'next'> {
     const { sql: scope, params } = historyScope(filters)
     const conditions: string[] = []
     const conditionParams: (string | number)[] = []
@@ -617,10 +626,16 @@ export class Store {
       FROM run_summaries AS summary WHERE ${scope} GROUP BY root_id
       ${conditions.length ? `HAVING ${conditions.join(' AND ')}` : ''}
       ORDER BY priority DESC, latest DESC, root_id DESC LIMIT ?`)
-      .all(...params, ...conditionParams, filters.limit + Number(paginate))
+      .all(...params, ...conditionParams, filters.limit + 1)
     const page = roots.slice(0, filters.limit)
+    const records = this.groupRecords(page.map(row => String(row.root_id)), { sql: scope, params }, true)
+    const last = page.at(-1)
+    return { records, next: last && roots.length > filters.limit ? `${last.priority}|${last.latest}|${last.root_id}` : undefined }
+  }
+
+  private groupRecords(roots: string[], { sql: scope, params }: ReturnType<typeof historyScope>, includeRounds: boolean): RunGroup[] {
     const members = this.db.prepare(`SELECT json FROM run_summaries WHERE root_id = ? AND ${scope}
-      ORDER BY updated_at DESC, id DESC${paginate ? '' : ' LIMIT 1'}`)
+      ORDER BY updated_at DESC, id DESC${includeRounds ? '' : ' LIMIT 1'}`)
     const sourceRun = this.db.prepare(`SELECT summary.json, json_extract(runs.json, '$.dueDate') AS due_date,
       json_extract(runs.json, '$.taskPlan.status') AS task_plan_status,
       json_extract(iteration.json, '$.schedule.status') AS iteration_plan_status
@@ -631,14 +646,13 @@ export class Store {
       ORDER BY created_at DESC, rowid DESC LIMIT 1`)
     const forkCount = this.db.prepare(`SELECT COUNT(*) AS count FROM run_summaries WHERE root_id = ?
       AND json_extract(json, '$.contextMode') = 'fork'`)
-    const records = page.flatMap(({ root_id }) => {
-      const root = String(root_id)
+    return roots.flatMap(root => {
       const runs = members.all(root, ...params).map(parse<RunSummary>)
       const row = sourceRun.get(root)
       const source = row ? parse<RunSummary>(row) : runs[0]
       const forks = forkCount.get(root)
       if (!source || !runs.length) return []
-      const delivery = paginate && (source.openReviewIds || source.stageNeedsReview || runs.some(run => run.stageNeedsReview))
+      const delivery = includeRounds && (source.openReviewIds || source.stageNeedsReview || runs.some(run => run.stageNeedsReview))
         ? this.taskDelivery(runs[0].id) : undefined
       let planStatus = (source.iterationId ? row?.iteration_plan_status : row?.due_date ? row.task_plan_status : undefined) as PlanStatus | null | undefined
       if (!source.iterationId && row?.due_date && !planStatus) {
@@ -652,16 +666,45 @@ export class Store {
       return [{ source, runs, forkCount: Number(forks?.count ?? 0), ...(delivery && { delivery: deliveryLabel(delivery) }),
         ...(planStatus && { planStatus }) }]
     })
-    const last = page.at(-1)
-    return { records, next: last && roots.length > filters.limit ? `${last.priority}|${last.latest}|${last.root_id}` : undefined }
+  }
+
+  private recentGroupRows(projectIds: string[], iterationId: string | undefined, limit: number) {
+    const { sql: scope, params } = recentHistoryScope({ archived: false, iterationId, limit })
+    return this.db.prepare(`WITH grouped AS (
+        SELECT project_id, root_id, MAX(updated_at) AS latest, MAX(CASE WHEN status = 'saved' THEN 1 ELSE 0 END) AS priority
+        FROM run_summaries WHERE ${scope} AND project_id IN (SELECT value FROM json_each(?))
+        GROUP BY project_id, root_id
+      ), ranked AS (
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY priority DESC, latest DESC, root_id DESC) AS position
+        FROM grouped
+      )
+      SELECT ranked.project_id, ranked.root_id, recent.id AS run_id,
+        COALESCE(json_extract(source.json, '$.title'), json_extract(recent.json, '$.title')) AS title
+      FROM ranked JOIN run_summaries recent ON recent.id = (
+        SELECT id FROM run_summaries WHERE ${scope} AND root_id = ranked.root_id AND project_id = ranked.project_id
+        ORDER BY updated_at DESC, id DESC LIMIT 1
+      )
+      LEFT JOIN run_summaries source ON source.id = ranked.root_id
+      WHERE ranked.position <= ? ORDER BY ranked.project_id, ranked.position`)
+      .all(...params, JSON.stringify(projectIds), ...params, limit)
   }
 
   recentRunGroups(projectId: string, iterationId: string | undefined, limit: number): RunGroup[] {
-    return this.runGroups({ projectId, iterationId, limit, archived: false }, false).records
+    const roots = this.recentGroupRows([projectId], iterationId, limit).map(row => String(row.root_id))
+    return this.groupRecords(roots, recentHistoryScope({ projectId, iterationId, limit, archived: false }), false)
+  }
+
+  recentProjectTasks(limit: number): RecentProjectTasks {
+    const projectIds = this.listConfig('projects').filter(project => !project.archivedAt).map(project => project.id)
+    const groups: RecentProjectTasks = Object.fromEntries(projectIds.map(id => [id, []]))
+    for (const { project_id, run_id, title } of this.recentGroupRows(projectIds, undefined, limit)) {
+      groups[String(project_id)].push({ runId: String(run_id), title: String(title) })
+    }
+    return groups
   }
 
   runPage(filters: HistoryFilters): RunPage {
-    const page = this.runGroups(filters, true)
+    const page = this.runGroups(filters)
     const projects = this.db.prepare('SELECT project_id AS id, MAX(project_name) AS name FROM run_summaries GROUP BY project_id').all()
       .map(row => ({ id: String(row.id), name: String(row.name) }))
     const iterations = this.db.prepare("SELECT iteration_id AS id, MAX(iteration_name) AS name, project_id FROM run_summaries WHERE iteration_id <> '' GROUP BY project_id, iteration_id").all()

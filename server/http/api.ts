@@ -481,6 +481,11 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
         return send(res, store.recentRuns(query.project, query.iteration, query.limit))
       }
       if (id === 'recent-groups') {
+        if (params.has('scope')) {
+          const query = z.object({ scope: z.literal('overview'), limit: z.coerce.number().int().min(1).max(5).default(3) })
+            .parse(Object.fromEntries(params))
+          return send(res, store.recentProjectTasks(query.limit))
+        }
         const query = z.object({ projectId: z.string().min(1).max(100), iterationId: z.string().min(1).max(100).optional(),
           limit: z.coerce.number().int().min(1).max(30).default(5) }).parse(Object.fromEntries(params))
         return send(res, store.recentRunGroups(query.projectId, query.iterationId, query.limit))
