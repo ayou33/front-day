@@ -210,3 +210,11 @@ export type RunState = Pick<Run, 'status' | 'stageIndex' | 'attempts' | 'pending
 }
 
 export type ScheduledTask = { rootId: string; runId: string; title: string; projectId: string; dueDate: string; status: RunStatus; complete: boolean; delivery?: string; plan?: Run['taskPlan'] }
+export type PlanCalendarData = {
+  items: PlanItem[]
+  iterations: Iteration[]
+  tasks: ScheduledTask[]
+  projects: Record<string, string>
+  marks: PlanDayMarks[]
+  order: Record<string, string[]>
+}

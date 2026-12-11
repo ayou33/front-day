@@ -1,7 +1,7 @@
 import { promptInstructions, promptTemplateDetail } from './prompts/templates.ts'
 import type { z } from 'zod'
 import { isApiExecutor, statusLabels, terminalStatuses } from '../shared/contracts.ts'
-import { planStatusLabels } from '../shared/plans.ts'
+import { planDatesOverlap, planStatusLabels } from '../shared/plans.ts'
 import { deliveryCounts, deliveryLabel } from '../shared/task-review.ts'
 import type { PlanReport } from '../shared/plans.ts'
 import type { planReportSchema } from '../shared/schemas.ts'
@@ -48,7 +48,7 @@ export async function buildPlanReport(store: Store, input: ReportInput, origin: 
   }
   const projects = new Map(store.listConfig('projects').map(project => [project.id, project.name]))
   const iterations = store.listConfig('iterations').filter(({ schedule, id, projectId }) =>
-    schedule && schedule.startDate <= input.endDate && schedule.endDate >= input.startDate
+    schedule && planDatesOverlap(schedule, input)
       && (!input.projectId || projectId === input.projectId) && (!input.iterationId || id === input.iterationId))
   const from = localBoundary(input.startDate)
   const until = localBoundary(input.endDate, 1)

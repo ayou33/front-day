@@ -15,7 +15,7 @@ import { sharing, usesProjectFiles } from '../../shared/task-context.ts'
 import { approvalLabels } from '../../shared/engines.ts'
 import type { ApprovalMode } from '../../shared/engines.ts'
 import type { Preferences } from '../../shared/preferences.ts'
-import { localPlanDate, pastPlanDateError } from '../../shared/plans.ts'
+import { localPlanDate, planDateError, taskPlanDates } from '../../shared/plans.ts'
 import type { PlanScheduleChange } from '../../shared/plans.ts'
 import { findExecutable } from '../executors/local/discovery.ts'
 import { compatibleSession, saveHandoff, stamp } from './continuation-context.ts'
@@ -54,6 +54,16 @@ const runningStatuses = new Set<RunStatus>(['running', 'waiting_input', 'waiting
 const time = () => new Date().toISOString()
 const maxRecordedFiles = 200
 const maxAttemptPreviewBytes = 512 * 1024
+function validateTaskPlan(dueDate: string | undefined, startDate?: string | null, previous?: Run) {
+  if (!dueDate) {
+    if (startDate) throw new HttpError(400, '请填写交付日期')
+    return
+  }
+  const previousDates = previous?.dueDate && taskPlanDates(previous.taskPlan?.startDate, previous.dueDate)
+  const error = planDateError(taskPlanDates(startDate, dueDate), localPlanDate(), previousDates || undefined)
+  if (error) throw new HttpError(400, error)
+}
+
 export class Workflow {
   private active = new Map<string, Control>()
   private closing = false
@@ -119,14 +129,12 @@ export class Workflow {
     const project = this.store.getConfig('projects', run.project.id)
     if (!project || project.archivedAt) throw new HttpError(409, '请先恢复任务所属项目')
     const { name, startDate, endDate, ...metadata } = patch
-    const previous = { startDate: run.taskPlan?.startDate ?? run.dueDate, endDate: run.dueDate }
-    const dates = { startDate: startDate ?? previous.startDate, endDate: endDate ?? previous.endDate }
-    if (dates.startDate > dates.endDate) throw new HttpError(400, '结束日期不能早于开始日期')
-    const error = pastPlanDateError(dates, localPlanDate(), previous)
-    if (error) throw new HttpError(400, error)
+    const selectedStart = startDate ?? run.taskPlan?.startDate ?? (endDate && endDate !== run.dueDate ? run.dueDate : undefined)
+    const dates = taskPlanDates(selectedStart, endDate ?? run.dueDate)
+    validateTaskPlan(dates.endDate, dates.startDate, run)
     this.store.saveRunPlan(run, {
       title: name ?? run.title, hasCustomTitle: name ? true : run.hasCustomTitle, dueDate: dates.endDate,
-      taskPlan: { ...run.taskPlan, ...metadata, startDate: dates.startDate },
+      taskPlan: { ...run.taskPlan, ...metadata, startDate: selectedStart },
     })
     return run
   }
@@ -209,9 +217,12 @@ export class Workflow {
         goalImages = [...goalImages ?? [], { id: randomUUID(), offset: input.goal?.length ?? 0, content: { mimeType, data: bytes.toString('base64') } }]
       }
     }
+    const dueDate = parent || iterationId ? undefined : input.dueDate ?? undefined
+    const planStartDate = parent || iterationId ? undefined : input.planStartDate ?? undefined
+    validateTaskPlan(dueDate, planStartDate)
     const run: Run = {
       id: input.requestId, title: input.title || defaultTaskTitle(input.goal), hasCustomTitle: !!input.title, brief: input.brief,
-      dueDate: parent || iterationId ? undefined : input.dueDate ?? undefined,
+      dueDate, taskPlan: planStartDate ? { startDate: planStartDate } : undefined,
       goalImages: goalImages?.map(({ id, offset }) => ({ id, offset })), reviewItems,
       goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode, project, firstReadOnly: input.firstReadOnly,
       iteration: this.taskIteration(project.id, iterationId), templateName: template?.name ?? '', templateId: template?.id, stages, resources,
@@ -258,9 +269,16 @@ export class Workflow {
       const prior = run.stages[index]
       if (stage.engine && prior?.kind === stage.kind && (!template || prior.name === stage.name)) stage.promptOverride = prior.promptOverride
     }
+    const directPlan = !run.continuation && !iterationId
+    const dueDate = directPlan ? (input.dueDate === undefined ? run.dueDate : input.dueDate ?? undefined) : undefined
+    const retainedStart = run.taskPlan?.startDate ?? (dueDate !== run.dueDate ? run.dueDate : undefined)
+    const planStartDate = directPlan && dueDate
+      ? (input.planStartDate === undefined ? retainedStart : input.planStartDate ?? undefined) : undefined
+    if (directPlan) validateTaskPlan(dueDate, planStartDate ?? input.planStartDate, run)
+    const taskPlan = dueDate && (run.taskPlan || planStartDate) ? { ...run.taskPlan, startDate: planStartDate } : undefined
     const updated: Run = {
       ...run, title: input.title || defaultTaskTitle(input.goal), hasCustomTitle: !!input.title,
-      dueDate: run.continuation || input.dueDate === undefined ? run.dueDate : iterationId ? undefined : input.dueDate ?? undefined,
+      dueDate, taskPlan,
       brief: input.brief, goal: input.goal, taskType, details: input.details, approvalMode: input.approvalMode,
       goalImages: input.goalImages?.map(({ id, offset }) => ({ id, offset })) ?? run.goalImages,
       reviewItems: run.continuation?.reviewItemId ? run.reviewItems : input.reviewItems ?? run.reviewItems,
@@ -270,12 +288,6 @@ export class Workflow {
       workspaceDirectory: selectedWorkspace ? project.directory : undefined,
       stages, resources, pending: [], error: undefined,
       accounts: catalog.accounts.filter(account => resources.some(resource => resource.accountId === account.id)),
-    }
-    if (iterationId || !updated.dueDate) {
-      updated.dueDate = undefined
-      updated.taskPlan = undefined
-    } else if (updated.taskPlan?.startDate && updated.taskPlan.startDate > updated.dueDate) {
-      updated.taskPlan = { ...updated.taskPlan, startDate: updated.dueDate }
     }
     this.store.saveRun(updated, true, true, input.goalImages)
     this.store.append(updated, 'system', '任务已更新', { text: '任务配置已更新，尚未开始执行' })

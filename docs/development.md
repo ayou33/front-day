@@ -83,7 +83,9 @@ node scripts/release-baseline.ts --run TASK_ID --workspace "/path/to/workspace" 
 | `GET /api/runs/page`、`GET /api/runs/:id/related` | 分页读取任务记录和当前续改链 |
 | `GET /api/runs/recent-groups?projectId=…&iterationId=…&limit=…` | 按会话读取项目或迭代的最近任务。每组返回会话来源、范围内的最近任务和分支数。迭代可省略，默认返回 5 组 |
 | `GET /api/runs/recent-groups?scope=overview&limit=3` | 一次读取所有未归档项目的近期任务，按项目 ID 分组，返回任务标题和最新一轮 ID。每个项目默认 3 条，最多 5 条 |
-| `POST /api/config/plan-items/reorder` | 传入同一开始日期的全部计划 ID，按数组顺序一次保存。计划集合已变化时返回 409 |
+| `GET /api/plans/calendar?startDate=…&endDate=…` | 一次读取日期范围内的手动计划、迭代排期、项目直属任务、日期标记和涉及的同日排序 |
+| `POST /api/plans/order` | 按 `{ date, ids }` 保存同一开始日期的混合顺序，返回合并后的顺序。未参与的同日条目保留位置 |
+| `POST /api/config/plan-items/reorder` | 兼容旧手动排序。传入该日所有手动计划 ID，返回按新顺序排列的手动计划。计划集合已变化时返回 409 |
 | `GET /api/runs/:id/context-difference` | 查看待开始任务的资料差异 |
 | `GET /api/runs/:id/session-context-usage` | 读取续接会话最近上报的上下文用量，缺少上报时按已记录历史估算 |
 | `GET /api/runs/:id/context/:entryId?stage=N` | 按需读取上下文条目全文，`stage` 从 0 开始 |

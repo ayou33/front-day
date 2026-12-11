@@ -105,7 +105,7 @@ export type TaskReviewWrite = z.infer<typeof taskReviewSchema>
 const dispatchFields = z.object({
   requestId: z.uuid(), projectId: id, iterationId: id.nullish(), goal: notes.trim().min(1).optional(), title: name.optional(),
   workspaceDirectory: path.optional(),
-  dueDate: planDateSchema.nullish(),
+  dueDate: planDateSchema.nullish(), planStartDate: planDateSchema.nullish(),
   goalImages: z.array(z.object({ id: z.uuid(), offset: z.number().int().min(0).max(100_000), content: goalImageContentSchema.optional() }))
     .max(maxGoalImages).refine(images => new Set(images.map(image => image.id)).size === images.length, '图片重复').optional(),
   reviewItems: z.array(z.object({ id: z.uuid(), text: z.string().trim().min(1).max(maxReviewRequirement) })).max(maxReviewItems)

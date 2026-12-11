@@ -6,10 +6,10 @@ import { DatabaseSync } from 'node:sqlite'
 import type { GoalImageContent } from '../../shared/goal-images.ts'
 import { maxGoalImageBytes } from '../../shared/goal-images.ts'
 import { reviewAttentionId, reviewImageId } from '../../shared/task-review.ts'
-import type { Attempt, Dispatch, FileChangePreview, RecentProjectTasks } from '../../shared/contracts.ts'
+import type { Attempt, Dispatch, FileChangePreview, PlanCalendarData, PlanDayMarks, RecentProjectTasks } from '../../shared/contracts.ts'
 import { terminalStatuses } from '../../shared/contracts.ts'
 import type { Account, Catalog, Config, ConfigKind, Entity, EventKind, Executor, Iteration, IterationAction, ProjectAction, Run, RunEvent, RunGroup, RunPage, RunState, RunStatus, RunSummary, ScheduledTask } from '../../shared/contracts.ts'
-import { scheduledPlanStatus } from '../../shared/plans.ts'
+import { byPlanOrder, planDatesOverlap, scheduledPlanStatus } from '../../shared/plans.ts'
 import type { PlanDates, PlanStatus } from '../../shared/plans.ts'
 import { taskTypeLabel } from '../../shared/context.ts'
 import type { TaskNotification } from '../../shared/task-notifications.ts'
@@ -52,6 +52,8 @@ function recentHistoryScope(filters: HistoryFilters) {
   )` }
 }
 const taskNoticeEvent = Symbol('task-notifications')
+const taskPlanStart = "COALESCE(json_extract(root.json, '$.taskPlan.startDate'), json_extract(root.json, '$.dueDate'))"
+const taskPlanOverlap = `json_extract(root.json, '$.dueDate') >= ? AND ${taskPlanStart} <= ?`
 
 function lockDatabase(file: string) {
   const lock = new DatabaseSync(`${file}.lock`)
@@ -176,14 +178,21 @@ export class Store {
     return this.transaction(() => {
       const startDate = this.getConfig('plan-items', ids[0])?.startDate
       const items = this.listConfig('plan-items').filter(item => item.startDate === startDate)
-      const byId = new Map(items.map(item => [item.id, item]))
-      if (ids.length !== items.length || new Set(ids).size !== ids.length || ids.some(id => !byId.has(id))) {
+      if (!startDate || ids.length !== items.length || new Set(ids).size !== ids.length || items.some(item => !ids.includes(item.id))) {
         throw new HttpError(409, '当天的计划项已变更，请刷新后再调整顺序')
       }
-      return ids.map((id, order) => {
-        const item = byId.get(id)!
-        return (item.order ?? 0) === order ? item : this.saveConfig('plan-items', { ...item, order }, id)
-      })
+      return this.persistCalendarOrder(startDate, ids).items
+    })
+  }
+
+  setLegacyPlanOrder(id: string, order: number) {
+    return this.transaction(() => {
+      const item = this.getConfig('plan-items', id)
+      if (!item) throw new HttpError(404, '计划项已删除')
+      const updated = this.saveConfig('plan-items', { ...item, order }, id)
+      const ids = this.listConfig('plan-items').filter(plan => plan.startDate === item.startDate).sort(byPlanOrder).map(plan => plan.id)
+      this.persistCalendarOrder(item.startDate, ids, false)
+      return updated
     })
   }
 
@@ -472,15 +481,14 @@ export class Store {
 
   private scheduledTaskRows({ startDate, endDate }: PlanDates, brief: boolean) {
     return this.db.prepare(`SELECT summary.id AS root_id, summary.project_id, latest.id AS run_id, latest.status,
-        json_extract(root.json, '$.title') AS title, json_extract(root.json, '$.dueDate') AS due_date,
+        json_extract(root.json, '$.title') AS title, json_extract(root.json, '$.dueDate') AS due_date, ${taskPlanStart} AS start_date,
         ${brief ? "json_extract(root.json, '$.taskPlan.status') AS plan_status" : "json_extract(root.json, '$.taskPlan') AS plan, latest_run.json"}
       FROM runs AS root JOIN run_summaries AS summary ON summary.id = root.id
       JOIN run_summaries AS latest ON latest.id = (SELECT recent.id FROM run_summaries AS recent
         WHERE recent.root_id = summary.id AND recent.archived = 0 ORDER BY recent.created_at DESC, recent.rowid DESC LIMIT 1)
       ${brief ? '' : 'JOIN runs AS latest_run ON latest_run.id = latest.id'}
       WHERE summary.id = summary.root_id AND summary.archived = 0 AND summary.iteration_id = ''
-        AND json_extract(root.json, '$.dueDate') >= ?
-        AND COALESCE(json_extract(root.json, '$.taskPlan.startDate'), json_extract(root.json, '$.dueDate')) <= ?
+        AND ${taskPlanOverlap}
       ORDER BY due_date, title`).all(startDate, endDate)
   }
 
@@ -515,33 +523,58 @@ export class Store {
     return Object.fromEntries(rows.map(row => [String(row.key).slice(prefix.length), parse<string[]>(row)]))
   }
 
+  private calendarProjects() {
+    const projects = new Map(this.listConfig('projects').filter(project => !project.archivedAt).map(project => [project.id, project.name]))
+    const iterations = this.listConfig('iterations').filter(iteration => !iteration.archivedAt && projects.has(iteration.projectId))
+    return { projects, iterations }
+  }
+
+  calendar(dates: PlanDates): PlanCalendarData {
+    const { projects, iterations } = this.calendarProjects()
+    const items = this.listConfig('plan-items').filter(item => planDatesOverlap(item, dates))
+    const scheduledIterations = iterations.filter(iteration => iteration.schedule && planDatesOverlap(iteration.schedule, dates))
+    const tasks = this.scheduledTasks(dates).filter(task => projects.has(task.projectId))
+    const datesWithPlans = new Set([
+      ...items.map(item => item.startDate),
+      ...scheduledIterations.map(item => item.schedule!.startDate),
+      ...tasks.map(task => task.plan?.startDate ?? task.dueDate),
+    ])
+    const prefix = 'calendar-plan-order:'
+    const orderRows = this.db.prepare('SELECT key, value AS json FROM settings WHERE key IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify([...datesWithPlans].map(date => prefix + date)))
+    const marks = this.db.prepare("SELECT json FROM configs WHERE kind = 'plan-day-marks' AND id BETWEEN ? AND ? ORDER BY id")
+      .all(dates.startDate, dates.endDate).map(parse<PlanDayMarks>)
+    return { items, iterations: scheduledIterations, tasks, projects: Object.fromEntries(projects), marks,
+      order: Object.fromEntries(orderRows.map(row => [String(row.key).slice(prefix.length), parse<string[]>(row)])) }
+  }
+
   saveCalendarPlanOrder(date: string, ids: string[]) {
-    this.transaction(() => {
-      for (const id of ids) {
-        let startDate: string | undefined
-        if (id.startsWith('iteration:')) {
-          const iteration = this.getConfig('iterations', id.slice(10))
-          const project = iteration && this.getConfig('projects', iteration.projectId)
-          if (iteration && !iteration.archivedAt && project && !project.archivedAt) startDate = iteration.schedule?.startDate
-        } else if (id.startsWith('task:')) {
-          const run = this.getRun(id.slice(5))
-          const project = run && this.getConfig('projects', run.project.id)
-          if (run?.dueDate && !run.iteration && !run.archivedAt && this.runRootId(run.id) === run.id && project && !project.archivedAt) {
-            startDate = run.taskPlan?.startDate ?? run.dueDate
-          }
-        } else startDate = this.getConfig('plan-items', id)?.startDate
-        if (startDate !== date) throw new HttpError(409, '计划日期已变化，请刷新后重排')
-      }
-      const manual = this.listConfig('plan-items').filter(item => item.startDate === date)
-      if (manual.length === ids.length && manual.every(item => ids.includes(item.id))) {
-        for (const item of manual) {
-          const order = ids.indexOf(item.id)
-          if (item.order !== order) this.saveConfig('plan-items', { ...item, order }, item.id)
-        }
-      }
-      this.db.prepare('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-        .run(`calendar-plan-order:${date}`, JSON.stringify(ids))
+    return this.transaction(() => this.persistCalendarOrder(date, ids).ids)
+  }
+
+  private persistCalendarOrder(date: string, ids: string[], updateManual = true) {
+    const { projects, iterations } = this.calendarProjects()
+    const manual = this.listConfig('plan-items').filter(item => item.startDate === date)
+    const candidates = [...manual, ...iterations.flatMap(({ id, name, projectId, schedule }) => schedule?.startDate === date
+      ? [{ id: `iteration:${id}`, name: `${projects.get(projectId)} / ${name}`, endDate: schedule.endDate }] : []),
+    ...this.scheduledTaskRows({ startDate: date, endDate: date }, true).flatMap(row => row.start_date === date && projects.has(String(row.project_id))
+      ? [{ id: `task:${row.root_id}`, name: `${projects.get(String(row.project_id))} / ${row.title}`, endDate: String(row.due_date) }] : [])]
+    const valid = new Set(candidates.map(item => item.id))
+    const changed = new Set(ids)
+    if (changed.size !== ids.length || ids.some(id => !valid.has(id))) throw new HttpError(409, '计划日期已变化，请刷新后重排')
+    const prior = this.calendarPlanOrder({ startDate: date, endDate: date })[date] ?? []
+    const ranks = new Map(prior.map((id, index) => [id, index - prior.length]))
+    let index = 0
+    const merged = candidates.map(item => ({ ...item, calendarOrder: ranks.get(item.id) })).sort(byPlanOrder)
+      .map(item => changed.has(item.id) ? ids[index++] : item.id)
+    const manualById = new Map(manual.map(item => [item.id, item]))
+    const items = merged.filter(id => manualById.has(id)).map((id, order) => {
+      const item = manualById.get(id)!
+      return !updateManual || (item.order ?? 0) === order ? item : this.saveConfig('plan-items', { ...item, order }, id)
     })
+    this.db.prepare('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .run(`calendar-plan-order:${date}`, JSON.stringify(merged))
+    return { ids: merged, items }
   }
 
   planReportRuns(iterationIds: string[], from: string, until: string, scope: PlanDates & { projectId?: string; iterationId?: string }) {
@@ -557,7 +590,7 @@ export class Store {
       FROM run_summaries AS summary JOIN runs ON runs.id = summary.id LEFT JOIN runs AS root ON root.id = summary.root_id
       WHERE summary.created_at < ?
         AND (summary.iteration_id IN (SELECT value FROM json_each(?))
-          OR (summary.iteration_id = '' AND json_extract(root.json, '$.dueDate') BETWEEN ? AND ?))
+          OR (summary.iteration_id = '' AND ${taskPlanOverlap}))
         ${scope.projectId ? 'AND summary.project_id = ?' : ''} ${scope.iterationId ? 'AND summary.iteration_id = ?' : ''}
       ORDER BY summary.created_at DESC, runs.rowid DESC`).all(until, from, until, JSON.stringify(iterationIds), scope.startDate, scope.endDate,
         ...(scope.projectId ? [scope.projectId] : []), ...(scope.iterationId ? [scope.iterationId] : []))

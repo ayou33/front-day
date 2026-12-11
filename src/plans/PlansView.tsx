@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { CalendarRange, ChevronLeft, ChevronRight, Download, Plus } from 'lucide-react'
-import type { Catalog, Iteration, PlanDayMarks, PlanItem, RunGroup, ScheduledTask } from '../../shared/contracts.ts'
-import { isPlanOverdue, localPlanDate, pastPlanDateError, planCompleteBlockedReason, planPostponementNoteMax, planStartBlockedReason, planStatuses, planStatusLabels, scheduledPlanStatus } from '../../shared/plans.ts'
+import { CalendarRange, ChevronLeft, ChevronRight, Download, Plus, Settings2 } from 'lucide-react'
+import type { Catalog, Iteration, PlanCalendarData, PlanItem, RunGroup } from '../../shared/contracts.ts'
+import { isPlanOverdue, localPlanDate, planDateError, planCompleteBlockedReason, planPostponementNoteMax, planStartBlockedReason, planStatuses, planStatusLabels, scheduledPlanStatus } from '../../shared/plans.ts'
 import type { PlanDates, PlanScheduleChange } from '../../shared/plans.ts'
 import { read, request, saveConfig } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
@@ -22,105 +22,78 @@ import '../styles/plans.css'
 const earliestMonth = earliestDate.slice(0, 7)
 const latestMonth = latestDate.slice(0, 7)
 const planMonthLabel = (month: string) => `${Number(month.slice(0, 4))} 年 ${Number(month.slice(5))} 月`
+const wheelPreferenceKey = 'front-day-plan-wheel-behavior'
+type WheelBehavior = 'scroll' | 'month' | 'reverse-month'
 
-export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; onChange?: () => void; openRun: (id: string) => void }) {
+function savedWheelBehavior(): WheelBehavior {
+  try {
+    const saved = localStorage.getItem(wheelPreferenceKey)
+    if (saved === 'scroll' || saved === 'month' || saved === 'reverse-month') return saved
+    if (localStorage.getItem('front-day-plan-wheel-inverted') === '1') return 'reverse-month'
+  } catch { /* private mode */ }
+  return 'scroll'
+}
+
+export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; onChange?: (iterationChanged?: boolean) => void; openRun: (id: string) => void }) {
   const today = localPlanDate()
   const [month, setMonth] = useState(() => today.slice(0, 7))
-  const [items, setItems] = useState<PlanItem[] | null>(null)
+  const [calendarSnapshot, setCalendarSnapshot] = useState<{ month: string; data: PlanCalendarData }>()
+  const [calendarFailure, setCalendarFailure] = useState<{ month: string; text: string }>()
+  const [version, invalidateCalendar] = useState(0)
+  const calendar = calendarSnapshot?.month === month ? calendarSnapshot.data : undefined
+  const calendarError = calendarFailure?.month === month ? calendarFailure.text : ''
   const [report, setReport] = useState<{ iterationId?: string } | null>(null)
   const [planIterationId, setPlanIterationId] = useState('')
-  const [taskSchedule, setTaskSchedule] = useState<{ month: string; tasks: ScheduledTask[] }>()
-  const [taskScheduleError, setTaskScheduleError] = useState('')
-  const [scheduleVersion, refreshSchedule] = useState(0)
-  const [orderByDate, setOrderByDate] = useState<Record<string, string[]>>({})
   const calendarItems = useMemo<CalendarPlan[]>(() => {
-    const projectNames = new Map(catalog.projects.filter(item => !item.archivedAt).map(item => [item.id, item.name]))
-    const iterations = catalog.iterations.flatMap(item => item.schedule && !item.archivedAt && projectNames.has(item.projectId) ? [{
+    if (!calendar) return []
+    const iterations = calendar.iterations.flatMap(item => item.schedule ? [{
       ...item.schedule, id: `iteration:${item.id}`, iterationId: item.id,
-      name: `${projectNames.get(item.projectId)} / ${item.name}`, linkedName: item.name, notes: item.schedule.notes ?? '', sourceSummary: item.description,
+      name: `${calendar.projects[item.projectId]} / ${item.name}`, linkedName: item.name, notes: item.schedule.notes ?? '', sourceSummary: item.description,
     }] : [])
-    const tasks = taskSchedule?.month === month ? taskSchedule.tasks : []
-    return [...(items ?? []), ...iterations, ...tasks.filter(task => projectNames.has(task.projectId)).map((task): CalendarPlan => ({
+    return [...calendar.items, ...iterations, ...calendar.tasks.map((task): CalendarPlan => ({
       id: `task:${task.rootId}`, taskId: task.rootId, runId: task.runId, startDate: task.plan?.startDate ?? task.dueDate, endDate: task.dueDate,
       status: scheduledPlanStatus(task), linkedName: task.title,
-      name: `${projectNames.get(task.projectId)} / ${task.title}`, notes: task.plan?.notes ?? '', postponementNote: task.plan?.postponementNote, sourceSummary: task.delivery,
+      name: `${calendar.projects[task.projectId]} / ${task.title}`, notes: task.plan?.notes ?? '', postponementNote: task.plan?.postponementNote, sourceSummary: task.delivery,
     }))].map(item => {
-      const order = orderByDate[item.startDate]
+      const order = calendar.order[item.startDate]
       const index = order?.indexOf(item.id) ?? -1
       return { ...item, calendarOrder: index < 0 ? undefined : index - order.length }
     })
-  }, [items, catalog.iterations, catalog.projects, taskSchedule, month, orderByDate])
+  }, [calendar])
   const [editing, setEditing] = useState<{ item: CalendarPlan; autoEnd?: boolean } | null>(null)
-  const planIteration = catalog.iterations.find(item => item.id === planIterationId)
+  const planIteration = calendar?.iterations.find(item => item.id === planIterationId)
   const [postponing, setPostponing] = useState<CalendarPlan | null>(null)
   const [markDate, setMarkDate] = useState('')
-  const [marks, setMarks] = useState<PlanDayMarks[] | null>(null)
-  const [markError, setMarkError] = useState('')
-  const [markLoadAttempt, setMarkLoadAttempt] = useState(0)
   const [movingId, setMovingId] = useState('')
   const [menu, setMenu] = useState<{ item: CalendarPlan } & PlanMenuPoint | null>(null)
   const [actingId, setActingId] = useState('')
   const [monthPicker, setMonthPicker] = useState(false)
   const [pickerYear, setPickerYear] = useState(() => Number(today.slice(0, 4)))
   const monthWrap = useRef<HTMLSpanElement>(null)
-  const [wheelInverted, setWheelInverted] = useState(() => {
-    try { return localStorage.getItem('front-day-plan-wheel-inverted') === '1' } catch { return false }
-  })
+  const [wheelBehavior, setWheelBehavior] = useState(savedWheelBehavior)
+  const [calendarSettings, setCalendarSettings] = useState(false)
   const [error, setError] = useState('')
-  const [loadAttempt, setLoadAttempt] = useState(0)
   const calendarPanel = useRef<HTMLElement>(null)
-  const marksByDate = useMemo(() => new Map(marks?.map(entry => [entry.id, entry.marks])), [marks])
+  const marksByDate = useMemo(() => new Map(calendar?.marks.map(entry => [entry.id, entry.marks])), [calendar])
   const [firstVisibleDate, lastVisibleDate] = useMemo(() => {
     const dates = calendarWeeks(month).flat().filter((date): date is string => !!date)
     return [dates[0], dates[dates.length - 1]]
   }, [month])
-  const firstOrderDate = calendarItems.reduce((first, item) =>
-    item.startDate < first && item.endDate >= firstVisibleDate ? item.startDate : first, firstVisibleDate)
-
   useEffect(() => {
     const query = new URLSearchParams({ startDate: firstVisibleDate, endDate: lastVisibleDate })
     return pollVisible(async signal => {
       try {
-        const tasks = await read<ScheduledTask[]>(`/plans/tasks?${query}`, signal)
-        if (!signal.aborted) { setTaskSchedule({ month, tasks }); setTaskScheduleError('') }
+        const data = await read<PlanCalendarData>(`/plans/calendar?${query}`, signal)
+        if (!signal.aborted) { setCalendarSnapshot({ month, data }); setCalendarFailure(undefined) }
       } catch (error) {
-        if (!signal.aborted) setTaskScheduleError(`读取任务排期失败。${message(error)}`)
+        if (!signal.aborted) setCalendarFailure({ month, text: message(error) })
       }
     })
-  }, [firstVisibleDate, lastVisibleDate, month, scheduleVersion])
+  }, [firstVisibleDate, lastVisibleDate, month, version])
 
   useEffect(() => {
-    const controller = new AbortController()
-    const query = new URLSearchParams({ startDate: firstOrderDate, endDate: lastVisibleDate })
-    void read<Record<string, string[]>>(`/plans/order?${query}`, controller.signal).then(order => {
-      if (!controller.signal.aborted) setOrderByDate(previous => ({ ...previous, ...order }))
-    }).catch(error => { if (!controller.signal.aborted) setError(message(error)) })
-    return () => controller.abort()
-  }, [firstOrderDate, lastVisibleDate])
-
-  useEffect(() => {
-    let active = true
-    void request<PlanItem[]>('/config/plan-items').then(list => {
-      if (active) setItems(list)
-    }).catch(error => {
-      if (active) setError(message(error))
-    })
-    return () => { active = false }
-  }, [loadAttempt])
-
-  useEffect(() => {
-    let active = true
-    void request<PlanDayMarks[]>('/config/plan-day-marks').then(list => {
-      if (active) setMarks(list)
-    }).catch(error => {
-      if (active) setMarkError(message(error))
-    })
-    return () => { active = false }
-  }, [markLoadAttempt])
-
-  useEffect(() => {
-    try { localStorage.setItem('front-day-plan-wheel-inverted', wheelInverted ? '1' : '0') } catch { /* private mode */ }
-  }, [wheelInverted])
+    try { localStorage.setItem(wheelPreferenceKey, wheelBehavior) } catch { /* private mode */ }
+  }, [wheelBehavior])
 
   useEffect(() => {
     if (!monthPicker) return
@@ -137,10 +110,11 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
 
   useEffect(() => {
     const panel = calendarPanel.current
-    if (!panel) return
+    if (!panel || wheelBehavior === 'scroll') return
     const state = { accumulated: 0, last: 0, lockedUntil: 0 }
     const onWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || movingId || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
+      if (!event.cancelable || event.ctrlKey || event.shiftKey || event.metaKey || movingId || Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
+        !(event.target instanceof Element && event.target.closest('.plan-calendar'))) return
       event.preventDefault()
       const now = performance.now()
       if (now < state.lockedUntil) return
@@ -149,7 +123,7 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
       const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1
       state.accumulated += event.deltaY * scale
       if (Math.abs(state.accumulated) < 80) return
-      const step = (state.accumulated > 0 ? 1 : -1) * (wheelInverted ? -1 : 1)
+      const step = (state.accumulated > 0 ? 1 : -1) * (wheelBehavior === 'reverse-month' ? -1 : 1)
       state.accumulated = 0
       state.lockedUntil = now + 600
       setMonth(current => {
@@ -159,19 +133,20 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
     }
     panel.addEventListener('wheel', onWheel, { passive: false })
     return () => panel.removeEventListener('wheel', onWheel)
-  }, [movingId, wheelInverted])
+  }, [movingId, wheelBehavior])
 
   function add(startDate: string, endDate?: string) {
     if (movingId || startDate < localPlanDate()) return
-    const sameDay = (items ?? []).filter(entry => entry.startDate === startDate)
+    const sameDay = (calendar?.items ?? []).filter(entry => entry.startDate === startDate)
     const order = Math.max(-1, ...sameDay.map(entry => entry.order ?? 0)) + 1
     setEditing({ autoEnd: endDate === undefined, item: {
       id: '', name: '', startDate, endDate: endDate ?? nextPlanDate(startDate), status: startDate === today ? 'in-progress' : 'planned', notes: '', order,
     } })
   }
 
-  function storeItem(item: PlanItem) {
-    setItems(list => [...(list ?? []).filter(entry => entry.id !== item.id), item])
+  function changed(iterationChanged = false) {
+    invalidateCalendar(value => value + 1)
+    onChange?.(iterationChanged)
   }
 
   async function updatePlan(item: CalendarPlan, changes: PlanScheduleChange) {
@@ -179,14 +154,16 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
     if (item.taskId || item.iterationId) {
       const source = item.taskId ? 'tasks' : 'iterations'
       await request('/plans/' + source + '/' + encodeURIComponent((item.taskId ?? item.iterationId)!), 'PATCH', changes)
-      refreshSchedule(version => version + 1)
-    } else storeItem(await saveConfig('plan-items', { ...item, ...changes }))
-    onChange?.()
+    } else await saveConfig('plan-items', { ...item, ...changes })
+    changed(!!item.iterationId)
   }
 
   async function saveEditor(draft: CalendarPlan) {
     const original = editing!.item
-    if (!draft.id) storeItem(await saveConfig('plan-items', draft))
+    if (!draft.id) {
+      await saveConfig('plan-items', draft)
+      changed()
+    }
     else {
       const changes: PlanScheduleChange = {
         ...(draft.name !== (original.linkedName ?? original.name) && { name: draft.name }),
@@ -199,7 +176,6 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
       await updatePlan(original, changes)
     }
     setEditing(null)
-    if (!draft.id) onChange?.()
     const startMonth = draft.startDate.slice(0, 7)
     if ((original.startDate !== draft.startDate || original.endDate !== draft.endDate || !draft.id)
       && (startMonth > month || draft.endDate.slice(0, 7) < month)) setMonth(startMonth)
@@ -208,8 +184,7 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
   async function deletePlan(item: CalendarPlan) {
     if (isDerivedPlan(item)) return
     await request('/config/plan-items/' + encodeURIComponent(item.id), 'DELETE')
-    setItems(list => list?.filter(plan => plan.id !== item.id) ?? [])
-    onChange?.()
+    changed()
   }
 
   async function reorder(item: CalendarPlan, targetIndex: number) {
@@ -224,7 +199,7 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
     setError('')
     try {
       await request('/plans/order', 'POST', { date: item.startDate, ids })
-      setOrderByDate(previous => ({ ...previous, [item.startDate]: ids }))
+      invalidateCalendar(value => value + 1)
     } catch (error) { setError('调整计划顺序失败。' + message(error)) }
     finally { setMovingId('') }
   }
@@ -240,8 +215,8 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
     try {
       if (isDerivedPlan(item)) await updatePlan(item, patch)
       else {
-        storeItem(await request<PlanItem>(`/config/plan-items/${encodeURIComponent(item.id)}`, 'PATCH', patch))
-        onChange?.()
+        await request(`/config/plan-items/${encodeURIComponent(item.id)}`, 'PATCH', patch)
+        changed()
       }
     }
     catch (error) { setError('调整计划日期失败。' + message(error)) }
@@ -276,12 +251,12 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
   return <>
     <SectionHeading title="任务排期">
       <button className="button" type="button" onClick={() => setReport({})}><Download size={17} />导出任务总结</button>
-      <button className="button primary" type="button" disabled={!items || !!movingId}
+      <button className="button primary" type="button" disabled={!calendar || !!movingId}
         onClick={() => add(month <= today.slice(0, 7) ? today : `${month}-01`)}><Plus size={17} />添加计划项</button>
     </SectionHeading>
     {error && <ErrorLine text={error} />}
-    {taskScheduleError && <ErrorLine text={taskScheduleError} />}
-    <section className="panel" aria-label="任务排期月历" ref={calendarPanel} title="滚动鼠标滚轮切换月份">
+    {calendar && calendarError && <ErrorLine text={`刷新月历失败。${calendarError}`} />}
+    <section className="panel" aria-label="任务排期月历" ref={calendarPanel}>
       <div className="panel-header plan-toolbar">
         <div className="plan-month-controls">
           <button className="icon-button" type="button" aria-label="上个月" title="上个月" disabled={month === earliestMonth}
@@ -310,27 +285,35 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
             onClick={() => setMonth(moveMonth(month, 1))}><ChevronRight size={17} /></button>
           <button className={`button compact plan-month-now${month === today.slice(0, 7) ? '' : ' is-away'}`} type="button"
             title="回到本月" onClick={() => setMonth(today.slice(0, 7))}>本月</button>
-          <label className="plan-wheel-toggle" title={wheelInverted ? '已开启反向：向上滚看上个月。点击关闭' : '开启后向上滚看上个月，向下滚看下个月'}>
-            <input type="checkbox" checked={wheelInverted} onChange={event => setWheelInverted(event.target.checked)} />
-            <span className="plan-wheel-toggle-track" aria-hidden="true"><i /></span>
-            <span>反向滚轮</span>
-          </label>
+          <button className="icon-button" type="button" aria-label="月历设置" title="月历设置" aria-haspopup="dialog"
+            onClick={() => setCalendarSettings(true)}><Settings2 size={16} aria-hidden="true" /></button>
         </div>
         <ul className="plan-legend" aria-label="计划状态">{planStatuses.map(status => {
           return <li className={`plan-status--${status}`} key={status}><PlanStatusIcon status={status} />{planStatusLabels[status]}</li>
         })}<li className="plan-status--overdue"><PlanStatusIcon status="overdue" />已逾期</li></ul>
       </div>
-      {items ? <PlanCalendar key={month} month={month} today={today} items={calendarItems} movingId={movingId} marksByDate={marksByDate}
+      {calendar ? <PlanCalendar key={month} month={month} today={today} items={calendarItems} movingId={movingId} marksByDate={marksByDate}
         onAdd={add} onMarkDate={setMarkDate} onReorder={(item, targetIndex) => void reorder(item, targetIndex)}
         onEdit={item => {
           if (movingId) return
           setEditing({ item })
         }} onMove={(item, dates) => void move(item, dates)}
         onContextMenu={(item, point) => { if (!movingId) setMenu({ item, ...point }) }} /> :
-        error ? <Empty icon={CalendarRange} title="无法读取计划项" action={<button className="button" type="button" onClick={() => {
-          setError(''); setLoadAttempt(attempt => attempt + 1)
-        }}>重试</button>} /> : <div className="loading" role="status">正在读取计划项…</div>}
+        calendarError ? <Empty icon={CalendarRange} title="无法读取月历" action={<button className="button" type="button" onClick={() => {
+          setCalendarFailure(undefined); invalidateCalendar(value => value + 1)
+        }}>重试</button>}>{calendarError}</Empty> : <div className="loading" role="status">正在读取月历…</div>}
     </section>
+    {calendarSettings && <Dialog title="月历设置" onClose={() => setCalendarSettings(false)}>
+      <div className="dialog-body">
+        <Field label="月历滚轮" detail="设置自动保存在当前浏览器。"><select value={wheelBehavior}
+          onChange={event => setWheelBehavior(event.target.value as WheelBehavior)}>
+          <option value="scroll">滚动页面</option>
+          <option value="month">切换月份（向下滚到下个月）</option>
+          <option value="reverse-month">反向切换月份（向下滚到上个月）</option>
+        </select></Field>
+      </div>
+      <div className="dialog-footer"><button type="button" className="button" onClick={() => setCalendarSettings(false)}>完成</button></div>
+    </Dialog>}
     {planIteration && <IterationPlanDialog key={planIteration.id} iteration={planIteration} close={() => setPlanIterationId('')}
       onReport={() => { setPlanIterationId(''); setReport({ iterationId: planIteration.id }) }} />}
     {report && <PlanReportDialog catalog={catalog} month={month} today={today} initialIteration={report.iterationId} close={() => setReport(null)} />}
@@ -352,17 +335,11 @@ export function PlansView({ catalog, onChange, openRun }: { catalog: Catalog; on
     }} />}
     {menu && <PlanContextMenu key={menu.item.id} item={menu.item} point={{ x: menu.x, y: menu.y }} today={today}
       onAction={action => void act(action)} onClose={() => setMenu(null)} />}
-    {markDate && (marks ? <PlanDateMarksEditor key={markDate} date={markDate} marks={marksByDate.get(markDate) ?? []}
-      close={() => setMarkDate('')} onSave={entry => {
-        setMarks(list => [...(list ?? []).filter(day => day.id !== entry.id), ...(entry.marks.length ? [entry] : [])])
+    {markDate && calendar && <PlanDateMarksEditor key={markDate} date={markDate} marks={marksByDate.get(markDate) ?? []}
+      close={() => setMarkDate('')} onSave={() => {
+        invalidateCalendar(value => value + 1)
         setMarkDate('')
-      }} /> : <Dialog title="标记日期" note={markDate} onClose={() => setMarkDate('')}>
-      <div className="dialog-body">
-        {markError ? <><ErrorLine text={markError} /><button className="button" type="button" onClick={() => {
-          setMarkError(''); setMarkLoadAttempt(attempt => attempt + 1)
-        }}>重试</button></> : <div className="loading" role="status">正在读取日期标记…</div>}
-      </div>
-    </Dialog>)}
+      }} />}
   </>
 }
 
@@ -430,8 +407,8 @@ function PlanItemEditor({ item, defaultEnd, today, close, onSave, onDelete, onSo
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    const pastError = pastPlanDateError(draft, localPlanDate(), item.id ? item : undefined)
-    if (pastError) { setError(pastError); return }
+    const dateError = planDateError(draft, localPlanDate(), item.id ? item : undefined)
+    if (dateError) { setError(dateError); return }
     setBusy(true)
     setError('')
     try { await onSave(draft) }

@@ -50,7 +50,9 @@ The UI calls the local server via same-origin `/api`. Common routes are listed b
 | `GET /api/runs/page`, `GET /api/runs/:id/related` | Paginate task history and fetch the current follow-up chain |
 | `GET /api/runs/recent-groups?projectId=…&iterationId=…&limit=…` | List recent task groups for a project or iteration. Each group includes the source, the latest matching task, and the fork count. The iteration is optional and the default limit is five groups |
 | `GET /api/runs/recent-groups?scope=overview&limit=3` | Fetch recent tasks for all unarchived projects in one request, grouped by project ID. Entries contain the title and latest run ID. The default is three per project, with a maximum of five |
-| `POST /api/config/plan-items/reorder` | Save the order for all plan IDs sharing one start date. Returns 409 if the set of plans has changed |
+| `GET /api/plans/calendar?startDate=…&endDate=…` | Read manual plans, scheduled iterations, project tasks, date marks, and the relevant same-day ordering in one response |
+| `POST /api/plans/order` | Save the order of mixed calendar entries sharing a start date with `{ date, ids }`. Entries outside the submitted list keep their positions |
+| `POST /api/config/plan-items/reorder` | Backward-compatible manual sorting. Send all manual plan IDs for the date and receive the updated manual plans. Returns 409 if that set has changed |
 | `GET /api/runs/:id/context-difference` | Inspect context differences for an unstarted run |
 | `GET /api/runs/:id/context/:entryId?stage=N` | Fetch full context entry content on demand (`stage` is 0-indexed) |
 | `GET/PUT /api/runs/:id/prompt?stage=N` | Preview, save, or reset auto-generated stage prompts |

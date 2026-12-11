@@ -10,6 +10,15 @@ export type PlanSchedule = PlanDates & { status: PlanStatus; notes?: string; pos
 export type ScheduledTaskBrief = Pick<PlanSchedule, 'endDate' | 'status'> & { projectId: string }
 export type PlanScheduleChange = Partial<PlanSchedule & { name: string }>
 
+type PlanOrder = { name: string; endDate: string; order?: number; calendarOrder?: number }
+export const byPlanOrder = (a: PlanOrder, b: PlanOrder) => (a.calendarOrder ?? 0) - (b.calendarOrder ?? 0)
+  || (a.order ?? 0) - (b.order ?? 0)
+  || b.endDate.localeCompare(a.endDate) || a.name.localeCompare(b.name)
+
+export function planDatesOverlap(item: PlanDates, range: PlanDates) {
+  return item.startDate <= range.endDate && item.endDate >= range.startDate
+}
+
 export function scheduledPlanStatus(task: { plan?: { status?: PlanStatus }; complete: boolean; status: string }): PlanStatus {
   return task.plan?.status ?? (task.complete ? 'done' : task.status === 'saved' || task.status === 'queued' ? 'planned' : 'in-progress')
 }
@@ -64,6 +73,14 @@ export function pastPlanDateError(dates: PlanDates, today: string, previous?: Pl
   if (dates.startDate < today && dates.startDate !== previous?.startDate) return '开始日期不能早于今天'
   if (dates.endDate < today && dates.endDate !== previous?.endDate) return '结束日期不能早于今天'
   return ''
+}
+
+export function planDateError(dates: PlanDates, today: string, previous?: PlanDates) {
+  return dates.endDate < dates.startDate ? '结束日期不能早于开始日期' : pastPlanDateError(dates, today, previous)
+}
+
+export function taskPlanDates(startDate: string | null | undefined, dueDate: string): PlanDates {
+  return { startDate: startDate ?? dueDate, endDate: dueDate }
 }
 
 /** 只有进行中的计划在结束日期过去后才算逾期；未开始计划不进入逾期状态。 */

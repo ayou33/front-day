@@ -6,7 +6,7 @@ import { maxPlanWorkbookBytes, planReportDates, planReportFields, planWorkbookMi
 import type { PlanReport, PlanReportPreset } from '../../shared/plans.ts'
 import { maxOptimizationInput } from '../../shared/prompt-optimizer.ts'
 import { request } from '../api.ts'
-import { Dialog, ErrorLine, ExecutorOptions, Field, message } from '../components/ui.tsx'
+import { Dialog, DisclosureSummary, ErrorLine, ExecutorOptions, Field, message } from '../components/ui.tsx'
 
 export function PlanReportDialog({ catalog, month, today, initialIteration, close }: {
   catalog: Catalog; month: string; today: string; initialIteration?: string; close: () => void
@@ -108,25 +108,30 @@ export function PlanReportDialog({ catalog, month, today, initialIteration, clos
               .map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></Field>
         </div>
-        <Field label="上传模板（可选）" detail={`支持 Excel 或 Markdown。可用占位符 ${planReportFields.map(key => `{{${key}}}`).join('、')}`}>
-          <input type="file" accept={`.xlsx,${planWorkbookMime},.md,text/markdown`} disabled={busy} onChange={event => void upload(event.target.files?.[0])} />
-        </Field>
-        <p className="caption">{uploaded ? `当前模板 ${uploaded.name}` : '使用内置 Excel 模板'}</p>
-        {uploaded && <button className="button compact" type="button" disabled={busy} onClick={event => {
-          const file = event.currentTarget.form?.querySelector<HTMLInputElement>('input[type="file"]')
-          if (file) file.value = ''
-          setReport(undefined)
-          void upload()
-        }}>使用内置 Excel 模板</button>}
-        <Field label="总结执行器（可选）" detail="选择执行器后，会发送任务名称、状态和验收结果以生成摘要。">
-          <select value={executorId} disabled={busy} onChange={event => setExecutorId(event.target.value)}>
-            <option value="">直接使用任务记录</option><ExecutorOptions catalog={catalog} purpose="optimization" />
-          </select>
-        </Field>
-        {executorId && <Field label="总结提示词（可选）">
-          <textarea rows={3} maxLength={maxOptimizationInput} value={summaryPrompt} disabled={busy}
-            placeholder="例如：按项目归纳成果，突出未解决的阻塞和下一步。" onChange={event => setSummaryPrompt(event.target.value)} />
-        </Field>}
+        <details className="optional-fields">
+          <DisclosureSummary>高级选项{uploaded && <span className="chip">自定义模板</span>}{executorId && <span className="chip">使用总结执行器</span>}</DisclosureSummary>
+          <div className="optional-body">
+            <Field label="上传模板（可选）" detail={`支持 Excel 或 Markdown。可用占位符 ${planReportFields.map(key => `{{${key}}}`).join('、')}`}>
+              <input type="file" accept={`.xlsx,${planWorkbookMime},.md,text/markdown`} disabled={busy} onChange={event => void upload(event.target.files?.[0])} />
+            </Field>
+            {uploaded && <div className="action-row"><span className="caption">{uploaded.name}</span>
+              <button className="button compact" type="button" disabled={busy} onClick={event => {
+                const file = event.currentTarget.form?.querySelector<HTMLInputElement>('input[type="file"]')
+                if (file) file.value = ''
+                setReport(undefined)
+                void upload()
+              }}>使用内置 Excel 模板</button></div>}
+            <Field label="总结执行器（可选）" detail="选择执行器后，会发送任务名称、状态和验收结果以生成摘要。">
+              <select value={executorId} disabled={busy} onChange={event => setExecutorId(event.target.value)}>
+                <option value="">直接使用任务记录</option><ExecutorOptions catalog={catalog} purpose="optimization" />
+              </select>
+            </Field>
+            {executorId && <Field label="总结提示词（可选）">
+              <textarea rows={3} maxLength={maxOptimizationInput} value={summaryPrompt} disabled={busy}
+                placeholder="例如：按项目归纳成果，突出未解决的阻塞和下一步。" onChange={event => setSummaryPrompt(event.target.value)} />
+            </Field>}
+          </div>
+        </details>
         <ErrorLine text={error} />
         {report?.warning && <p className="caption" role="status">{report.warning}</p>}
         {report && <Field label="内容预览"><textarea className="mono" readOnly rows={12} value={report.markdown} /></Field>}

@@ -97,6 +97,9 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       return send(res, store.compactStorage())
     }
   }
+  if (section === 'plans' && id === 'calendar' && parts.length === 3 && req.method === 'GET') {
+    return send(res, store.calendar(planDatesSchema.parse(Object.fromEntries(url.searchParams))))
+  }
   if (section === 'plans' && id === 'tasks' && parts.length === 3 && req.method === 'GET') {
     return send(res, store.scheduledTasks(planDatesSchema.parse(Object.fromEntries(url.searchParams))))
   }
@@ -108,8 +111,7 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
     if (req.method === 'POST') {
       const { date, ids } = z.object({ date: planDateSchema, ids: z.array(z.string().min(1).max(120)).min(2).max(1000)
         .refine(ids => new Set(ids).size === ids.length, '计划顺序有重复项') }).parse(await json(req))
-      store.saveCalendarPlanOrder(date, ids)
-      return send(res, { date, ids })
+      return send(res, { date, ids: store.saveCalendarPlanOrder(date, ids) })
     }
   }
   if (section === 'plans' && action && parts.length === 4 && req.method === 'PATCH') {
@@ -316,7 +318,7 @@ export async function api(deps: ApiDeps, req: IncomingMessage, res: ServerRespon
       const item = store.getConfig(kind, action)
       if (!item) throw new HttpError(404, '计划项已删除')
       if (body.order !== undefined) {
-        return send(res, store.saveConfig(kind, { ...item, order: z.number().int().nonnegative().parse(body.order) }, action))
+        return send(res, store.setLegacyPlanOrder(action, z.number().int().nonnegative().parse(body.order)))
       }
       const patch = planDatePatchSchema.parse(body)
       const dates = planDatesSchema.parse({ ...item, ...patch })

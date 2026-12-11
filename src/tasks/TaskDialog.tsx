@@ -18,6 +18,7 @@ import { LaunchCheck } from './LaunchCheck.tsx'
 import { RichTextInput } from '../rich-text/RichTextInput.tsx'
 import { taskGoalPayload, taskGoalValue } from './task-goal.ts'
 import { ApprovalOptions, Check, Dialog, DisclosureSummary, EditForm, ErrorLine, ExecutorOptions, Field, hasExecutor, message, TaskTypeOptions } from '../components/ui.tsx'
+import { localPlanDate, planDateError, taskPlanDates } from '../../shared/plans.ts'
 
 export function ContinueTaskDialog({ parent, reviewItem, handoffOnly, close, onStart }: {
   parent: Run; reviewItem?: ReviewItem; handoffOnly?: boolean; close: () => void; onStart: (run: Run) => void
@@ -133,7 +134,7 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
   const knownType = run?.taskType && taskTypeDefinition(run.taskType) ? run.taskType : ''
   const [form, setForm] = useState<Dispatch>(() => ({ requestId: run?.id ?? crypto.randomUUID(), projectId: project.id,
     iterationId: defaultIteration?.id ?? (chooseProjectScope ? null : undefined), brief: run?.brief ?? '',
-    workspaceDirectory, title: run && explicitTaskTitle(run), dueDate: run?.dueDate,
+    workspaceDirectory, title: run && explicitTaskTitle(run), dueDate: run?.dueDate, planStartDate: run?.taskPlan?.startDate ?? run?.dueDate,
     details: run?.details, approvalMode: run?.approvalMode, engineId: hasExecutor(catalog, preferredEngine) ? preferredEngine : '',
     apiFiles: run?.apiFiles, apiExcluded: run?.apiExcluded, extraResourceIds: run?.extraResourceIds, acceptance: run?.stages[0]?.acceptance,
     templateId: run?.templateId ?? catalog.templates.find(template => template.name === run?.templateName)?.id }))
@@ -160,6 +161,12 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
     engineId: form.engineId, templateId: form.templateId, taskType: type === 'custom' ? customType : type,
     approvalMode: form.approvalMode, acceptance: form.acceptance, apiFiles: form.apiFiles, apiExcluded: form.apiExcluded,
     extraResourceIds: form.extraResourceIds }
+  const showSchedule = !form.iterationId && !run?.continuation
+  const previousDates = run?.dueDate ? taskPlanDates(run.taskPlan?.startDate, run.dueDate) : undefined
+  const today = localPlanDate()
+  const scheduleError = showSchedule && (form.dueDate
+    ? planDateError(taskPlanDates(form.planStartDate, form.dueDate), today, previousDates)
+    : form.planStartDate ? '请填写交付日期' : '')
 
   async function optimize() {
     const original = goal.text
@@ -176,11 +183,14 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
   }
 
   async function submit(start: boolean) {
+    if (scheduleError) throw new Error(scheduleError)
     if (type === 'custom' && !customType.trim()) throw new Error('请输入自定义任务类型')
     if (!goal.text.trim() && !goal.images.length) throw new Error('请输入任务目标')
     const taskType = type === 'custom' ? customType : type
     const resourceIds = new Set(resources.map(resource => resource.id))
-    const task = { ...form, dueDate: form.iterationId ? undefined : form.dueDate,
+    const task = { ...form,
+      dueDate: showSchedule && form.dueDate !== run?.dueDate ? form.dueDate : undefined,
+      planStartDate: showSchedule && form.planStartDate !== previousDates?.startDate ? form.planStartDate : undefined,
       title: form.title?.trim() || undefined, taskType, ...await taskGoalPayload(goal),
       reviewItems: reviewItems.map(item => ({ ...item, text: item.text.trim() })).filter(item => item.text),
       ...(form.iterationId === null && {
@@ -205,11 +215,19 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
       </select></Field>}
       <Field label="任务名称（可选）"><input maxLength={150} value={form.title ?? ''} placeholder="留空时从任务目标生成"
         onChange={event => setForm({ ...form, title: event.target.value })} /></Field>
-      {!form.iterationId && !run?.continuation && <div className="task-delivery-row">
-        <Field label="交付日期（可选）"><input type="date" value={form.dueDate ?? ''}
-          onChange={event => setForm({ ...form, dueDate: event.target.value || null })} /></Field>
-        <DeliveryShortcuts value={form.dueDate} onSelect={dueDate => setForm({ ...form, dueDate })} />
-      </div>}
+      {showSchedule && <>
+        <div className="form-columns">
+          <Field label="排期开始日期（可选）" detail="留空时与交付日期相同。"><input type="date" value={form.planStartDate ?? ''}
+            onChange={event => setForm({ ...form, planStartDate: event.target.value || null })} /></Field>
+          <Field label="交付日期（可选）"><input type="date" value={form.dueDate ?? ''}
+            onChange={event => {
+              const dueDate = event.target.value || null
+              setForm({ ...form, dueDate, planStartDate: dueDate ? form.planStartDate : null })
+            }} /></Field>
+        </div>
+        <DeliveryShortcuts value={form.dueDate} earliest={form.planStartDate ?? undefined} onSelect={dueDate => setForm({ ...form, dueDate })} />
+        {scheduleError && <ErrorLine text={scheduleError} />}
+      </>}
       <RichTextInput autoFocus label="任务目标" value={goal} placeholder="例如：修复报名页重复提交的问题"
         onChange={value => { setGoal(value); setOptimization(null); setOptimizationError('') }} />
       {catalog.promptOptimizer?.enabled && <div className="goal-optimizer">

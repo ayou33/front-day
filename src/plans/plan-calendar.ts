@@ -1,5 +1,6 @@
 import type { PlanItem } from '../../shared/contracts.ts'
 import type { PlanDates } from '../../shared/plans.ts'
+export { byPlanOrder } from '../../shared/plans.ts'
 
 export type CalendarPlan = PlanItem & { iterationId?: string; runId?: string; taskId?: string; linkedName?: string; calendarOrder?: number; sourceSummary?: string }
 export const isDerivedPlan = (item: CalendarPlan) => !!(item.iterationId || item.runId)
@@ -8,9 +9,6 @@ export const earliestDate = '0001-01-01'
 export const latestDate = '9999-12-31'
 export const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 export const planLaneHeight = 26
-export const byPlanOrder = (a: CalendarPlan, b: CalendarPlan) => (a.calendarOrder ?? 0) - (b.calendarOrder ?? 0)
-  || (a.order ?? 0) - (b.order ?? 0)
-  || b.endDate.localeCompare(a.endDate) || a.name.localeCompare(b.name)
 
 const dayMs = 86_400_000
 const utcDate = (date: string) => new Date(`${date}T00:00:00Z`)

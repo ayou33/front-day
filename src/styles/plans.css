@@ -6,6 +6,7 @@
 
 .plan-month-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
 }
@@ -56,14 +57,6 @@
 .plan-month-grid button { min-height: 30px; padding: 0 4px; border: 1px solid transparent; border-radius: 7px; background: var(--surface-2); color: var(--ink-3); font-size: 12px; }
 .plan-month-grid button:hover:not(:disabled) { border-color: var(--brand-500); color: var(--brand-ink); }
 .plan-month-grid button[aria-pressed="true"] { border-color: var(--brand-tint-2); background: var(--brand-tint); color: var(--brand-ink); font-weight: 650; }
-.plan-wheel-toggle { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 11px; white-space: nowrap; cursor: pointer; }
-.plan-wheel-toggle:hover { border-color: var(--brand-500); color: var(--ink-2); }
-.plan-wheel-toggle input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.plan-wheel-toggle-track { position: relative; flex: 0 0 auto; width: 24px; height: 14px; border-radius: 999px; background: var(--surface-3); transition: background var(--dur) var(--ease); }
-.plan-wheel-toggle-track i { position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(16, 32, 24, .25); transition: transform var(--dur) var(--ease); }
-.plan-wheel-toggle input:checked + .plan-wheel-toggle-track { background: var(--brand-500); }
-.plan-wheel-toggle input:checked + .plan-wheel-toggle-track i { transform: translateX(10px); }
-.plan-wheel-toggle input:focus-visible + .plan-wheel-toggle-track { outline: 2px solid var(--brand-500); outline-offset: 2px; }
 
 .plan-status--planned { --plan-tone: var(--muted-2); --plan-fill: var(--surface-2); --plan-edge: var(--line-strong); }
 .plan-status--in-progress { --plan-tone: var(--info); --plan-fill: var(--info-soft); --plan-edge: var(--info-line); }
@@ -380,6 +373,4 @@
   .plan-date-trigger { --plan-date-badge-size: 21px; gap: 2px; }
   .plan-date-trigger .plan-mark-chip { font-size: 9px; }
   .plan-event { margin-inline: 2px; padding-inline: 3px; font-size: 11px; }
-  .plan-wheel-hint { display: none; }
-  .plan-wheel-toggle { display: none; }
 }
