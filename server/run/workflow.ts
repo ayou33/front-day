@@ -26,7 +26,7 @@ import { HttpError, errorMessage } from '../errors.ts'
 import { changedWorkspaceFiles, workspaceContents } from './file-acceptance.ts'
 import { fileChangePreview } from './file-preview.ts'
 import { buildHandoffExport } from './handoff-export.ts'
-import { checkLaunch } from './launch-check.ts'
+import { checkLaunch, launchBlockers } from './launch-check.ts'
 import { checkEngine } from '../executors/local/connections.ts'
 import { attentionContinuations } from './task-attention.ts'
 import { ModelApiSession } from '../executors/api/session.ts'
@@ -171,13 +171,23 @@ export class Workflow {
     return checkLaunch(this.store, { ...input, project, iteration, stages, resources, accounts: catalog.accounts })
   }
 
-  async checkSavedLaunch(id: string) {
-    const run = this.requireEditableRun(id)
+  private async savedLaunchTarget(run: Run) {
     const latest = latestContext(this.store, run)
     if (latest.project.archivedAt || latest.iteration?.archivedAt) throw new HttpError(409, '请先恢复归档项目或迭代')
     const directory = run.workspaceDirectory ? await resolveWorkspace(this.store.getConfig('projects', run.project.id)!, run.workspaceDirectory)
       : await projectDirectory(latest.project.directory)
-    return checkLaunch(this.store, { ...run, ...latest, project: { ...latest.project, directory } })
+    return { latest, project: { ...latest.project, directory } }
+  }
+
+  private async requireLaunchReady(stages: StageSnapshot[]) {
+    const blockers = await launchBlockers(this.store, stages)
+    if (blockers.length) throw new HttpError(409, blockers.join(' '))
+  }
+
+  async checkSavedLaunch(id: string) {
+    const run = this.requireEditableRun(id)
+    const { latest, project } = await this.savedLaunchTarget(run)
+    return checkLaunch(this.store, { ...run, ...latest, project })
   }
 
   async dispatch(input: Dispatch) {
@@ -198,6 +208,7 @@ export class Workflow {
     if (parent && input.continuation?.mode === 'fork' && (template || !forkSource(this.store, parent, project.directory, stages[0], input.continuation.turn))) {
       throw new HttpError(409, '无法从所选轮次创建分支，请核对项目目录和 Codex 引擎配置')
     }
+    if (input.start !== false) await this.requireLaunchReady(stages)
     const duplicate = this.store.getRun(input.requestId)
     if (duplicate) return duplicate
     if (this.closing) throw new HttpError(503, '服务正在退出')
@@ -406,14 +417,8 @@ export class Workflow {
     const run = this.requireRun(id)
     if (run.status !== 'saved') throw new HttpError(409, '当前任务无法开始')
     if (expectedRevision !== undefined && expectedRevision !== run.revision) throw new HttpError(409, '任务已变更，请重新核对上下文')
-    const latest = latestContext(this.store, run)
-    if (latest.project.archivedAt) throw new HttpError(409, '请先恢复归档项目')
-    if (latest.iteration?.archivedAt) throw new HttpError(409, '请先恢复归档迭代')
-    const directory = run.workspaceDirectory ? await resolveWorkspace(this.store.getConfig('projects', run.project.id)!, run.workspaceDirectory)
-      : await projectDirectory(latest.project.directory)
-    if (latest.stages.some(stage => (stage.acceptance === 'test' || stage.kind === 'test') && !stage.testCommand)) {
-      throw new HttpError(409, '最新项目配置缺少测试命令，请补充后重试')
-    }
+    const { latest, project } = await this.savedLaunchTarget(run)
+    await this.requireLaunchReady(latest.stages)
     if (this.requireEditableRun(id).revision !== run.revision || JSON.stringify(latest) !== JSON.stringify(latestContext(this.store, run))) {
       throw new HttpError(409, '任务或项目资料已变更，请重新核对上下文')
     }
@@ -422,7 +427,7 @@ export class Workflow {
       this.requireFailedReview(this.requireUnarchivedRun(run.continuation.parentId), run.continuation.reviewItemId)
     }
     run.savedContext ??= contextSnapshot(run)
-    Object.assign(run, latest, { project: { ...latest.project, directory } })
+    Object.assign(run, latest, { project })
     run.promptTemplates = runPromptTemplates(this.store, run.project.id, run.taskType)
     run.started = true
     run.status = 'queued'

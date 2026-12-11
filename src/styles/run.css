@@ -255,6 +255,45 @@
 .event-panel .panel-header .action-row { flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
 .event-panel .panel-header .action-row .button { min-height: 30px; padding: 0 10px; font-size: 12px; border-radius: 9px; }
 .event-panel .panel-header .action-row select { min-height: 30px; padding-block: 4px; font-size: 12px; }
+.event-panel .button.run-more-actions-trigger,
+.run-more-actions > .button,
+.run-more-actions > .action-row > .button {
+  border: 0;
+  box-shadow: none;
+}
+.run-more-actions-trigger:not(:hover) { background: transparent; }
+.run-more-actions-trigger[aria-expanded='true'] > svg { transform: rotate(180deg); }
+.run-more-actions {
+  --run-actions-width: min(172px, calc(100% - 16px));
+  position: fixed;
+  inset: auto;
+  left: clamp(8px, calc(var(--run-actions-anchor) - var(--run-actions-width)), calc(100% - var(--run-actions-width) - 8px));
+  width: var(--run-actions-width);
+  margin: 0;
+  padding: 5px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+}
+.run-more-actions:popover-open { display: grid; gap: 2px; }
+.run-more-actions > .button, .run-more-actions > .action-row > .button {
+  width: 100%;
+  min-height: 30px;
+  justify-content: flex-start;
+  padding-inline: 8px;
+}
+.run-more-actions > .button:hover:not(:disabled), .run-more-actions > .action-row > .button:hover:not(:disabled) {
+  box-shadow: none;
+}
+.run-more-actions .run-approval-mode { gap: 4px; padding: 3px; }
+.run-more-actions .run-approval-mode select { min-width: 0; max-width: 100%; border: 0; }
+.run-diagnostic-views { padding: 6px 16px; border-bottom: 1px solid var(--line-soft); }
+.run-diagnostic-views [aria-pressed='true'] { color: var(--brand-ink); background: var(--surface-2); }
 
 .run-toolbar { display: flex; align-items: stretch; min-width: 0; background: var(--surface-2); border-bottom: 1px solid var(--line); }
 .tabs { display: flex; flex: 1; gap: 2px; min-width: 0; padding: 0 12px; overflow-x: auto; scrollbar-width: none; }

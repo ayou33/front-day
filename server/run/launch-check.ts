@@ -1,12 +1,12 @@
 import { access } from 'node:fs/promises'
 import { constants } from 'node:fs'
-import { resolve } from 'node:path'
+import { extname, isAbsolute, resolve } from 'node:path'
 import { agentGuides, resourceUse, stageResourceIds } from '../../shared/agent-guides.ts'
 import { isApiExecutor } from '../../shared/contracts.ts'
-import type { LaunchCheckResult, Resource, Run } from '../../shared/contracts.ts'
+import type { Executor, LaunchCheckResult, Resource, Run, StageSnapshot } from '../../shared/contracts.ts'
 import { sharing } from '../../shared/task-context.ts'
 import { errorMessage } from '../errors.ts'
-import { findExecutable } from '../executors/local/discovery.ts'
+import { findExecutable, locateExecutable } from '../executors/local/discovery.ts'
 import { resolveGuideScope } from '../resources/guide-files.ts'
 import { resolveResource } from '../resources/index.ts'
 import type { Store } from '../storage/index.ts'
@@ -15,8 +15,41 @@ import { effectiveApiRun } from './workflow-context.ts'
 type LaunchTarget = Pick<Run, 'project' | 'iteration' | 'accounts' | 'stages' | 'resources' | 'approvalMode' | 'apiFiles' | 'apiExcluded' | 'extraResourceIds'>
 const resourceLimit = 4
 
+export async function launchBlockers(store: Store, stages: StageSnapshot[]) {
+  const engineChecks = new Map<string, Promise<boolean>>()
+  function available(engine: Executor) {
+    const key = JSON.stringify([engine.id, engine.provider, isApiExecutor(engine) ? undefined : engine.executable])
+    let check = engineChecks.get(key)
+    if (!check) {
+      const configured = store.getExecutor(engine.id)
+      check = configured?.provider !== engine.provider ? Promise.resolve(false)
+        : isApiExecutor(engine) ? Promise.resolve(true) : findExecutable(engine).then(Boolean)
+      engineChecks.set(key, check)
+    }
+    return check
+  }
+  const issues = await Promise.all(stages.map(async stage => {
+    const prefix = `阶段「${stage.name}」`
+    const blockers: string[] = []
+    if (stage.kind === 'test' || stage.acceptance === 'test') {
+      const program = stage.testCommand?.program
+      if (!program?.trim()) blockers.push(`${prefix}缺少测试命令，请在项目或流水线模板中补充。`)
+      else if (isAbsolute(program) && (process.platform !== 'win32' || extname(program)) && !await locateExecutable([program])) {
+        blockers.push(`${prefix}的测试程序无法访问：${program}。`)
+      }
+    }
+    if (stage.engine && !await available(stage.engine)) {
+      blockers.push(`${prefix}的执行器「${stage.engine.name}」不可用，请在「配置 → 引擎与 API」核对本机 CLI 或厂商 API 配置。`)
+    }
+    if (!stage.engine && (stage.kind === 'agent' || stage.analyzeTest)) blockers.push(`${prefix}缺少执行器，请编辑任务重新选择。`)
+    return blockers
+  }))
+  return issues.flat()
+}
+
 export async function checkLaunch(store: Store, run: LaunchTarget): Promise<LaunchCheckResult> {
-  const result: LaunchCheckResult = { directory: run.project.directory, stages: [], checked: [], skipped: 0, warnings: [] }
+  const blockers = await launchBlockers(store, run.stages)
+  const result: LaunchCheckResult = { directory: run.project.directory, stages: [], checked: [], skipped: 0, warnings: [], blockers }
   const warnings = new Set<string>()
   const checked = new Set<string>()
   const eligible = new Map<string, Resource>()
@@ -31,12 +64,8 @@ export async function checkLaunch(store: Store, run: LaunchTarget): Promise<Laun
       approval: engine ? run.approvalMode ?? engine.approvalMode ?? 'manual' : undefined, acceptance,
       test: stage.testCommand ? [stage.testCommand.program, ...stage.testCommand.args].map(arg => JSON.stringify(arg)).join(' ') : undefined }
     result.stages.push(check)
-    if (acceptance === '运行测试命令' && !stage.testCommand) warnings.add(`阶段「${stage.name}」缺少测试命令。`)
     if (!engine) continue
     const api = isApiExecutor(engine)
-    if (api ? !store.getExecutor(engine.id) : !await findExecutable(engine)) {
-      warnings.add(`阶段「${stage.name}」的执行器「${engine.name}」不可用，请核对配置。`)
-    }
     const scope = api ? effective : run
     const excluded = new Set(api ? scope.resources.filter(resource => sharing(resource, scope, stage) === 'excluded') : [])
     const guides = await resolveGuideScope(scope, run.project.directory, [...excluded])

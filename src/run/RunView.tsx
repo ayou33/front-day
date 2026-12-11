@@ -8,7 +8,7 @@ import type { PromptOptimizerSettings } from '../../shared/prompt-optimizer.ts'
 import { read, request, runAction } from '../api.ts'
 import { pollVisible } from '../poll-visible.ts'
 import { approvalLabels, engineCapabilities } from '../../shared/engines.ts'
-import { ApprovalOptions, Check, dateTime, Dialog, Empty, ErrorLine, Field, formatDuration, message, Status } from '../components/ui.tsx'
+import { ApprovalOptions, Check, dateTime, Dialog, EditForm, Empty, ErrorLine, Field, formatDuration, message, Status } from '../components/ui.tsx'
 import { CopyButton } from '../components/CopyButton.tsx'
 import { InteractionCard } from './InteractionCard.tsx'
 import { FileChanges } from './FileChanges.tsx'
@@ -26,7 +26,8 @@ import { RunOverview } from './RunOverview.tsx'
 import { DeliverySummary, RunReview } from './RunReview.tsx'
 import type { ReviewEvidence, ReviewItem, TaskDelivery } from '../../shared/task-review.ts'
 import { RunRecovery } from './RunRecovery.tsx'
-import { LaunchCheck } from '../tasks/LaunchCheck.tsx'
+import { RunMoreActions } from './RunMoreActions.tsx'
+import { LaunchCheck, LaunchSettingsLinks } from '../tasks/LaunchCheck.tsx'
 import { ToolLogs } from './ToolLogs.tsx'
 import { Transcript } from './Transcript.tsx'
 import { continuationLabels, handoffRetrySource, splitHandoff } from '../../shared/continuations.ts'
@@ -90,6 +91,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const [tab, setTab] = useState<'overview' | 'timeline' | 'context' | 'files' | 'tools' | 'test' | 'native' | null>(null)
   const [defaultTab, setDefaultTab] = useState<'overview' | 'timeline' | 'context'>()
   const [actionError, setActionError] = useState('')
+  const [startError, setStartError] = useState('')
   const [busyAction, setBusyAction] = useState('')
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
   const [titleError, setTitleError] = useState('')
@@ -98,6 +100,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const renaming = busyAction === 'rename'
   const [refreshResources, setRefreshResources] = useState(true)
   const [refreshPromptTemplates, setRefreshPromptTemplates] = useState(false)
+  const [retryOpen, setRetryOpen] = useState(false)
   const [pendingId, setPendingId] = useState('')
   const pendingCard = useRef<HTMLDivElement>(null)
   const stageGate = useRef<HTMLElement>(null)
@@ -249,6 +252,7 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const retry = !iterationArchived && !projectArchived && (['failed', 'stopped', 'interrupted'].includes(status)
     || acceptanceFailed)
   const retryWithHandoff = retry && !!handoffRetrySource(run)
+  const retryLabel = run.templateName ? '重试当前阶段' : '重试任务'
   const atBranchTip = !branch || branch.latestRunId === id
   const canContinue = !iterationArchived && !projectArchived && atBranchTip && (status === 'succeeded' || status === 'interrupted')
   const savedOutput = current?.output?.trim()
@@ -261,9 +265,10 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   function inspectReview(evidence: ReviewEvidence) {
     inspect(evidence.stage, evidence.kind, evidence.attempt, evidence.kind === 'files' ? evidence.path : undefined)
   }
-  const visibleTabs = ([['overview', '任务概览'], ['timeline', '执行过程'], ['context', '任务上下文'], ['files', '文件变更'], ['test', '测试结果'], ['tools', '工具与日志'], ['native', '原始事件']] as const)
+  const visibleTabs = ([['overview', '任务概览'], ['timeline', '执行过程'], ['context', '任务上下文'], ['files', '文件变更'], ['test', '测试结果'], ['tools', '工具与日志']] as const)
     .filter(([key]) => (key !== 'test' || current?.test || stage.kind === 'test' || stage.acceptance === 'test') && (key !== 'files' || current))
-  const activeTab = visibleTabs.some(([key]) => key === preferredTab) ? preferredTab : 'timeline'
+  const activeTab = preferredTab === 'native' || visibleTabs.some(([key]) => key === preferredTab) ? preferredTab : 'timeline'
+  const diagnostics = activeTab === 'tools' || activeTab === 'native'
   const liveStage = run.stages[run.stageIndex]
   const liveAttempt = status === 'queued' ? undefined : run.attempts[run.stageIndex]?.at(-1)
   const activity = status === 'running' && liveAttempt?.status === 'running' && stageIndex === run.stageIndex
@@ -280,6 +285,9 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
   const pending = run.pending.find(item => item.id === pendingId) ?? run.pending[0]
   const hasInteractions = status === 'waiting_stage' || !!pending
   const needsReply = pending?.type === 'question' || pending?.type === 'form'
+  const canExtractExperience = (run.started || run.attempts.some(attempts => attempts.length > 0)) && canArchiveTask(run)
+    && catalog.projects.some(project => project.id === run.project.id && !project.archivedAt)
+    && (!run.iteration || catalog.iterations.some(iteration => iteration.id === run.iteration?.id && !iteration.archivedAt))
   const canChangeApproval = actionable && !run.firstReadOnly && run.stages.slice(run.stageIndex).some(item => item.engine)
   const historical = stageIndex < run.stageIndex || (attempt > 0 && (status === 'queued' || attempt !== run.attempts[stageIndex]?.length))
   const sentPrompt = textOf(details(stageLog?.firstInput?.data).text)
@@ -322,17 +330,27 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
     setTitleError('')
   }
 
-  function retryRun(mode?: 'handoff') {
-    if (status === 'interrupted' && !window.confirm('重试会重新执行当前阶段。请先核对工作区已有改动。确定重试？')) return
+  async function retryRun(mode?: 'handoff') {
+    let error = ''
+    const updated = await action('retry', { refreshResources, refreshPromptTemplates, mode }, value => { error = value })
+    if (!updated) throw new Error(error || '重试尚未开始')
     setStageOverride(null)
     setAttemptOverride(null)
     setTab('timeline')
-    void action('retry', { refreshResources, refreshPromptTemplates, mode })
+    setRetryOpen(false)
   }
 
   function continueRun(reviewItem?: ReviewItem) {
     setActionError('')
     try { onContinue(run!, reviewItem, !!reviewItem && !atBranchTip) } catch (error) { setActionError(message(error)) }
+  }
+
+  async function startRun() {
+    setStartError('')
+    if (!await action('start', { revision }, setStartError)) return
+    setStageOverride(null)
+    setAttemptOverride(null)
+    setTab('timeline')
   }
 
   return <div className={`run-detail${hasInteractions && !needsReply ? ' has-docked-interactions' : ''}`}>
@@ -354,26 +372,34 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
           {run.iteration && <><span className="run-scope-sep">/</span><a href={`#/projects/${run.project.id}/iterations/${run.iteration.id}`}>{run.iteration.name}</a></>}
         </span>
       </div>
-      <div className="action-row">
-        {saved && !iterationArchived && !projectArchived && <button className="button compact primary" disabled={busy} onClick={() => { setStageOverride(null); setAttemptOverride(null); setTab('timeline'); void action('start', { revision }) }}><Play size={15} />开始任务</button>}
-        {canContinue && status !== 'interrupted' && <button className="button compact primary" type="button" disabled={busy}
+      <div className="action-row" role="group" aria-label="任务操作">
+        {saved && !iterationArchived && !projectArchived && <button className="button compact primary" disabled={busy} onClick={() => void startRun()}><Play size={15} />{busyAction === 'start' ? '正在检查…' : '开始任务'}</button>}
+        {pending && actionable && <button className="button compact primary" type="button" onClick={() => {
+          pendingCard.current?.scrollIntoView({ block: 'nearest' })
+          pendingCard.current?.focus({ preventScroll: true })
+        }}><MessageSquare size={15} aria-hidden="true" />{needsReply ? '去回复' : '查看待处理请求'}</button>}
+        {canContinue && status !== 'interrupted' && <button className={`button compact${retry ? '' : ' primary'}`} type="button" disabled={busy}
           onClick={() => continueRun()}><RotateCcw size={15} />继续修改</button>}
-        {!atBranchTip && <a className="button compact primary run-branch-latest" href={`#/runs/${encodeURIComponent(branch!.latestRunId)}`}>
+        {!atBranchTip && <a className={`button compact run-branch-latest${actionable || retry ? '' : ' primary'}`} href={`#/runs/${encodeURIComponent(branch!.latestRunId)}`}>
           查看本分支最新任务<ArrowRight size={15} aria-hidden="true" />
         </a>}
-        {(run.started || run.attempts.some(attempts => attempts.length > 0)) && canArchiveTask(run)
-          && catalog.projects.some(project => project.id === run.project.id && !project.archivedAt)
-          && (!run.iteration || catalog.iterations.some(iteration => iteration.id === run.iteration?.id && !iteration.archivedAt))
-          && <ExtractExperience key={run.id} run={run} catalog={catalog} focusTurn={selectedTurn?.id} />}
         {editable && <button className="button compact" disabled={busy} onClick={() => onEdit(run)}><Pencil size={15} />编辑任务</button>}
         {actionable && <button className="button compact danger" disabled={busy} onClick={() => { if (window.confirm(`停止任务「${run.title}」？`)) void action('stop') }}><Square size={14} />停止</button>}
-        {retry && <><Check checked={refreshResources} onChange={setRefreshResources}>使用最新项目、迭代和要素</Check>
-          <Check checked={refreshPromptTemplates} onChange={setRefreshPromptTemplates}>使用最新提示词模板</Check>
-          <button className={retryWithHandoff ? 'button compact' : 'button compact primary'} disabled={busy} onClick={() => retryRun()}><RotateCcw size={15} />{run.templateName ? '重试当前阶段' : '重试任务'}</button>
-          {retryWithHandoff && <button className="button compact primary" disabled={busy} onClick={() => retryRun('handoff')}>{continuationLabels.handoff}</button>}</>}
+        {retry && <button className={`button compact${status === 'interrupted' && canContinue ? '' : ' primary'}`} disabled={busy}
+          onClick={() => setRetryOpen(true)}><RotateCcw size={15} />{retryLabel}</button>}
       </div>
     </div>
+    {retry && retryOpen && <Dialog title={retryLabel} onClose={() => { if (!busy) setRetryOpen(false) }}
+      note={status === 'interrupted' ? '重试会重新执行当前阶段。请先核对工作区已有改动。' : undefined}>
+      <EditForm onClose={() => setRetryOpen(false)} submitLabel="确认重试" onSubmit={() => retryRun()}
+        onSave={retryWithHandoff ? () => retryRun('handoff') : undefined} saveLabel={continuationLabels.handoff}>
+        <Check checked={refreshResources} onChange={setRefreshResources} disabled={busy}>使用最新项目、迭代和要素</Check>
+        <Check checked={refreshPromptTemplates} onChange={setRefreshPromptTemplates} disabled={busy}>使用最新提示词模板</Check>
+      </EditForm>
+    </Dialog>}
     <ErrorLine text={titleError} />
+    {saved && startError && <div className="stack"><ErrorLine text={startError} />
+      <LaunchSettingsLinks projectId={run.project.id} templateId={run.templateId} /></div>}
     {saved && !iterationArchived && !projectArchived && <LaunchCheck key={revision} path={`/runs/${id}/launch-check`} />}
     {(status === 'interrupted' || !!run.recovery?.followups.length || !!run.recovery?.unconfirmed.length) &&
       <RunRecovery run={run} busy={busy} focus={focusRecovery} onResume={canContinue && status === 'interrupted' ? () => continueRun() : undefined} onInspect={inspect} />}
@@ -433,16 +459,15 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
           {metaParts.length > 0 && <span className="run-exec-meta" title={`${metaParts.join(' · ')}\n${timeTooltip}`}>{metaParts.join(' · ')}</span>}
           <RunAlertBanner alert={alert} />
         </div><div className="action-row">
-          {actionable && needsReply && <button className="button" type="button" onClick={() => {
-            pendingCard.current?.scrollIntoView({ block: 'nearest' })
-            pendingCard.current?.focus({ preventScroll: true })
-          }}><MessageSquare size={15} aria-hidden="true" />去回复</button>}
-          {actionable && canChangeApproval && <label className="run-approval-mode"><span>授权模式</span>
-            <select disabled={busy} value={run.approvalMode ?? ''} title={`当前模式：${approvalLabels[run.approvalMode ?? liveStage?.engine?.approvalMode ?? 'manual']}`}
-              onChange={event => void action('approval', { mode: event.target.value || undefined })}><ApprovalOptions inherit /></select>
-          </label>}
-          <DesktopHandoff key={contextStage} run={run} stageIndex={contextStage} attempt={desktopAttempt} />
-          <HandoffExportButton runId={run.id} />
+          <RunMoreActions>
+            {canChangeApproval && <label className="run-approval-mode"><span>授权模式</span>
+              <select disabled={busy} value={run.approvalMode ?? ''} title={`当前模式：${approvalLabels[run.approvalMode ?? liveStage?.engine?.approvalMode ?? 'manual']}`}
+                onChange={event => void action('approval', { mode: event.target.value || undefined })}><ApprovalOptions inherit /></select>
+            </label>}
+            <DesktopHandoff key={contextStage} run={run} stageIndex={contextStage} attempt={desktopAttempt} />
+            <HandoffExportButton runId={run.id} />
+            {canExtractExperience && <ExtractExperience key={run.id} run={run} catalog={catalog} focusTurn={selectedTurn?.id} />}
+          </RunMoreActions>
           {(run.attempts[stageIndex].length > 1 || (!attempt && run.attempts[stageIndex].length > 0)) && <select aria-label="尝试记录" value={attempt} onChange={event => setAttemptOverride(Number(event.target.value) || null)}>
             {status === 'queued' && stageIndex === run.stageIndex && <option value={0}>正在排队</option>}
             {run.attempts[stageIndex].map(attempt => <option value={attempt.number} key={attempt.number}>第 {attempt.number} 次</option>)}
@@ -453,11 +478,18 @@ export function RunView({ id, back, followOutput, setArchived, onContinue, onEdi
               expanded: wholeAttempt === attemptKey,
               onToggle: () => setWholeAttempt(current => current === attemptKey ? '' : attemptKey),
             } : undefined}
-            toolbar={navigation => <div className="run-toolbar">
+            toolbar={navigation => <><div className="run-toolbar">
               <div className="tabs" role="tablist" aria-label="任务执行详情">{visibleTabs.map(([key, label]) =>
-                <button role="tab" aria-selected={key === activeTab} key={key} className={key === activeTab ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}</div>
+                <button role="tab" aria-selected={key === activeTab || key === 'tools' && diagnostics} key={key}
+                  className={key === activeTab || key === 'tools' && diagnostics ? 'active' : ''}
+                  onClick={() => { if (key !== 'tools' || !diagnostics) setTab(key) }}>{label}</button>)}</div>
               {navigation}
-            </div>}>
+            </div>
+              {diagnostics && <div className="action-row run-diagnostic-views" role="group" aria-label="执行诊断视图">
+                <button type="button" className="button compact" aria-pressed={activeTab === 'tools'} onClick={() => setTab('tools')}>工具记录</button>
+                <button type="button" className="button compact" aria-pressed={activeTab === 'native'} onClick={() => setTab('native')}>原始事件</button>
+              </div>}
+            </>}>
             {activeTab === 'overview' && <section className="run-overview-page" aria-label="任务概览">
               {delivery && <DeliverySummary delivery={delivery} runId={id} />}
               <RunReview run={run} focus={focusReview} reviewItemId={reviewItemId} followups={conversation?.reviewFollowups} editable={status === 'succeeded' && !projectArchived && !iterationArchived} onSaved={accept}

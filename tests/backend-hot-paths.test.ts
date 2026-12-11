@@ -117,6 +117,34 @@ test('启动检查使用实际阶段配置和最新资料，且不会派发任�
   assert.match((await workflow.checkSavedLaunch(saved.id)).warnings.join(), /项目 Agent 指引/)
   assert.equal(workflow.requireRun(saved.id).revision, saved.revision)
   assert.equal(workflow.requireRun(saved.id).status, 'saved')
+
+  store.saveConfig('projects', { ...configured, testCommand: null }, configured.id)
+  const changed = await workflow.checkSavedLaunch(saved.id)
+  assert.match(changed.blockers?.join() ?? '', /缺少测试命令/)
+  await assert.rejects(workflow.start(saved.id, saved.revision), /缺少测试命令/)
+  assert.equal(workflow.requireRun(saved.id).revision, saved.revision)
+  assert.equal(workflow.requireRun(saved.id).status, 'saved')
+})
+
+test('开始任务遇到不可用执行器时保留草稿，不读取在线要素或派发任务', async t => {
+  const store = new Store(':memory:')
+  const workflow = new Workflow(store, () => defaultPreferences, () => '')
+  t.after(async () => { await workflow.close(); store.close() })
+  const project = store.saveConfig('projects', { name: '启动验证', directory: process.cwd(), description: '', testCommand: null })
+  const engine = store.saveConfig('engines', { name: '本机 Codex', provider: 'codex', model: '', mode: 'ask',
+    executable: join(process.cwd(), 'missing-codex-cli.exe') })
+  store.saveConfig('resources', { projectId: project.id, name: '试读链接', category: '需求', kind: 'url',
+    value: 'https://example.invalid/', prompt: '', fetch: true, accountId: '' })
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('启动校验不应试读链接') })
+  const input = { requestId: randomUUID(), projectId: project.id, goal: '保留任务目标', brief: '', engineId: engine.id }
+  await assert.rejects(workflow.dispatch(input), /执行器「本机 Codex」不可用/)
+  assert.equal(store.getRun(input.requestId), undefined)
+  const saved = await workflow.dispatch({ ...input, start: false })
+  await assert.rejects(workflow.start(saved.id, saved.revision), /执行器「本机 Codex」不可用/)
+  assert.equal(store.getRun(saved.id)?.goal, input.goal)
+  assert.equal(store.getRun(saved.id)?.status, 'saved')
+  assert.equal(fetch.mock.callCount(), 0)
+  assert.deepEqual(store.queuedRuns(), [])
 })
 
 test('最近任务接口返回同范围内最新一轮，保留历史归并、排序与分支数', async t => {

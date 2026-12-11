@@ -14,7 +14,7 @@ import { goalImageUrl } from '../../shared/goal-images.ts'
 import { read, request } from '../api.ts'
 import { DeliveryShortcuts } from '../plans/DeliveryShortcuts.tsx'
 import { ContextScope } from './ContextScope.tsx'
-import { LaunchCheck } from './LaunchCheck.tsx'
+import { LaunchCheck, LaunchSettingsLinks } from './LaunchCheck.tsx'
 import { RichTextInput } from '../rich-text/RichTextInput.tsx'
 import { taskGoalPayload, taskGoalValue } from './task-goal.ts'
 import { ApprovalOptions, Check, Dialog, DisclosureSummary, EditForm, ErrorLine, ExecutorOptions, Field, hasExecutor, message, TaskTypeOptions } from '../components/ui.tsx'
@@ -143,6 +143,7 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
   const [optimizing, setOptimizing] = useState(false)
   const [optimization, setOptimization] = useState<{ original: string; goal: string } | null>(null)
   const [optimizationError, setOptimizationError] = useState('')
+  const [showLaunchSettings, setShowLaunchSettings] = useState(false)
   const iteration = form.iterationId ? defaultIteration : undefined
   const resources = taskElements(catalog.resources, project.id, iteration?.id)
   const elements = resources.length
@@ -183,6 +184,7 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
   }
 
   async function submit(start: boolean) {
+    setShowLaunchSettings(false)
     if (scheduleError) throw new Error(scheduleError)
     if (type === 'custom' && !customType.trim()) throw new Error('请输入自定义任务类型')
     if (!goal.text.trim() && !goal.images.length) throw new Error('请输入任务目标')
@@ -197,9 +199,14 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
         apiExcluded: form.apiExcluded?.filter(id => resourceIds.has(id)),
         extraResourceIds: form.extraResourceIds?.filter(id => resourceIds.has(id)),
       }) }
-    onStart(run
-      ? await request<Run>(`/runs/${run.id}`, 'PUT', { ...task, requestId: run.id, start: false })
-      : await request<Run>('/runs', 'POST', { ...task, start }))
+    try {
+      onStart(run
+        ? await request<Run>(`/runs/${run.id}`, 'PUT', { ...task, requestId: run.id, start: false })
+        : await request<Run>('/runs', 'POST', { ...task, start }))
+    } catch (error) {
+      if (start) setShowLaunchSettings(true)
+      throw error
+    }
   }
 
   return <Dialog title={run ? '编辑任务' : '新建任务'} onClose={close}>
@@ -284,6 +291,7 @@ export function TaskDialog({ project, iteration: defaultIteration, workspaceDire
         edit={value => setForm(current => ({ ...current, ...value }))} />}
       <p className="caption">{contextNote}</p>
       {!run && <LaunchCheck key={JSON.stringify(launchInput)} path="/runs/launch-check" input={launchInput} />}
+      {showLaunchSettings && <LaunchSettingsLinks projectId={project.id} templateId={template?.id} />}
     </EditForm>
   </Dialog>
 }

@@ -120,6 +120,7 @@ export type LaunchCheckResult = {
   checked: string[]
   skipped: number
   warnings: string[]
+  blockers?: string[]
 }
 export type Run = {
   goalImages?: InlineImage[]
